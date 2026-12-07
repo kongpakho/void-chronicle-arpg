@@ -1,0 +1,1814 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { GameEngine } from './game/engine.js'
+import PixiArena from './game/PixiArena.jsx'
+import {
+  ALLY_CONFIGS,
+  BLESSINGS,
+  EXPLORE_ZONES,
+  EXTRA_SKILLS,
+  GEAR_SETS,
+  GEAR_SET_LIST,
+  HUB_STATIONS,
+  ITEM_ASPECTS,
+  RIFT_ANOMALIES,
+  SHOP_ITEMS,
+  SKILLS,
+  SKILL_RUNES,
+  STAGE_MODES,
+  TRIAL_MODES,
+} from './game/constants.js'
+import SystemModal from './components/SystemModal.jsx'
+
+const MOVEMENT_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
+
+const SYSTEM_MENU = [
+  { id: '傳送門', icon: '🌀', accent: '#72ebff' },
+  { id: '角色', icon: '♙', accent: '#ffd670' },
+  { id: '背包', icon: '▦', accent: '#c47dff' },
+  { id: '鍛造', icon: '⚒', accent: '#ff9d5c' },
+  { id: '商店', icon: '⚖', accent: '#ffd670' },
+  { id: '技能', icon: '✦', accent: '#b17bff' },
+  { id: '懸賞', icon: '📜', accent: '#71e0a0' },
+  { id: '公會', icon: '◇', accent: '#6ae6f7' },
+]
+
+const CHAT_CHANNELS = [
+  { label: '全部', key: 'all', sendAs: 'global' },
+  { label: '世界', key: 'global', sendAs: 'global' },
+  { label: '公會', key: 'guild', sendAs: 'guild' },
+  { label: '戰鬥', key: 'combat', sendAs: 'combat' },
+]
+
+const KIND_LABELS = {
+  crawler: '裂界爬獸',
+  hound: '黯晶獵犬',
+  guardian: '殘響守衛',
+  boss: '深淵頭目',
+  treasure_imp: '虛空星盜',
+}
+
+const TARGET_SPRITE_MAP = {
+  crawler: '/sprites/crawler.png',
+  hound: '/sprites/hound.png',
+  guardian: '/sprites/guardian.png',
+  boss: '/sprites/boss.png',
+  treasure_imp: '/sprites/hound.png',
+}
+
+const CHANNEL_TAG_MAP = {
+  global: '世界',
+  guild: '公會',
+  combat: '戰鬥',
+  system: '系統',
+}
+
+const BLESSING_MAP = Object.fromEntries(BLESSINGS.map((b) => [b.id, b]))
+const ELIXIR_MAP = Object.fromEntries(SHOP_ITEMS.filter((i) => i.kind === 'elixir').map((i) => [i.id, i]))
+const EXPLORE_ZONE_MAP = Object.fromEntries(EXPLORE_ZONES.map((z) => [z.id, z]))
+const TRIAL_MODE_MAP = Object.fromEntries(TRIAL_MODES.map((t) => [t.id, t]))
+
+function normalizeBlessings(rawBlessings) {
+  if (!rawBlessings) return []
+  const counts = new Map()
+  const customMeta = new Map()
+
+  if (Array.isArray(rawBlessings)) {
+    rawBlessings.forEach((entry) => {
+      if (!entry) return
+      if (typeof entry === 'string') {
+        counts.set(entry, (counts.get(entry) || 0) + 1)
+      } else if (typeof entry === 'object' && entry.id) {
+        const add = typeof entry.count === 'number' ? entry.count : typeof entry.stacks === 'number' ? entry.stacks : 1
+        counts.set(entry.id, (counts.get(entry.id) || 0) + add)
+        customMeta.set(entry.id, entry)
+      }
+    })
+  } else if (typeof rawBlessings === 'object') {
+    Object.entries(rawBlessings).forEach(([id, val]) => {
+      const n = typeof val === 'number' ? val : val?.count || (val ? 1 : 0)
+      if (n > 0) {
+        counts.set(id, n)
+        if (typeof val === 'object') customMeta.set(id, val)
+      }
+    })
+  }
+
+  return Array.from(counts.entries())
+    .map(([id, count]) => {
+      const base = BLESSING_MAP[id] || {}
+      const custom = customMeta.get(id) || {}
+      return {
+        id,
+        count,
+        name: custom.name || base.name || id,
+        icon: custom.icon || base.icon || '✦',
+        color: custom.color || base.color || '#ffd870',
+        desc: custom.desc || base.desc || '',
+      }
+    })
+    .filter((b) => b.count > 0)
+}
+
+function normalizeActiveSets(hud) {
+  const counts = {}
+  const raw = hud?.activeSets
+  if (Array.isArray(raw)) {
+    raw.forEach((entry) => {
+      if (!entry) return
+      const id = typeof entry === 'string' ? entry : entry.id || entry.setId
+      if (id && GEAR_SETS[id]) {
+        counts[id] = typeof entry.count === 'number' ? entry.count : (counts[id] || 0) + 1
+      }
+    })
+  } else if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([id, val]) => {
+      if (!GEAR_SETS[id]) return
+      const c = typeof val === 'number' ? val : val?.count || 0
+      if (c > 0) counts[id] = c
+    })
+  }
+
+  if (Object.keys(counts).length === 0 && hud?.equipment) {
+    Object.values(hud.equipment).forEach((item) => {
+      if (item?.setId && GEAR_SETS[item.setId]) {
+        counts[item.setId] = (counts[item.setId] || 0) + 1
+      }
+    })
+  }
+
+  return GEAR_SET_LIST.map((setDef) => {
+    const count = counts[setDef.id] || 0
+    return {
+      ...setDef,
+      count,
+      twoActive: count >= 2,
+      fourActive: count >= 4,
+    }
+  })
+    .filter((s) => s.count > 0)
+    .sort((a, b) => b.count - a.count)
+}
+
+function normalizeActiveElixirs(hud, isHub) {
+  const raw = isHub ? hud?.activeElixirs : (hud?.combatElixirs?.length ? hud.combatElixirs : hud?.activeElixirs)
+  const ids = []
+  if (Array.isArray(raw)) {
+    raw.forEach((entry) => {
+      if (!entry) return
+      const id = typeof entry === 'string' ? entry : entry.id
+      if (id && !ids.includes(id)) ids.push(id)
+    })
+  } else if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([id, val]) => {
+      if (val && !ids.includes(id)) ids.push(id)
+    })
+  }
+  return ids.map((id) => ELIXIR_MAP[id]).filter(Boolean)
+}
+
+function normalizeActiveAspects(hud) {
+  const seen = new Set()
+  const list = []
+  const push = (entry) => {
+    if (!entry) return
+    const id = typeof entry === 'string' ? entry : entry.id
+    if (!id || seen.has(id)) return
+    const base = ITEM_ASPECTS[id]
+    if (base) {
+      seen.add(id)
+      list.push(base)
+    }
+  }
+  const raw = hud?.activeAspects
+  if (Array.isArray(raw)) raw.forEach(push)
+  else if (raw instanceof Set) raw.forEach(push)
+  else if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([id, v]) => {
+      if (v) push(id)
+    })
+  }
+  if (list.length === 0 && hud?.equipment) {
+    Object.values(hud.equipment).forEach((item) => {
+      if (item?.aspect) push(item.aspect)
+    })
+  }
+  return list
+}
+
+function collectRadarInteractables(hud) {
+  const seen = new Set()
+  const items = []
+  const addList = (list, fallbackKind) => {
+    if (!Array.isArray(list)) return
+    list.forEach((entry, idx) => {
+      if (!entry || entry.opened || entry.used || entry.collected) return
+      if (typeof entry.x !== 'number' || typeof entry.y !== 'number') return
+      const id = entry.id || `${fallbackKind}-${idx}-${Math.round(entry.x)}-${Math.round(entry.y)}`
+      if (seen.has(id)) return
+      seen.add(id)
+      items.push({
+        id,
+        x: entry.x,
+        y: entry.y,
+        kind: entry.kind || entry.type || fallbackKind,
+      })
+    })
+  }
+
+  addList(hud.chestsMini, 'chest')
+  addList(hud.shrinesMini, 'shrine')
+  addList(hud.interactablesMini, 'chest')
+  addList(hud.chests, 'chest')
+  addList(hud.shrines, 'shrine')
+
+  return items
+}
+
+export default function App() {
+  const engineRef = useRef(null)
+  if (!engineRef.current) {
+    engineRef.current = new GameEngine()
+  }
+  const engine = engineRef.current
+
+  const [hud, setHud] = useState(() => engine.getHudSnapshot())
+  const [leftTab, setLeftTab] = useState('懸賞')
+  const [chatTab, setChatTab] = useState('全部')
+  const [chatInput, setChatInput] = useState('')
+  const [activePanel, setActivePanel] = useState(null)
+  const [showHelp, setShowHelp] = useState(false)
+
+  const chatLogRef = useRef(null)
+  const activePanelRef = useRef(activePanel)
+  const showHelpRef = useRef(showHelp)
+  activePanelRef.current = activePanel
+  showHelpRef.current = showHelp
+
+  const syncHud = useCallback(() => {
+    setHud(engine.getHudSnapshot())
+  }, [engine])
+
+  // ~15 Hz HUD snapshot polling
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setHud(engine.getHudSnapshot())
+    }, 66)
+    return () => clearInterval(timer)
+  }, [engine])
+
+  // Clear stuck movement keys when opening modals/help
+  useEffect(() => {
+    if (activePanel || showHelp) {
+      MOVEMENT_KEYS.forEach((k) => engine.setKey(k, false))
+    }
+  }, [engine, activePanel, showHelp])
+
+  // Keyboard controls & focus-safe hotkeys (strictly ignores <input> & <textarea>)
+  useEffect(() => {
+    const clearMovementKeys = () => {
+      MOVEMENT_KEYS.forEach((k) => engine.setKey(k, false))
+    }
+
+    const onKeyDown = (event) => {
+      const activeTag = document.activeElement?.tagName
+      const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || document.activeElement?.isContentEditable
+
+      if (event.key === 'Escape') {
+        if (isTyping) {
+          document.activeElement.blur()
+        } else if (showHelpRef.current) {
+          setShowHelp(false)
+        } else if (activePanelRef.current) {
+          setActivePanel(null)
+        }
+        return
+      }
+
+      if (isTyping || activePanelRef.current || showHelpRef.current) return
+
+      const lower = event.key.toLowerCase()
+      if (MOVEMENT_KEYS.includes(lower)) {
+        event.preventDefault()
+        engine.setKey(lower, true)
+        return
+      }
+
+      if (['1', '2', '3', '4', '5'].includes(lower)) {
+        engine.castSkill(lower)
+        syncHud()
+        return
+      }
+
+      if (event.code === 'Space' || event.key === ' ') {
+        event.preventDefault()
+        engine.dash()
+        syncHud()
+        return
+      }
+
+      if (lower === 'r') {
+        engine.castUltimate()
+        syncHud()
+        return
+      }
+
+      if (lower === 't') {
+        engine.toggleAuto()
+        syncHud()
+        return
+      }
+
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        engine.cycleTarget()
+        syncHud()
+      }
+    }
+
+    const onKeyUp = (event) => {
+      const lower = event.key.toLowerCase()
+      if (MOVEMENT_KEYS.includes(lower)) {
+        engine.setKey(lower, false)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', clearMovementKeys)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', clearMovementKeys)
+    }
+  }, [engine, syncHud])
+
+  const filteredChat = useMemo(() => {
+    const activeCh = CHAT_CHANNELS.find((c) => c.label === chatTab) || CHAT_CHANNELS[0]
+    const list = hud.chat || []
+    if (activeCh.key === 'all') return list
+    return list.filter((msg) => msg.channel === activeCh.key || msg.channel === 'system')
+  }, [hud.chat, chatTab])
+
+  useEffect(() => {
+    if (chatLogRef.current) {
+      chatLogRef.current.scrollTop = chatLogRef.current.scrollHeight
+    }
+  }, [filteredChat.length, chatTab])
+
+  const handleChatSubmit = (event) => {
+    event.preventDefault()
+    if (!chatInput.trim()) return
+    const activeCh = CHAT_CHANNELS.find((c) => c.label === chatTab) || CHAT_CHANNELS[0]
+    engine.sendChat(chatInput, activeCh.sendAs)
+    setChatInput('')
+    syncHud()
+  }
+
+  const handleOpenPanel = useCallback((panelName) => {
+    if (!panelName) return
+    setActivePanel(panelName)
+  }, [])
+
+  // Derive 3.0 Hub vs Combat State & Currencies
+  const stageMode =
+    typeof hud.stageMode === 'object' && hud.stageMode
+      ? hud.stageMode
+      : STAGE_MODES[hud.stageMode] || STAGE_MODES.hub
+
+  const scene = hud.scene || (stageMode.id === 'hub' ? 'hub' : 'combat')
+  const isHub = scene === 'hub'
+  const isExplore = !isHub && stageMode.id === 'explore'
+  const isTower = !isHub && stageMode.id === 'tower'
+  const isTrial = !isHub && (stageMode.id === 'survival' || stageMode.id === 'treasure' || stageMode.id === 'boss_rush')
+
+  const gold = hud.gold ?? 0
+  const crystals = hud.crystals ?? 0
+  const cores = hud.cores ?? 0
+  const bagExpansions = hud.shopPurchases?.bag_expand ?? 0
+  const maxInventory = hud.maxInventory ?? 120 + bagExpansions * 40
+  const towerFloor = hud.towerFloor ?? hud.riftDepth ?? 1
+  const highestTowerFloor = hud.highestTowerFloor ?? Math.max(1, towerFloor)
+
+  const activeExploreZone =
+    hud.activeZone ||
+    EXPLORE_ZONE_MAP[hud.activeZoneId] ||
+    EXPLORE_ZONES[0]
+
+  const activeTrialDef = hud.activeTrial || TRIAL_MODE_MAP[hud.activeTrialId || stageMode.id] || null
+  const activeTargetSet = isExplore && activeExploreZone?.targetSet ? GEAR_SETS[activeExploreZone.targetSet] : null
+
+  const locationLabel = isHub
+    ? '🏰 星墜觀測據點'
+    : isExplore
+      ? `🗺 ${activeExploreZone.name}`
+      : isTower
+        ? `🗼 深淵高塔 F-${towerFloor}`
+        : `${stageMode.icon || '⏱'} ${stageMode.name}`
+
+  const locationColor = isHub
+    ? '#ffd670'
+    : isExplore
+      ? activeExploreZone.color || '#71e0a0'
+      : stageMode.color || '#b17bff'
+
+  const anomaly =
+    typeof hud.anomaly === 'object' && hud.anomaly
+      ? hud.anomaly
+      : RIFT_ANOMALIES.find((a) => a.id === hud.anomaly) || RIFT_ANOMALIES[0]
+
+  const stageTimer = typeof hud.stageTimer === 'number' ? hud.stageTimer : 0
+  const stageKills = typeof hud.stageKills === 'number' ? hud.stageKills : 0
+  const isTimedStage = !isHub && (stageTimer > 0 || isTrial)
+
+  const activeSets = useMemo(() => normalizeActiveSets(hud), [hud])
+  const activatedSetsOnly = useMemo(() => activeSets.filter((s) => s.twoActive), [activeSets])
+  const activeElixirs = useMemo(() => normalizeActiveElixirs(hud, isHub), [hud, isHub])
+  const activeAspects = useMemo(() => normalizeActiveAspects(hud), [hud])
+  const activeBlessings = useMemo(() => normalizeBlessings(hud.blessings), [hud.blessings])
+  const totalBlessingStacks = useMemo(
+    () => activeBlessings.reduce((sum, b) => sum + b.count, 0),
+    [activeBlessings]
+  )
+  const blessingCountsMap = useMemo(
+    () => Object.fromEntries(activeBlessings.map((b) => [b.id, b.count])),
+    [activeBlessings]
+  )
+
+  const pendingBlessings = useMemo(() => {
+    if (!Array.isArray(hud.pendingBlessings)) return []
+    return hud.pendingBlessings
+      .map((entry) => {
+        if (!entry) return null
+        if (typeof entry === 'string') return BLESSING_MAP[entry] || null
+        return { ...(BLESSING_MAP[entry.id] || {}), ...entry }
+      })
+      .filter(Boolean)
+  }, [hud.pendingBlessings])
+
+  const radarInteractables = useMemo(() => collectRadarInteractables(hud), [hud])
+
+  const quests = hud.quests || []
+  const claimableQuests = quests.filter((q) => !q.claimed && q.progress >= q.goal).length
+  const hpPct = Math.max(0, Math.min(100, (hud.hero.hp / Math.max(1, hud.hero.maxHp)) * 100))
+  const shieldDenom = Math.max(1, hud.hero.maxShield || hud.hero.maxHp)
+  const shieldPct = Math.max(0, Math.min(100, (hud.hero.shield / shieldDenom) * 100))
+  const expPct = Math.max(0, Math.min(100, (hud.exp / Math.max(1, hud.expMax)) * 100))
+  const dashCd = hud.cooldowns?.dash || 0
+  const ultPct = Math.max(0, Math.min(100, hud.hero.resonance || 0))
+  const ultLevel = hud.ultLevel ?? hud.skillLevels?.ult ?? 1
+
+  // Combat end-state overlays
+  const showTowerBlessingDraft =
+    !isHub && !hud.hero.isDead && isTower && hud.waveState === 'cleared' && pendingBlessings.length > 0
+  const showTowerFloorCleared =
+    !isHub && !hud.hero.isDead && isTower && hud.waveState === 'cleared' && pendingBlessings.length === 0
+  const showTrialResult =
+    !isHub && !hud.hero.isDead && isTrial && (hud.waveState === 'cleared' || hud.waveState === 'failed')
+  const showHeroDefeated = !isHub && hud.hero.isDead
+
+  const handleReturnToHub = () => {
+    if (typeof engine.returnToHub === 'function') {
+      engine.returnToHub()
+    }
+    syncHud()
+  }
+
+  const handleRetryCurrent = () => {
+    if (isTrial && activeTrialDef && typeof engine.enterTrial === 'function') {
+      engine.enterTrial(activeTrialDef.id)
+    } else if (isTower && typeof engine.enterTower === 'function') {
+      engine.enterTower(towerFloor)
+    } else if (isExplore && activeExploreZone && typeof engine.enterExplore === 'function') {
+      engine.enterExplore(activeExploreZone.id)
+    } else if (typeof engine.revive === 'function') {
+      engine.revive()
+    }
+    syncHud()
+  }
+
+  const clearSummary = hud.lastClearSummary || null
+
+  return (
+    <main className="game-shell">
+      <div className="top-glow" />
+
+      {/* Topbar */}
+      <header className="topbar">
+        <div className="topbar-left">
+          <div className="brand">
+            <div className="brand-mark">◈</div>
+            <div>
+              <strong>VOID CHRONICLE // 據點紀元</strong>
+              <small>3.0 SANCTUARY FRONTIER</small>
+            </div>
+          </div>
+
+          <div
+            className={`location-pill ${isHub ? 'hub' : 'combat'}`}
+            style={{ '--loc-color': locationColor }}
+            title={isHub ? '安全整備據點，點擊場內 NPC 或下方設施互動' : stageMode.desc}
+          >
+            <span className="pulse-dot" />
+            <b>{locationLabel}</b>
+            {isTower && towerFloor % 5 === 0 && <em className="boss-floor-tag">BOSS層</em>}
+            {activeTargetSet && (
+              <em className="zone-set-tag" style={{ color: activeTargetSet.color }}>
+                {activeTargetSet.icon} {activeTargetSet.short}
+              </em>
+            )}
+          </div>
+        </div>
+
+        {/* 3-Currency Strip — always prominently visible */}
+        <div className="currency-strip" aria-label="持有貨幣">
+          <div className="currency-pill gold" title="星幣：用於商店、試煉入場、鍛造與符文解鎖">
+            <span className="curr-ico">🪙</span>
+            <b>{gold.toLocaleString()}</b>
+            <small>星幣</small>
+          </div>
+          <div className="currency-pill crystal" title="星晶：裝備分解獲得，用於強化、打造與詞綴重鑄">
+            <span className="curr-ico">◆</span>
+            <b>{crystals.toLocaleString()}</b>
+            <small>星晶</small>
+          </div>
+          <div className="currency-pill core" title="星淵核心：頭目與高塔 5F 掉落，用於高階突破、神話鍛造與符文解鎖">
+            <span className="curr-ico">❖</span>
+            <b>{cores.toLocaleString()}</b>
+            <small>核心</small>
+          </div>
+        </div>
+
+        {/* Context Action Button + Audio / Help / Settings */}
+        <div className="top-actions">
+          {isHub ? (
+            <button
+              type="button"
+              className="portal-cta-btn"
+              onClick={() => setActivePanel('傳送門')}
+            >
+              <span>🌀</span>
+              <b>星界傳送門 (出擊)</b>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="return-hub-btn"
+              onClick={handleReturnToHub}
+            >
+              <span>🏰</span>
+              <b>返回據點</b>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`icon-btn ${hud.settings?.sfx ? 'active' : ''}`}
+            title="切換戰鬥音效 (SFX)"
+            onClick={() => {
+              engine.updateSetting('sfx', !hud.settings?.sfx)
+              syncHud()
+            }}
+          >
+            {hud.settings?.sfx ? '🔊' : '🔇'}
+          </button>
+          <button
+            type="button"
+            className={`icon-btn ${hud.settings?.bgm ? 'active' : ''}`}
+            title="切換背景音樂 (BGM)"
+            onClick={() => {
+              engine.updateSetting('bgm', !hud.settings?.bgm)
+              syncHud()
+            }}
+          >
+            ♫
+          </button>
+          <button
+            type="button"
+            className={`icon-btn ${showHelp ? 'active' : ''}`}
+            title="操作指南"
+            onClick={() => setShowHelp((prev) => !prev)}
+          >
+            ?
+          </button>
+          <button
+            type="button"
+            className={`icon-btn gear ${activePanel === '設定' ? 'active' : ''}`}
+            title="系統設定"
+            onClick={() => setActivePanel((prev) => (prev === '設定' ? null : '設定'))}
+          >
+            ⚙
+          </button>
+        </div>
+      </header>
+
+      {/* Main 3-Column Layout */}
+      <section className="game-grid">
+        {/* Left Rail */}
+        <aside className="left-rail">
+          <section className="panel profile-panel">
+            <div className="profile-row">
+              <div className="avatar">
+                <img src="/sprites/hero.png" alt="曙光劍士" className="portrait-img" />
+              </div>
+              <div className="profile-identity">
+                <b>mumu</b>
+                <small>Lv.{hud.level} 曙光劍士</small>
+              </div>
+              <button
+                type="button"
+                className={`sets-mini-badge ${activatedSetsOnly.length > 0 ? 'active' : ''}`}
+                title="查看已啟動套裝共鳴"
+                onClick={() => setActivePanel('角色')}
+              >
+                {activatedSetsOnly.length > 0
+                  ? activatedSetsOnly.map((s) => `${s.icon}${s.count}`).join(' ')
+                  : '無套裝'}
+              </button>
+            </div>
+
+            <div className="bars-stack">
+              <div className="stat-bar">
+                <div className="stat-bar-fill hp" style={{ width: `${hpPct}%` }} />
+                <div className="stat-bar-text">
+                  <span>生命</span>
+                  <span>
+                    {Math.round(hud.hero.hp).toLocaleString()} /{' '}
+                    {Math.round(hud.hero.maxHp).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+              <div className="stat-bar">
+                <div className="stat-bar-fill shield" style={{ width: `${shieldPct}%` }} />
+                <div className="stat-bar-text">
+                  <span>虛空護盾</span>
+                  <span>
+                    {Math.round(hud.hero.shield).toLocaleString()} /{' '}
+                    {Math.round(hud.hero.maxShield || 0).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="profile-metrics">
+              <div className="mini-stat">
+                <small>戰力 CP</small>
+                <b>{(hud.stats?.cp || 0).toLocaleString()}</b>
+              </div>
+              <div className="mini-stat">
+                <small>攻擊 ATK</small>
+                <b>{(hud.stats?.atk || 0).toLocaleString()}</b>
+              </div>
+              <div className="mini-stat">
+                <small>暴擊 CRIT</small>
+                <b>{hud.stats?.critChance || 0}%</b>
+              </div>
+            </div>
+          </section>
+
+          <section className="panel tabs-panel">
+            <div className="tabs-header">
+              {['懸賞', '流派', '戰績'].map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={leftTab === tab ? 'active' : ''}
+                  onClick={() => setLeftTab(tab)}
+                >
+                  {tab}
+                  {tab === '懸賞' && claimableQuests > 0 ? ` (${claimableQuests})` : ''}
+                </button>
+              ))}
+            </div>
+
+            <div className="tabs-body">
+              {leftTab === '懸賞' && (
+                <div className="quest-list">
+                  {quests.map((q) => {
+                    const done = !q.claimed && q.progress >= q.goal
+                    const pct = Math.min(100, (q.progress / Math.max(1, q.goal)) * 100)
+                    return (
+                      <div key={q.id} className={`quest-card ${done ? 'completed' : ''}`}>
+                        <div className="quest-top">
+                          <b>
+                            {q.title} · T{q.tier || 1}
+                          </b>
+                          <span>
+                            {q.progress} / {q.goal}
+                          </span>
+                        </div>
+                        <p className="quest-desc">{q.desc}</p>
+                        <div className="quest-bar">
+                          <i style={{ width: `${pct}%` }} />
+                        </div>
+                        <div className="quest-foot">
+                          <span className="quest-rewards-inline">
+                            {q.rewardGold > 0 && <em>🪙{q.rewardGold}</em>}
+                            {q.rewardCrystals > 0 && <em>◆{q.rewardCrystals}</em>}
+                            {q.rewardCores > 0 && <em className="core">❖{q.rewardCores}</em>}
+                          </span>
+                          {done && (
+                            <button
+                              type="button"
+                              className="claim-btn"
+                              onClick={() => {
+                                engine.claimQuest(q.id)
+                                syncHud()
+                              }}
+                            >
+                              領取
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {leftTab === '流派' && (
+                <div className="build-rail-box">
+                  <div className="build-mini-section">
+                    <small>已穿戴套裝</small>
+                    {activeSets.length === 0 ? (
+                      <div className="mini-empty-note">尚未穿戴任何流派套裝，可於探索區或鍛造爐獲取。</div>
+                    ) : (
+                      activeSets.map((setInfo) => (
+                        <div
+                          key={setInfo.id}
+                          className={`mini-set-row ${setInfo.twoActive ? 'lit' : ''}`}
+                          style={{ '--set-color': setInfo.color }}
+                        >
+                          <span>
+                            {setInfo.icon} {setInfo.name}
+                          </span>
+                          <b>
+                            {setInfo.count}/4 {setInfo.fourActive ? '【4件】' : setInfo.twoActive ? '【2件】' : ''}
+                          </b>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="build-mini-section">
+                    <small>啟動中傳奇威能 ({activeAspects.length})</small>
+                    {activeAspects.length === 0 ? (
+                      <div className="mini-empty-note">裝備史詩以上或於鍛造爐重鑄即可啟動威能。</div>
+                    ) : (
+                      <div className="buff-pills">
+                        {activeAspects.map((asp) => (
+                          <span
+                            key={asp.id}
+                            className="buff-pill"
+                            style={{ borderColor: `${asp.color}77`, color: asp.color }}
+                            title={asp.desc}
+                          >
+                            {asp.icon} {asp.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {leftTab === '戰績' && (
+                <div className="records-grid">
+                  <div className="kv-row">
+                    <span>高塔最高紀錄</span>
+                    <b>第 {highestTowerFloor} 層</b>
+                  </div>
+                  <div className="kv-row">
+                    <span>即時 DPS</span>
+                    <b>{(hud.stats?.dps || 0).toLocaleString()}/s</b>
+                  </div>
+                  <div className="kv-row">
+                    <span>累計擊殺</span>
+                    <b>{(hud.stats?.totalKills || 0).toLocaleString()}</b>
+                  </div>
+                  <div className="kv-row">
+                    <span>頭目討伐</span>
+                    <b>{hud.stats?.bossesSlain || 0}</b>
+                  </div>
+                  <div className="kv-row">
+                    <span>最高連擊</span>
+                    <b>{hud.stats?.maxCombo || 0} HIT</b>
+                  </div>
+                  <div className="kv-row">
+                    <span>完美閃避</span>
+                    <b>{hud.stats?.perfectDodges || 0} 次</b>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="panel chat-panel">
+            <div className="chat-head">
+              <div className="chat-tabs">
+                {CHAT_CHANNELS.map((ch) => (
+                  <button
+                    key={ch.label}
+                    type="button"
+                    className={chatTab === ch.label ? 'active' : ''}
+                    onClick={() => setChatTab(ch.label)}
+                  >
+                    {ch.label}
+                  </button>
+                ))}
+              </div>
+              <small style={{ color: 'var(--text-dim)', fontSize: 10 }}>/help 指令</small>
+            </div>
+
+            <div className="chat-messages" ref={chatLogRef}>
+              {filteredChat.map((line) => {
+                const tag = CHANNEL_TAG_MAP[line.channel] || '世界'
+                return (
+                  <p key={line.id} className="chat-line">
+                    <span className={`chat-tag ch-${tag}`}>[{tag}]</span>
+                    <b style={{ color: '#e6ddf8', marginRight: 4 }}>{line.sender}：</b>
+                    {line.text}
+                  </p>
+                )
+              })}
+            </div>
+
+            <form className="chat-form" onSubmit={handleChatSubmit}>
+              <input
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="輸入訊息或 /help 指令"
+                aria-label="聊天訊息輸入"
+              />
+              <button type="submit" className="chat-send-btn">
+                發送
+              </button>
+            </form>
+          </section>
+        </aside>
+
+        {/* Center Arena */}
+        <section className="arena">
+          <PixiArena engine={engine} onSyncHud={syncHud} onOpenPanel={handleOpenPanel} />
+
+          {/* HUB OVERLAYS */}
+          {isHub && (
+            <>
+              <div className="arena-top-left hub-header-strip">
+                <div className="area-badge hub-sanctuary-badge">
+                  <i>🏰</i>
+                  <span>星墜觀測據點 · 安全整備區</span>
+                </div>
+                <span className="hub-hint-pill">點擊場內光柱設施或下方快捷列互動</span>
+              </div>
+
+              {activeElixirs.length > 0 && (
+                <div className="hub-elixir-strip">
+                  <span className="elixir-strip-label">🧪 已準備合劑</span>
+                  {activeElixirs.map((elx) => (
+                    <span
+                      key={elx.id}
+                      className="elixir-active-pill"
+                      style={{ '--elixir-color': elx.color }}
+                      title={elx.desc}
+                    >
+                      {elx.icon} {elx.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Hub Sanctuary Quick-Access Dock */}
+              <div className="hub-quick-dock" role="navigation" aria-label="據點設施快捷列">
+                {HUB_STATIONS.map((station) => (
+                  <button
+                    key={station.id}
+                    type="button"
+                    className={`hub-station-btn ${station.id === 'portal' ? 'is-portal' : ''} ${
+                      activePanel === station.panel ? 'active' : ''
+                    }`}
+                    style={{ '--station-color': station.color }}
+                    onClick={() => setActivePanel(station.panel)}
+                  >
+                    <span className="hub-station-icon">{station.icon}</span>
+                    <div className="hub-station-text">
+                      <b>{station.name}</b>
+                      <small>{station.sub}</small>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* COMBAT OVERLAYS */}
+          {!isHub && (
+            <>
+              {/* Top-left Combat Header Row */}
+              <div className="arena-top-left">
+                <div className="area-badge" style={{ '--mode-color': locationColor }}>
+                  <i>{stageMode.icon || '⚔'}</i>
+                  <span>
+                    {isExplore
+                      ? `${activeExploreZone.name} · T${activeExploreZone.tier}`
+                      : isTower
+                        ? `無盡深淵高塔 · 第 ${towerFloor} 層${towerFloor % 5 === 0 ? ' (首領層)' : ''}`
+                        : stageMode.name}
+                  </span>
+                </div>
+
+                {isTimedStage && (
+                  <div className={`stage-timer-pill arena-timer ${stageTimer <= 6 ? 'urgent' : ''}`}>
+                    <span className="timer-icon">⏱</span>
+                    <strong>{stageTimer.toFixed(1)}s</strong>
+                    <span className="timer-sep">·</span>
+                    <span className="timer-kills">擊殺 {stageKills}</span>
+                  </div>
+                )}
+
+                {anomaly && anomaly.id !== 'none' && (
+                  <div
+                    className="anomaly-pill arena-anomaly"
+                    style={{ '--anomaly-color': anomaly.color || '#9e95c4' }}
+                    title={`${anomaly.name}：${anomaly.desc}`}
+                  >
+                    <span>{anomaly.icon}</span>
+                    <b>{anomaly.name}</b>
+                    <div className="anomaly-tooltip">
+                      <strong style={{ color: anomaly.color }}>
+                        {anomaly.icon} 裂隙異象 · {anomaly.name}
+                      </strong>
+                      <p>{anomaly.desc}</p>
+                    </div>
+                  </div>
+                )}
+
+                {activeElixirs.map((elx) => (
+                  <span
+                    key={elx.id}
+                    className="elixir-active-pill combat"
+                    style={{ '--elixir-color': elx.color }}
+                    title={elx.desc}
+                  >
+                    {elx.icon} {elx.name}
+                  </span>
+                ))}
+              </div>
+
+              {/* Top-center Boss Status Bar */}
+              {hud.bossMob && (
+                <div className="boss-bar-wrap">
+                  <div className="boss-head">
+                    <div className="boss-name-group">
+                      <img src="/sprites/boss.png" alt={hud.bossMob.name} className="boss-thumb" />
+                      <strong>
+                        {hud.bossMob.name} · Lv.{hud.bossMob.level}
+                      </strong>
+                      {hud.bossMob.phase >= 2 && (
+                        <span className="boss-phase-badge">PHASE II 狂暴</span>
+                      )}
+                      {hud.bossMob.stunTimer > 0 && (
+                        <span className="boss-phase-badge break">
+                          BREAK! 破韌暈眩 ({hud.bossMob.stunTimer}s)
+                        </span>
+                      )}
+                    </div>
+                    <span className="boss-hp-num">
+                      {Math.round(hud.bossMob.hp).toLocaleString()} /{' '}
+                      {Math.round(hud.bossMob.maxHp).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="boss-hp-track">
+                    <i
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (hud.bossMob.hp / Math.max(1, hud.bossMob.maxHp)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="boss-stagger-track">
+                    <i
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (hud.bossMob.stagger / Math.max(1, hud.bossMob.maxStagger)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Center-Top Alert Banner */}
+              {hud.bannerText &&
+                !showTowerBlessingDraft &&
+                !showTowerFloorCleared &&
+                !showTrialResult &&
+                !showHeroDefeated && (
+                  <div className="alert-banner" aria-live="polite">
+                    <strong>{hud.bannerText}</strong>
+                    {hud.bannerSub && <small>{hud.bannerSub}</small>}
+                  </div>
+                )}
+
+              {/* Tower Blessing 3-Choose-1 Draft */}
+              {showTowerBlessingDraft && (
+                <div className="blessing-draft-overlay" role="dialog" aria-label="選擇深淵高塔祝福">
+                  <div className="draft-header">
+                    <small>ABYSS TOWER · 第 {towerFloor} 層淨化獎賞</small>
+                    <h3>✦ 選擇一項本趟爬塔祝福</h3>
+                    <p>祝福將於本次爬塔全程疊加生效，返回據點時重置。</p>
+                  </div>
+
+                  <div className="blessing-cards-grid">
+                    {pendingBlessings.map((b) => {
+                      const ownedStacks = blessingCountsMap[b.id] || 0
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className="blessing-card"
+                          style={{ '--card-color': b.color || '#ffd870' }}
+                          onClick={() => {
+                            engine.pickBlessing?.(b.id)
+                            syncHud()
+                          }}
+                        >
+                          <div className="blessing-card-top">
+                            <span className="blessing-icon-ring">{b.icon}</span>
+                            {ownedStacks > 0 ? (
+                              <span className="blessing-stack-tag">
+                                ×{ownedStacks} → ×{ownedStacks + 1}
+                              </span>
+                            ) : (
+                              <span className="blessing-stack-tag new">NEW 祝福</span>
+                            )}
+                          </div>
+                          <h4>{b.name}</h4>
+                          <p>{b.desc}</p>
+                          <span className="blessing-pick-cta">選擇此祝福</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Tower Floor Cleared Card */}
+              {showTowerFloorCleared && (
+                <div className="arena-result-card tower-clear">
+                  <small>TOWER FLOOR CLEARED</small>
+                  <h3>🗼 第 {towerFloor} 層突破成功！</h3>
+                  <p>
+                    {towerFloor % 5 === 0
+                      ? '已擊敗深淵鎮守頭目並解鎖新檢查點！可繼續向上衝刺或見好就收返回據點。'
+                      : `下層為第 ${towerFloor + 1} 層${(towerFloor + 1) % 5 === 0 ? '（⚠ 首領鎮守層）' : ''}，選擇你的下一步行動。`}
+                  </p>
+                  {clearSummary && (
+                    <div className="result-stats-row">
+                      <div>
+                        <small>星幣</small>
+                        <b>+{clearSummary.gold || 0}</b>
+                      </div>
+                      <div>
+                        <small>星晶</small>
+                        <b>+{clearSummary.crystals || 0}</b>
+                      </div>
+                      {clearSummary.cores > 0 && (
+                        <div>
+                          <small>星淵核心</small>
+                          <b style={{ color: '#ff85b3' }}>+{clearSummary.cores}</b>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div className="result-actions-stack">
+                    <button
+                      type="button"
+                      className="primary-cta"
+                      onClick={() => {
+                        if (typeof engine.climbNextTowerFloor === 'function') {
+                          engine.climbNextTowerFloor()
+                        } else {
+                          engine.enterTower?.(towerFloor + 1)
+                        }
+                        syncHud()
+                      }}
+                    >
+                      🗼 挑戰第 {towerFloor + 1} 層
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-cta"
+                      onClick={handleReturnToHub}
+                    >
+                      🏰 見好就收・返回據點
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Trial Clear / Failed Card */}
+              {showTrialResult && (
+                <div className={`arena-result-card ${hud.waveState === 'failed' ? 'defeated' : 'victory'}`}>
+                  <small>{hud.waveState === 'failed' ? 'TRIAL FAILED' : 'TRIAL COMPLETED'}</small>
+                  <h3>
+                    {hud.waveState === 'failed'
+                      ? `${stageMode.name} 挑戰失敗`
+                      : `✦ ${stageMode.name} 結算完成`}
+                  </h3>
+                  <p>
+                    {hud.waveState === 'failed'
+                      ? '未能於限時內擊倒目標，可撤回據點強化裝備與流派後再次挑戰！'
+                      : clearSummary?.trophyItem
+                        ? `討伐成功！獲得專屬戰利品【${clearSummary.trophyItem.name}】並已收入背包！`
+                        : '已將所有試煉結算獎勵自動收入行囊與資源庫。'}
+                  </p>
+                  <div className="result-stats-row">
+                    <div>
+                      <small>擊殺敵人</small>
+                      <b>{clearSummary?.kills ?? stageKills}</b>
+                    </div>
+                    {clearSummary?.gold > 0 && (
+                      <div>
+                        <small>獲得星幣</small>
+                        <b>+{clearSummary.gold}</b>
+                      </div>
+                    )}
+                    {clearSummary?.crystals > 0 && (
+                      <div>
+                        <small>獲得星晶</small>
+                        <b>+{clearSummary.crystals}</b>
+                      </div>
+                    )}
+                    {clearSummary?.cores > 0 && (
+                      <div>
+                        <small>獲得核心</small>
+                        <b style={{ color: '#ff85b3' }}>+{clearSummary.cores}</b>
+                      </div>
+                    )}
+                  </div>
+                  <div className="result-actions-stack">
+                    {activeTrialDef && (
+                      <button
+                        type="button"
+                        className="primary-cta"
+                        disabled={gold < activeTrialDef.entryGold}
+                        onClick={handleRetryCurrent}
+                      >
+                        🔄 再次挑戰 (🪙 {activeTrialDef.entryGold} 星幣)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="secondary-cta"
+                      onClick={handleReturnToHub}
+                    >
+                      🏰 返回據點整備
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Hero Defeated Overlay */}
+              {showHeroDefeated && (
+                <div className="arena-result-card defeated">
+                  <small>SIGNAL CRITICAL</small>
+                  <h3>星穹核心受損</h3>
+                  <p>
+                    {isTower
+                      ? `於深淵高塔第 ${towerFloor} 層暫時落敗。可返航據點強化裝備，或重新挑戰本層！`
+                      : '英雄於戰鬥中暫時倒下，可立即重整戰線或返回據點進行強化整備。'}
+                  </p>
+                  <div className="result-actions-stack">
+                    <button
+                      type="button"
+                      className="primary-cta"
+                      onClick={() => {
+                        if (isExplore) {
+                          engine.revive?.()
+                        } else {
+                          handleRetryCurrent()
+                        }
+                        syncHud()
+                      }}
+                    >
+                      {isExplore ? '⚡ 原地復活重戰' : '🔄 再次挑戰'}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-cta"
+                      onClick={handleReturnToHub}
+                    >
+                      🏰 返回據點整備
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Right Arena HUD Stack (Radar + Target Lock + Combo Rank) */}
+              <div className="arena-right-stack">
+                <div className="minimap">
+                  <div className="map-head">
+                    <b>{isExplore ? activeExploreZone.name : hud.zoneTheme?.name || '深淵戰域'}</b>
+                    <span>{isTower ? `F-${towerFloor}` : isExplore ? `T${activeExploreZone.tier}` : stageMode.badge}</span>
+                  </div>
+                  <div className="map-field">
+                    {radarInteractables.map((obj) => (
+                      <span
+                        key={obj.id}
+                        className={`radar-dot interactable ${obj.kind === 'shrine' ? 'shrine' : 'chest'}`}
+                        style={{ left: `${obj.x}%`, top: `${obj.y}%` }}
+                      />
+                    ))}
+                    {(hud.lootMini || []).map((loot) => (
+                      <span
+                        key={loot.id}
+                        className="radar-dot loot"
+                        style={{ left: `${loot.x}%`, top: `${loot.y}%` }}
+                      />
+                    ))}
+                    {(hud.alliesMini || []).map((ally) => (
+                      <span
+                        key={ally.id}
+                        className="radar-dot ally"
+                        style={{ left: `${ally.x}%`, top: `${ally.y}%` }}
+                      />
+                    ))}
+                    {(hud.mobsMini || []).map((mob) => (
+                      <span
+                        key={mob.id}
+                        className={`radar-dot mob ${mob.kind === 'boss' ? 'boss' : ''} ${
+                          mob.kind === 'treasure_imp' ? 'treasure' : ''
+                        }`}
+                        style={{ left: `${mob.x}%`, top: `${mob.y}%` }}
+                      />
+                    ))}
+                    <span
+                      className="radar-dot hero"
+                      style={{ left: `${hud.hero.x}%`, top: `${hud.hero.y}%` }}
+                    />
+                  </div>
+                  <div className="map-coords">
+                    ⌖ {Math.round(hud.hero.x)}, {Math.round(hud.hero.y)}
+                  </div>
+                </div>
+
+                {hud.targetMob && (
+                  <div className="target-panel">
+                    <div className="target-kicker">
+                      <span>目標鎖定</span>
+                      <i>{KIND_LABELS[hud.targetMob.kind] || hud.targetMob.kind}</i>
+                    </div>
+                    <div className="target-head-row">
+                      <img
+                        src={TARGET_SPRITE_MAP[hud.targetMob.kind] || '/sprites/crawler.png'}
+                        alt={hud.targetMob.name}
+                        className="target-thumb"
+                      />
+                      <div>
+                        <strong>{hud.targetMob.name}</strong>
+                        <small>
+                          Lv.{hud.targetMob.level}
+                          {hud.targetMob.stunTimer > 0 ? ` · 破韌 (${hud.targetMob.stunTimer}s)` : ''}
+                        </small>
+                      </div>
+                    </div>
+                    {hud.targetMob.markTimer > 0 && (
+                      <span className="eclipse-badge">星蝕印記 {hud.targetMob.markTimer}s</span>
+                    )}
+                    <div className="target-meter">
+                      <i
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (hud.targetMob.hp / Math.max(1, hud.targetMob.maxHp)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="target-stagger">
+                      <i
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (hud.targetMob.stagger / Math.max(1, hud.targetMob.maxStagger)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="target-meta">
+                      <span>HP</span>
+                      <b>
+                        {Math.round(hud.targetMob.hp).toLocaleString()} /{' '}
+                        {Math.round(hud.targetMob.maxHp).toLocaleString()}
+                      </b>
+                    </div>
+                  </div>
+                )}
+
+                {hud.combo > 0 && hud.comboRank && (
+                  <div className="combo-meter" aria-live="polite">
+                    <div className="combo-top">
+                      <span className="combo-rank" style={{ color: hud.comboRank.color }}>
+                        {hud.comboRank.rank}
+                      </span>
+                      <span className="combo-hits">{hud.combo} HIT</span>
+                    </div>
+                    <div className="combo-bonus">共鳴增傷 +{hud.comboRank.bonusPct}%</div>
+                  </div>
+                )}
+              </div>
+
+              {/* Bottom-center Sleek Control Legend */}
+              <div className="control-legend">
+                WASD 移動 · SPACE 完美閃避 · 1-5 技能 · R 終極 · TAB 切目標
+              </div>
+            </>
+          )}
+
+          {/* Non-blocking System & Combat Notifications */}
+          {hud.notifications && hud.notifications.length > 0 && (
+            <div className={`toast-stack ${isHub ? 'in-hub' : ''}`} aria-live="polite">
+              {hud.notifications.map((note) => (
+                <div
+                  key={note.id}
+                  className="toast-item"
+                  style={{ '--toast-color': note.color || '#ffd870' }}
+                >
+                  <i />
+                  <span>{note.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Right Rail */}
+        <aside className="right-rail">
+          {/* 8 System Menu Buttons (2×4 Grid) */}
+          <section className="panel menu-icons menu-grid-8">
+            {SYSTEM_MENU.map((item) => {
+              let badge = null
+              let badgeClass = ''
+              if (item.id === '技能' && hud.skillPoints > 0) {
+                badge = hud.skillPoints
+                badgeClass = 'gold'
+              }
+              if (item.id === '背包') {
+                badge = `${(hud.inventory || []).length}/${maxInventory}`
+                badgeClass = (hud.inventory || []).length >= maxInventory * 0.85 ? 'warn' : 'muted'
+              }
+              if (item.id === '懸賞' && claimableQuests > 0) {
+                badge = claimableQuests
+                badgeClass = 'emerald'
+              }
+
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`menu-icon-btn ${activePanel === item.id ? 'selected' : ''} ${
+                    item.id === '傳送門' && isHub ? 'portal-highlight' : ''
+                  }`}
+                  style={{ '--menu-accent': item.accent }}
+                  onClick={() => setActivePanel((prev) => (prev === item.id ? null : item.id))}
+                >
+                  {badge !== null && <span className={`nav-badge ${badgeClass}`}>{badge}</span>}
+                  <span className="menu-icon-glyph">{item.icon}</span>
+                  <small>{item.id}</small>
+                </button>
+              )
+            })}
+          </section>
+
+          {/* Active Gear Set Resonance + Elixirs / Blessings / Combat Buffs */}
+          <section className="panel squad-panel">
+            <div className="panel-head-row">
+              <span>套裝共鳴與戰備</span>
+              <div className="panel-head-pills">
+                <button
+                  type="button"
+                  className={`blessing-count-pill ${totalBlessingStacks > 0 ? 'active' : ''}`}
+                  title="查看流派與祝福詳情"
+                  onClick={() => setActivePanel('角色')}
+                >
+                  ✦ 祝福 ×{totalBlessingStacks}
+                </button>
+                {!isHub && (
+                  <span className={`sentinel-pill ${hud.sentinelsCount > 0 ? 'active' : ''}`}>
+                    哨兵 ×{hud.sentinelsCount || 0}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Active Gear Set Summary */}
+            <div className="rail-sets-list">
+              {activeSets.length === 0 ? (
+                <button
+                  type="button"
+                  className="rail-empty-link"
+                  onClick={() => setActivePanel('鍛造')}
+                >
+                  尚未啟動套裝共鳴 · 前往打造或探索 →
+                </button>
+              ) : (
+                activeSets.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`rail-set-card ${s.twoActive ? 'active' : ''}`}
+                    style={{ '--set-color': s.color }}
+                    title={`${s.twoPiece}\n${s.fourPiece}`}
+                    onClick={() => setActivePanel('角色')}
+                  >
+                    <div className="rail-set-top">
+                      <b>
+                        {s.icon} {s.name}
+                      </b>
+                      <span className="rail-set-count">{s.count} / 4 件</span>
+                    </div>
+                    <div className="rail-set-tiers">
+                      <em className={s.twoActive ? 'on' : ''}>2件 {s.twoActive ? '✓' : '○'}</em>
+                      <em className={s.fourActive ? 'on' : ''}>4件 {s.fourActive ? '✓' : '○'}</em>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Active Elixirs */}
+            <div className="buffs-section">
+              <small>已啟用戰鬥合劑 ({activeElixirs.length})</small>
+              <div className="buff-pills">
+                {activeElixirs.length === 0 ? (
+                  <button
+                    type="button"
+                    className="buff-pill empty clickable"
+                    onClick={() => setActivePanel('商店')}
+                  >
+                    尚未購買合劑 · 前往商店
+                  </button>
+                ) : (
+                  activeElixirs.map((elx) => (
+                    <span
+                      key={elx.id}
+                      className="buff-pill"
+                      style={{ borderColor: `${elx.color}88`, color: elx.color }}
+                      title={elx.desc}
+                    >
+                      {elx.icon} {elx.name}
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Active Tower Blessings */}
+            {activeBlessings.length > 0 && (
+              <div className="buffs-section blessings-rail-section">
+                <small>本趟爬塔祝福 ({totalBlessingStacks} 層)</small>
+                <div className="buff-pills">
+                  {activeBlessings.map((b) => (
+                    <span
+                      key={b.id}
+                      className="buff-pill blessing-rail-chip"
+                      style={{ borderColor: `${b.color}77`, color: b.color }}
+                      title={`${b.name} ×${b.count}：${b.desc}`}
+                    >
+                      {b.icon} {b.name} ×{b.count}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Live Buffs (Combat) or Sanctuary Allies (Hub) */}
+            {!isHub ? (
+              <div className="buffs-section">
+                <small>作用中戰鬥增益</small>
+                <div className="buff-pills">
+                  {(hud.activeBuffs || []).length === 0 ? (
+                    <span className="buff-pill empty">目前無臨時增益</span>
+                  ) : (
+                    hud.activeBuffs.map((buff) => (
+                      <span
+                        key={buff.id}
+                        className="buff-pill"
+                        style={{ borderColor: `${buff.color}88`, color: buff.color }}
+                      >
+                        {buff.label}
+                        {buff.timer != null ? ` ${buff.timer}s` : ''}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="buffs-section">
+                <small>據點在線同盟 ({ALLY_CONFIGS.length})</small>
+                <div className="ally-list compact">
+                  {ALLY_CONFIGS.map((cfg) => (
+                    <div key={cfg.id} className="ally-row compact">
+                      <span className="ally-dot" style={{ background: cfg.color, color: cfg.color }} />
+                      <div className="ally-info">
+                        <b>{cfg.name}</b>
+                        <small>{cfg.guild}</small>
+                      </div>
+                      <span className="ally-lv">Lv.{Math.max(1, hud.level + cfg.levelOffset)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Bottom Quick Actions Panel */}
+          <section className="panel quick-actions-panel">
+            {isHub ? (
+              <>
+                <button
+                  type="button"
+                  className="quick-btn portal-accent"
+                  onClick={() => setActivePanel('傳送門')}
+                >
+                  <span>🌀 開啟星界傳送門</span>
+                  <em>出擊</em>
+                </button>
+                <button
+                  type="button"
+                  className="quick-btn"
+                  onClick={() => setActivePanel('背包')}
+                >
+                  <span>▦ 智慧整理背包</span>
+                  <em>
+                    {(hud.inventory || []).length}/{maxInventory}
+                  </em>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={`quick-btn ${hud.auto ? 'active' : ''}`}
+                  onClick={() => {
+                    engine.toggleAuto()
+                    syncHud()
+                  }}
+                >
+                  <span>AUTO 自動戰鬥 (T)</span>
+                  <em>{hud.auto ? 'ON' : 'OFF'}</em>
+                </button>
+                <button
+                  type="button"
+                  className="quick-btn return-accent"
+                  onClick={handleReturnToHub}
+                >
+                  <span>🏰 撤回觀測據點</span>
+                  <em>HUB</em>
+                </button>
+              </>
+            )}
+          </section>
+        </aside>
+      </section>
+
+      {/* Footer Action Dock */}
+      <footer className="footer">
+        <div className="exp-wrap">
+          <div className="exp-head">
+            <b>Lv.{hud.level}</b>
+            <span>{Math.round(expPct)}% EXP</span>
+            {hud.skillPoints > 0 && (
+              <button
+                type="button"
+                className="sp-pill"
+                onClick={() => setActivePanel('技能')}
+              >
+                +{hud.skillPoints} 技能點
+              </button>
+            )}
+          </div>
+          <div className="exp-bar">
+            <i style={{ width: `${expPct}%` }} />
+          </div>
+        </div>
+
+        {isHub ? (
+          <div className="hub-footer-cta-wrap">
+            <button
+              type="button"
+              className="hub-footer-portal-btn"
+              onClick={() => setActivePanel('傳送門')}
+            >
+              <span>🌀</span>
+              <b>打開星界傳送門出擊</b>
+              <small>探索區 · 深淵高塔 · 限時試煉</small>
+            </button>
+          </div>
+        ) : (
+          <div className="auto-controls">
+            <button
+              type="button"
+              className={`pill-toggle ${hud.auto ? 'on' : ''}`}
+              onClick={() => {
+                engine.toggleAuto()
+                syncHud()
+              }}
+            >
+              AUTO (T) {hud.auto ? 'ON' : 'OFF'}
+            </button>
+          </div>
+        )}
+
+        <div className={`hotbar ${isHub ? 'hub-preview' : ''}`}>
+          {/* Dash Slot (Combat) */}
+          {!isHub && (
+            <button
+              type="button"
+              className={`skill-slot ${dashCd > 0 ? 'cooling' : ''}`}
+              style={{ '--skill': EXTRA_SKILLS.dash.color }}
+              onClick={() => {
+                engine.dash()
+                syncHud()
+              }}
+            >
+              <span className="skill-key">SPACE</span>
+              <span className="skill-glyph">{EXTRA_SKILLS.dash.icon}</span>
+              <span className="skill-lv">閃現</span>
+              {dashCd > 0 && <span className="skill-cd-overlay">{dashCd.toFixed(1)}</span>}
+              <div className="skill-tooltip">
+                <strong>{EXTRA_SKILLS.dash.name}</strong>
+                <span>
+                  {EXTRA_SKILLS.dash.type} · 冷卻 {EXTRA_SKILLS.dash.cd}s
+                </span>
+                <p>{EXTRA_SKILLS.dash.desc}</p>
+              </div>
+            </button>
+          )}
+
+          {/* 5 Skills (Preview in Hub -> opens 技能 modal; Active Cast in Combat) */}
+          {SKILLS.map((skill) => {
+            const cd = isHub ? 0 : hud.cooldowns?.[skill.key] || 0
+            const lv = hud.skillLevels?.[skill.key] || 1
+            const runes = SKILL_RUNES[skill.key] || []
+            const activeRuneId = hud.skillRunes?.[skill.key] || 'default'
+            const activeRune = runes.find((r) => r.id === activeRuneId) || runes[0] || null
+            const isCustomRune = Boolean(activeRune && activeRune.id !== 'default')
+
+            return (
+              <button
+                key={skill.key}
+                type="button"
+                className={`skill-slot ${cd > 0 ? 'cooling' : ''} ${isCustomRune ? 'rune-mod' : ''}`}
+                style={{
+                  '--skill': isCustomRune ? activeRune.color : skill.color,
+                  '--rune-color': activeRune?.color || skill.color,
+                }}
+                onClick={() => {
+                  if (isHub) {
+                    setActivePanel('技能')
+                  } else {
+                    engine.castSkill(skill.key)
+                    syncHud()
+                  }
+                }}
+              >
+                <span className="skill-key">{skill.key}</span>
+                {isCustomRune && <span className="skill-rune-dot" title={`符文：${activeRune.name}`} />}
+                <span className="skill-glyph">{skill.icon}</span>
+                <span className="skill-lv">Lv.{lv}</span>
+                {cd > 0 && <span className="skill-cd-overlay">{cd.toFixed(1)}</span>}
+                <div className="skill-tooltip">
+                  <strong>
+                    {skill.name} (Lv.{lv})
+                  </strong>
+                  <span>
+                    {skill.type} · 冷卻 {(skill.cd / (1 + (hud.stats?.haste || 0) / 140)).toFixed(1)}s · 共鳴 +
+                    {skill.resonance}
+                  </span>
+                  {activeRune && (
+                    <div className="tooltip-rune-row" style={{ color: activeRune.color }}>
+                      ◈ 符文：{activeRune.name}（{activeRune.tag}）
+                    </div>
+                  )}
+                  {activeRune?.pro && <p className="tooltip-pro">✓ {activeRune.pro}</p>}
+                  {activeRune?.con && <p className="tooltip-con">✕ {activeRune.con}</p>}
+                  {isHub && <p className="tooltip-hub-hint">點擊開啟星靈導師配置符文</p>}
+                </div>
+              </button>
+            )
+          })}
+
+          {/* Resonance Ultimate Orb */}
+          <button
+            type="button"
+            className={`ult-orb-btn ${!isHub && ultPct >= 100 ? 'ready' : ''}`}
+            style={{ '--ult-pct': isHub ? 100 : ultPct }}
+            onClick={() => {
+              if (isHub) {
+                setActivePanel('技能')
+              } else {
+                engine.castUltimate()
+                syncHud()
+              }
+            }}
+          >
+            <span className="ult-hotkey">R</span>
+            <div className="ult-orb-inner">
+              <span>{EXTRA_SKILLS.ult.icon}</span>
+              <small>{isHub ? `Lv.${ultLevel}` : `${ultPct}%`}</small>
+            </div>
+            <div className="skill-tooltip">
+              <strong>
+                {EXTRA_SKILLS.ult.name} (Lv.{ultLevel})
+              </strong>
+              <span>終極共鳴技能 · 需 100% 共鳴</span>
+              <p>{EXTRA_SKILLS.ult.desc}</p>
+            </div>
+          </button>
+        </div>
+      </footer>
+
+      {/* System Modal */}
+      <SystemModal
+        activePanel={activePanel}
+        setActivePanel={setActivePanel}
+        hud={hud}
+        engine={engine}
+        onSyncHud={syncHud}
+      />
+
+      {/* Controls Help Overlay */}
+      {showHelp && (
+        <div className="panel-overlay" onClick={() => setShowHelp(false)}>
+          <section
+            className="system-panel help-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="操作指南"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="system-panel-head">
+              <div>
+                <small>VOID CHRONICLE 3.0 // GUIDE</small>
+                <h2>據點紀元 3.0 攻略指南</h2>
+              </div>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="關閉操作指南"
+                onClick={() => setShowHelp(false)}
+              >
+                ×
+              </button>
+            </header>
+            <div className="system-panel-body">
+              <div className="controls-ref-box" style={{ marginTop: 0 }}>
+                <h4>核心操作熱鍵</h4>
+                <div className="controls-grid">
+                  <div>
+                    <kbd>WASD</kbd>自由移動角色
+                  </div>
+                  <div>
+                    <kbd>方向鍵</kbd>自由移動角色
+                  </div>
+                  <div>
+                    <kbd>Space</kbd>虛空閃現 / 完美閃避
+                  </div>
+                  <div>
+                    <kbd>1 - 5</kbd>施放 5 種主動技能
+                  </div>
+                  <div>
+                    <kbd>R</kbd>星穹審判 (100% 共鳴)
+                  </div>
+                  <div>
+                    <kbd>T</kbd>切換自動戰鬥 (AUTO)
+                  </div>
+                  <div>
+                    <kbd>Tab</kbd>循環鎖定敵方目標
+                  </div>
+                  <div>
+                    <kbd>Esc</kbd>關閉視窗或取消焦點
+                  </div>
+                </div>
+              </div>
+              <div className="controls-ref-box">
+                <h4>3.0 據點循環與核心經濟</h4>
+                <p style={{ margin: 0, fontSize: 12, lineHeight: 1.7, color: 'var(--text-muted)' }}>
+                  1. <strong style={{ color: 'var(--gold-strong)' }}>安全據點整備</strong>：在星墜觀測據點點擊設施或快捷列，前往鍛造、交易所購買戰鬥合劑、向星靈導師解鎖流派符文，準備就緒後從「星界傳送門」選擇出擊模式！
+                  <br />
+                  2. <strong style={{ color: 'var(--emerald)' }}>三大戰場模式</strong>：「自由探索區」定向刷取四大流派套裝（星雷／血蝕／聖域／星艦）；「無盡深淵高塔」每層挑祝福、每 5 層鎮守頭目必掉星淵核心；「限時試煉」支付星幣換取高額戰利品。
+                  <br />
+                  3. <strong style={{ color: 'var(--cyan)' }}>三元經濟體系</strong>：🪙星幣用於購買、試煉與解鎖；◆星晶透過分解裝備取得用於鍛造與重鑄；❖星淵核心用於高階強化突破、神話打造與進階符文。
+                  <br />
+                  4. <strong style={{ color: '#ff8ec7' }}>智慧背包管理</strong>：支援 120–200 格空間、部位／稀有度／套裝多維篩選與一鍵出售／分解預覽，🔒 上鎖裝備永不誤刪！
+                </p>
+              </div>
+            </div>
+            <footer className="system-panel-foot">
+              <span>據點內點擊設施光柱亦可直接開啟對應系統</span>
+              <button
+                type="button"
+                className="foot-close-btn"
+                onClick={() => setShowHelp(false)}
+              >
+                了解 (ESC)
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+    </main>
+  )
+}

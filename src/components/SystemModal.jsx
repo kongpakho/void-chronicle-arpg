@@ -1,0 +1,2166 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import {
+  ALLY_CONFIGS,
+  BLESSINGS,
+  EQUIP_SLOTS,
+  EXPLORE_ZONES,
+  EXTRA_SKILLS,
+  GEAR_SETS,
+  GEAR_SET_LIST,
+  GUILD_BUFFS,
+  ITEM_ASPECTS,
+  ITEM_ASPECT_LIST,
+  MOB_TEMPLATES,
+  RARITIES,
+  SHOP_ITEMS,
+  SKILLS,
+  SKILL_RUNES,
+  TRIAL_MODES,
+  getItemPower,
+} from '../game/constants.js'
+
+const MODAL_TABS = ['傳送門', '角色', '背包', '鍛造', '商店', '技能', '懸賞', '公會', '設定']
+
+const SETTING_ITEMS = [
+  { key: 'effects', label: '畫面特效' },
+  { key: 'numbers', label: '戰鬥跳字' },
+  { key: 'pickup', label: '自動撿取戰利品' },
+  { key: 'sfx', label: '戰鬥音效 (SFX)' },
+  { key: 'bgm', label: '背景音樂 (BGM)' },
+  { key: 'shake', label: '螢幕震動回饋' },
+]
+
+const AUTO_SELL_OPTIONS = [
+  { value: 'off', label: '關閉' },
+  { value: 'common', label: '自動售出普通(白)' },
+  { value: 'rare', label: '自動售出精良(藍)以下' },
+]
+
+const REFORGEABLE_RARITIES = new Set(['epic', 'legendary', 'mythic'])
+const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic']
+const BLESSING_MAP = Object.fromEntries(BLESSINGS.map((b) => [b.id, b]))
+const ELIXIR_MAP = Object.fromEntries(SHOP_ITEMS.filter((i) => i.kind === 'elixir').map((i) => [i.id, i]))
+
+function getItemSellGold(item) {
+  if (!item) return 0
+  const r = RARITIES[item.rarity] || RARITIES.common
+  const tierMult = 1 + Math.max(0, (item.tier || 1) - 1) * 0.14
+  return Math.round(r.sellGold * tierMult + (item.enhance || 0) * 28)
+}
+
+function getItemSalvageCrystals(item) {
+  if (!item) return 0
+  const r = RARITIES[item.rarity] || RARITIES.common
+  const tierMult = 1 + Math.max(0, (item.tier || 1) - 1) * 0.12
+  return Math.round(r.salvageCrystals * tierMult + (item.enhance || 0) * 8)
+}
+
+function resolveActiveAspects(hud) {
+  const seen = new Set()
+  const result = []
+  const pushAspect = (entry) => {
+    if (!entry) return
+    const id = typeof entry === 'string' ? entry : entry.id
+    if (!id || seen.has(id)) return
+    const base = ITEM_ASPECTS[id]
+    const merged = base ? { ...base, ...(typeof entry === 'object' ? entry : {}) } : typeof entry === 'object' ? entry : null
+    if (merged) {
+      seen.add(id)
+      result.push(merged)
+    }
+  }
+
+  const raw = hud?.activeAspects
+  if (Array.isArray(raw)) raw.forEach(pushAspect)
+  else if (raw instanceof Set) raw.forEach(pushAspect)
+  else if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([id, val]) => {
+      if (val) pushAspect(id)
+    })
+  }
+
+  if (result.length === 0 && hud?.equipment) {
+    Object.values(hud.equipment).forEach((item) => {
+      if (item?.aspect) pushAspect(item.aspect)
+    })
+  }
+  return result
+}
+
+function resolveBlessings(rawBlessings) {
+  if (!rawBlessings) return []
+  const counts = new Map()
+  const customMeta = new Map()
+
+  if (Array.isArray(rawBlessings)) {
+    rawBlessings.forEach((entry) => {
+      if (!entry) return
+      if (typeof entry === 'string') {
+        counts.set(entry, (counts.get(entry) || 0) + 1)
+      } else if (typeof entry === 'object' && entry.id) {
+        const add = typeof entry.count === 'number' ? entry.count : typeof entry.stacks === 'number' ? entry.stacks : 1
+        counts.set(entry.id, (counts.get(entry.id) || 0) + add)
+        customMeta.set(entry.id, entry)
+      }
+    })
+  } else if (typeof rawBlessings === 'object') {
+    Object.entries(rawBlessings).forEach(([id, val]) => {
+      const n = typeof val === 'number' ? val : val?.count || (val ? 1 : 0)
+      if (n > 0) {
+        counts.set(id, n)
+        if (typeof val === 'object') customMeta.set(id, val)
+      }
+    })
+  }
+
+  return Array.from(counts.entries())
+    .map(([id, count]) => {
+      const base = BLESSING_MAP[id] || {}
+      const custom = customMeta.get(id) || {}
+      return {
+        id,
+        count,
+        name: custom.name || base.name || id,
+        icon: custom.icon || base.icon || '✦',
+        color: custom.color || base.color || '#ffd870',
+        desc: custom.desc || base.desc || '',
+      }
+    })
+    .filter((b) => b.count > 0)
+}
+
+function resolveActiveElixirs(hud) {
+  const raw = hud?.activeElixirs || hud?.elixirs
+  const ids = new Set()
+  if (Array.isArray(raw)) {
+    raw.forEach((e) => {
+      const id = typeof e === 'string' ? e : e?.id
+      if (id) ids.add(id)
+    })
+  } else if (raw && typeof raw === 'object') {
+    Object.entries(raw).forEach(([id, v]) => {
+      if (v) ids.add(id)
+    })
+  }
+  return ids
+}
+
+function resolveSetCounts(hud) {
+  const counts = {}
+  if (hud?.equipment) {
+    Object.values(hud.equipment).forEach((item) => {
+      if (item?.setId && GEAR_SETS[item.setId]) {
+        counts[item.setId] = (counts[item.setId] || 0) + 1
+      }
+    })
+  }
+  return counts
+}
+
+function StatDelta({ label, nextVal, curVal, suffix = '' }) {
+  const diff = (nextVal || 0) - (curVal || 0)
+  return (
+    <div className="compare-row">
+      <span>{label}</span>
+      <b>
+        {nextVal || 0}
+        {suffix}
+      </b>
+      <em className={diff > 0 ? 'delta-pos' : diff < 0 ? 'delta-neg' : 'delta-zero'}>
+        {diff > 0 ? `+${diff}${suffix}` : diff < 0 ? `${diff}${suffix}` : '±0'}
+      </em>
+    </div>
+  )
+}
+
+export default function SystemModal({ activePanel, setActivePanel, hud, engine, onSyncHud }) {
+  // Portal sub-tab & tower floor selector
+  const [portalTab, setPortalTab] = useState('explore')
+  const highestTowerFloor = hud.highestTowerFloor ?? Math.max(1, hud.towerFloor ?? hud.riftDepth ?? 1)
+  const [selectedTowerFloor, setSelectedTowerFloor] = useState(highestTowerFloor)
+
+  // Inventory filters, sort & bulk cleanup
+  const [slotFilter, setSlotFilter] = useState('all')
+  const [rarityFilter, setRarityFilter] = useState('all')
+  const [specialFilter, setSpecialFilter] = useState('all')
+  const [bagSort, setBagSort] = useState('cp')
+  const [bulkMode, setBulkMode] = useState('sell') // 'sell' | 'salvage'
+  const [selectedBagId, setSelectedBagId] = useState(null)
+
+  // Blacksmith sub-tabs & selections
+  const [forgeTab, setForgeTab] = useState('enhance') // 'enhance' | 'craft' | 'reforge'
+  const [selectedSlot, setSelectedSlot] = useState('weapon')
+  const [craftSlot, setCraftSlot] = useState('weapon')
+  const [craftSetId, setCraftSetId] = useState('random')
+  const [lastCrafted, setLastCrafted] = useState(null)
+
+  // Settings confirm reset
+  const [confirmReset, setConfirmReset] = useState(false)
+
+  useEffect(() => {
+    setConfirmReset(false)
+    if (activePanel === '傳送門') {
+      setSelectedTowerFloor(highestTowerFloor)
+    }
+  }, [activePanel, highestTowerFloor])
+
+  const gold = hud.gold ?? 0
+  const crystals = hud.crystals ?? 0
+  const cores = hud.cores ?? 0
+  const bagExpansions = hud.shopPurchases?.bag_expand ?? 0
+  const maxInventory = hud.maxInventory ?? 120 + bagExpansions * 40
+  const inventory = hud.inventory || []
+  const equipment = hud.equipment || {}
+
+  // Tower checkpoint milestones: 1F, 5F, 10F, ... up to highestTowerFloor
+  const towerCheckpoints = useMemo(() => {
+    const list = [1]
+    for (let f = 5; f <= highestTowerFloor; f += 5) {
+      list.push(f)
+    }
+    if (!list.includes(highestTowerFloor)) {
+      list.push(highestTowerFloor)
+    }
+    return list
+  }, [highestTowerFloor])
+
+  // Filtered & sorted inventory
+  const filteredInventory = useMemo(() => {
+    let list = inventory.filter((item) => {
+      if (!item) return false
+      if (slotFilter !== 'all' && item.slot !== slotFilter) return false
+      if (rarityFilter !== 'all' && item.rarity !== rarityFilter) return false
+      if (specialFilter === 'aspect' && !item.aspect) return false
+      if (specialFilter === 'locked' && !item.locked) return false
+      if (GEAR_SETS[specialFilter] && item.setId !== specialFilter) return false
+      return true
+    })
+
+    const slotOrder = Object.fromEntries(EQUIP_SLOTS.map((s, idx) => [s.key, idx]))
+    list = [...list].sort((a, b) => {
+      if (bagSort === 'cp') return getItemPower(b) - getItemPower(a)
+      if (bagSort === 'rarity') {
+        const ra = RARITIES[a.rarity]?.rank || 0
+        const rb = RARITIES[b.rarity]?.rank || 0
+        return rb - ra || getItemPower(b) - getItemPower(a)
+      }
+      if (bagSort === 'tier') return (b.tier || 1) - (a.tier || 1) || getItemPower(b) - getItemPower(a)
+      if (bagSort === 'slot') {
+        return (slotOrder[a.slot] ?? 99) - (slotOrder[b.slot] ?? 99) || getItemPower(b) - getItemPower(a)
+      }
+      return 0
+    })
+    return list
+  }, [inventory, slotFilter, rarityFilter, specialFilter, bagSort])
+
+  useEffect(() => {
+    if (!filteredInventory.length) {
+      setSelectedBagId(null)
+      return
+    }
+    if (!filteredInventory.some((item) => item.id === selectedBagId)) {
+      setSelectedBagId(filteredInventory[0].id)
+    }
+  }, [filteredInventory, selectedBagId])
+
+  // Smart Bulk Cleanup Previews (exact engine.previewBulkDispose contract!)
+  const bulkPreviews = useMemo(() => {
+    const computeOne = ({ maxRarity, obsoleteOnly }) => {
+      if (typeof engine?.previewBulkDispose === 'function') {
+        const res = engine.previewBulkDispose({ mode: bulkMode, maxRarity, obsoleteOnly })
+        if (res && typeof res.count === 'number') {
+          return {
+            count: res.count,
+            gold: res.gold ?? 0,
+            crystals: res.crystals ?? 0,
+            payout: bulkMode === 'sell' ? (res.gold ?? 0) : (res.crystals ?? 0),
+          }
+        }
+      }
+
+      let count = 0
+      let totalGold = 0
+      let totalCrystals = 0
+      for (const item of inventory) {
+        if (!item || item.locked) continue
+        const rRank = RARITIES[item.rarity]?.rank || 1
+        const withinRarity =
+          !maxRarity || maxRarity === 'all' ? true : rRank <= (RARITIES[maxRarity]?.rank || 2)
+        const match = obsoleteOnly
+          ? Boolean(equipment[item.slot] && getItemPower(item) < getItemPower(equipment[item.slot]) && withinRarity)
+          : withinRarity
+        if (match) {
+          count += 1
+          totalGold += getItemSellGold(item)
+          totalCrystals += getItemSalvageCrystals(item)
+        }
+      }
+      return {
+        count,
+        gold: totalGold,
+        crystals: totalCrystals,
+        payout: bulkMode === 'sell' ? totalGold : totalCrystals,
+      }
+    }
+
+    return {
+      rare: computeOne({ maxRarity: 'rare', obsoleteOnly: false }),
+      epic: computeOne({ maxRarity: 'epic', obsoleteOnly: false }),
+      lowerCp: computeOne({ maxRarity: 'all', obsoleteOnly: true }),
+    }
+  }, [engine, inventory, equipment, bulkMode])
+
+  const handleBulkDispose = ({ maxRarity, obsoleteOnly }) => {
+    if (typeof engine?.bulkDisposeItems === 'function') {
+      engine.bulkDisposeItems({ mode: bulkMode, maxRarity, obsoleteOnly })
+    } else if (bulkMode === 'salvage' && typeof engine?.salvageLowRarity === 'function') {
+      engine.salvageLowRarity()
+    }
+    onSyncHud()
+  }
+
+  const activeAspects = useMemo(() => resolveActiveAspects(hud), [hud])
+  const activeBlessings = useMemo(() => resolveBlessings(hud.blessings), [hud.blessings])
+  const activeElixirIds = useMemo(() => resolveActiveElixirs(hud), [hud])
+  const setCounts = useMemo(() => resolveSetCounts(hud), [hud])
+
+  if (!activePanel) return null
+
+  const selectedBagItem = filteredInventory.find((item) => item.id === selectedBagId) || null
+  const equippedCompare = selectedBagItem ? equipment[selectedBagItem.slot] || null : null
+  const selectedBagAspect = selectedBagItem?.aspect ? ITEM_ASPECTS[selectedBagItem.aspect] || null : null
+  const selectedBagSet = selectedBagItem?.setId ? GEAR_SETS[selectedBagItem.setId] || null : null
+  const selectedBagCp = getItemPower(selectedBagItem)
+  const equippedCompareCp = getItemPower(equippedCompare)
+  const cpDelta = selectedBagCp - equippedCompareCp
+
+  const selectedEquipItem = equipment[selectedSlot] || null
+  const selectedEquipAspect = selectedEquipItem?.aspect ? ITEM_ASPECTS[selectedEquipItem.aspect] || null : null
+  const selectedEquipSet = selectedEquipItem?.setId ? GEAR_SETS[selectedEquipItem.setId] || null : null
+  const canReforgeAspect = Boolean(selectedEquipItem && REFORGEABLE_RARITIES.has(selectedEquipItem.rarity))
+
+  // Enhancement info directly from hud.enhanceInfo / engine.getEnhanceInfo
+  const enhanceInfo = (() => {
+    if (!selectedEquipItem) return null
+    const raw = hud.enhanceInfo?.[selectedSlot] || engine?.getEnhanceInfo?.(selectedSlot)
+    if (raw) {
+      return {
+        current: raw.enhance ?? selectedEquipItem.enhance ?? 0,
+        next: (raw.enhance ?? selectedEquipItem.enhance ?? 0) + 1,
+        max: raw.maxEnhance ?? 15,
+        isMax: Boolean(raw.isMax),
+        baseRate: raw.baseRate ?? 100,
+        pityBonus: raw.pityBonus ?? 0,
+        successRate: raw.successRate ?? 100,
+        goldCost: raw.costGold ?? 0,
+        crystalCost: raw.costCrystals ?? 0,
+        coreCost: raw.costCores ?? 0,
+        canAfford: Boolean(raw.canAfford),
+      }
+    }
+    const enh = selectedEquipItem.enhance || 0
+    return {
+      current: enh,
+      next: enh + 1,
+      max: 15,
+      isMax: enh >= 15,
+      baseRate: 100,
+      pityBonus: 0,
+      successRate: 100,
+      goldCost: 90 * (enh + 1),
+      crystalCost: 16 + enh * 14,
+      coreCost: enh >= 9 ? 2 : enh >= 5 ? 1 : 0,
+      canAfford: false,
+    }
+  })()
+
+  // Reforge cost directly from hud.reforgeCosts / engine.getReforgeCost
+  const reforgeCost =
+    hud.reforgeCosts?.[selectedSlot] ||
+    engine?.getReforgeCost?.(selectedSlot) || {
+      gold: 160 + (selectedEquipItem?.reforgeCount || 0) * 90,
+      crystals: 40 + (selectedEquipItem?.reforgeCount || 0) * 20,
+      count: selectedEquipItem?.reforgeCount || 0,
+    }
+
+  // Craft costs directly from hud.craftCosts / engine.getCraftCost
+  const standardCraftCost = hud.craftCosts?.standard ||
+    engine?.getCraftCost?.(false) || { tier: 1, gold: 315, crystals: 52, cores: 0 }
+  const mythicCraftCost = hud.craftCosts?.mythic ||
+    engine?.getCraftCost?.(true) || { tier: 1, gold: 1200, crystals: 180, cores: 3 }
+  const craftTier = standardCraftCost.tier || Math.max(1, Math.floor(highestTowerFloor / 2) + 1)
+
+  const quests = hud.quests || []
+  const claimableQuests = quests.filter((q) => !q.claimed && q.progress >= q.goal)
+  const autoSellSetting = hud.settings?.autoSellRarity ?? 'off'
+
+  const handleCraft = (mythic) => {
+    const targetSet = craftSetId === 'random' ? null : craftSetId
+    const crafted =
+      typeof engine?.craftEquipment === 'function'
+        ? engine.craftEquipment(craftSlot, targetSet, mythic)
+        : null
+    if (crafted && typeof crafted === 'object' && crafted.name) {
+      setLastCrafted(crafted)
+    }
+    onSyncHud()
+  }
+
+  return (
+    <div className="panel-overlay" onClick={() => setActivePanel(null)}>
+      <section
+        className="system-panel panel-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-label={activePanel}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* Header */}
+        <header className="system-panel-head">
+          <div>
+            <small>VOID CHRONICLE 3.0 // 據點系統</small>
+            <h2>{activePanel}</h2>
+          </div>
+
+          <div className="modal-nav-pills">
+            {MODAL_TABS.map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={activePanel === tab ? 'active' : ''}
+                onClick={() => setActivePanel(tab)}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="modal-close-btn"
+            aria-label="關閉視窗"
+            onClick={() => setActivePanel(null)}
+          >
+            ×
+          </button>
+        </header>
+
+        {/* Body */}
+        <div className="system-panel-body">
+          {/* ==============================================================
+              1. 傳送門 (WORLD PORTAL — 3 SUB-TABS)
+              ============================================================== */}
+          {activePanel === '傳送門' && (
+            <div className="portal-panel">
+              <div className="subtab-bar">
+                <button
+                  type="button"
+                  className={portalTab === 'explore' ? 'active' : ''}
+                  onClick={() => setPortalTab('explore')}
+                >
+                  🗺 自由探索區 (定向套裝)
+                </button>
+                <button
+                  type="button"
+                  className={portalTab === 'tower' ? 'active' : ''}
+                  onClick={() => setPortalTab('tower')}
+                >
+                  🗼 無盡深淵高塔 (核心/祝福)
+                </button>
+                <button
+                  type="button"
+                  className={portalTab === 'trial' ? 'active' : ''}
+                  onClick={() => setPortalTab('trial')}
+                >
+                  ⏱ 限時試煉 (星幣門票)
+                </button>
+              </div>
+
+              {portalTab === 'explore' && (
+                <div className="portal-explore-grid">
+                  {EXPLORE_ZONES.map((zone) => {
+                    const targetSet = GEAR_SETS[zone.targetSet]
+                    const cpReady = (hud.stats?.cp || 0) >= zone.recCp * 0.85
+                    return (
+                      <article
+                        key={zone.id}
+                        className="portal-zone-card"
+                        style={{ '--zone-color': zone.color }}
+                      >
+                        <div className="zone-card-head">
+                          <div>
+                            <span className="zone-tier-tag">TIER {zone.tier}</span>
+                            <h3>{zone.name}</h3>
+                          </div>
+                          <div className={`zone-cp-tag ${cpReady ? 'ready' : 'hard'}`}>
+                            <small>建議 {zone.recLevel}</small>
+                            <b>CP {zone.recCp.toLocaleString()}+</b>
+                          </div>
+                        </div>
+
+                        {targetSet && (
+                          <div
+                            className="zone-target-set"
+                            style={{ '--set-color': targetSet.color }}
+                          >
+                            <span>專產套裝：</span>
+                            <b>
+                              {targetSet.icon} {targetSet.name}
+                            </b>
+                            <small>星幣 ×{zone.goldBonus.toFixed(1)}</small>
+                          </div>
+                        )}
+
+                        <p className="zone-desc">{zone.desc}</p>
+
+                        <div className="zone-mobs-row">
+                          <span>出沒敵種：</span>
+                          {zone.mobs.map((mKey) => (
+                            <em key={mKey}>{MOB_TEMPLATES[mKey]?.name || mKey}</em>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="primary-cta zone-enter-btn"
+                          onClick={() => {
+                            engine.enterExplore?.(zone.id)
+                            onSyncHud()
+                            setActivePanel(null)
+                          }}
+                        >
+                          🗺 出擊探索・{zone.name}
+                        </button>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+
+              {portalTab === 'tower' && (
+                <div className="portal-tower-wrap">
+                  <div className="tower-hero-banner">
+                    <div className="tower-emblem">🗼</div>
+                    <div className="tower-banner-text">
+                      <small>ENDLESS ABYSS TOWER · ROGUELITE 爬塔</small>
+                      <h3>無盡深淵高塔</h3>
+                      <p>
+                        每突破 1 層即可從 3 項星界祝福中抉擇強化本趟戰力；每 5 層鎮守強化深淵頭目，擊敗解鎖檢查點並必掉【❖ 星淵核心】！
+                      </p>
+                    </div>
+                    <div className="tower-record-box">
+                      <small>最高突破紀錄</small>
+                      <strong>第 {highestTowerFloor} 層</strong>
+                      <span>目前戰力 {(hud.stats?.cp || 0).toLocaleString()}</span>
+                    </div>
+                  </div>
+
+                  <div className="tower-checkpoint-box">
+                    <div className="tower-cp-head">
+                      <b>選擇出發樓層（檢查點）</b>
+                      <small>可從已解鎖的 5F 檢查點出發，或直接挑戰最高新層</small>
+                    </div>
+                    <div className="checkpoint-pills">
+                      {towerCheckpoints.map((fl) => (
+                        <button
+                          key={fl}
+                          type="button"
+                          className={`checkpoint-pill ${selectedTowerFloor === fl ? 'active' : ''} ${
+                            fl % 5 === 0 ? 'boss-cp' : ''
+                          }`}
+                          onClick={() => setSelectedTowerFloor(fl)}
+                        >
+                          <span>第 {fl} 層</span>
+                          {fl % 5 === 0 && <em>BOSS</em>}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className={`checkpoint-pill new-max ${
+                          selectedTowerFloor === highestTowerFloor + 1 ? 'active' : ''
+                        }`}
+                        onClick={() => setSelectedTowerFloor(highestTowerFloor + 1)}
+                      >
+                        <span>🚀 挑戰新層 ({highestTowerFloor + 1}F)</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="tower-floor-preview">
+                    <div className="tower-preview-info">
+                      <h4>
+                        預定挑戰：第 {selectedTowerFloor} 層
+                        {selectedTowerFloor % 5 === 0 && (
+                          <span className="boss-warn-chip">⚠ 首領鎮守層</span>
+                        )}
+                      </h4>
+                      <div className="tower-preview-stats">
+                        <span>敵人強化：HP +{Math.round((selectedTowerFloor - 1) * 38)}%</span>
+                        <span>裝備階級：T{Math.max(1, Math.floor(selectedTowerFloor / 2) + 1)}</span>
+                        <span className="core-reward-hint">
+                          {selectedTowerFloor % 5 === 0
+                            ? '✦ 首領層必掉 ❖ 星淵核心 ×1~2 + 傳說/神話裝備！'
+                            : '✦ 通關可挑選 1 項本趟爬塔祝福並繼續向上攀登'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="primary-cta tower-enter-btn"
+                      onClick={() => {
+                        engine.enterTower?.(selectedTowerFloor)
+                        onSyncHud()
+                        setActivePanel(null)
+                      }}
+                    >
+                      🗼 進入高塔・第 {selectedTowerFloor} 層
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {portalTab === 'trial' && (
+                <div className="portal-trial-grid">
+                  {TRIAL_MODES.map((trial) => {
+                    const canAfford = gold >= trial.entryGold
+                    return (
+                      <article
+                        key={trial.id}
+                        className="portal-trial-card"
+                        style={{ '--trial-color': trial.color }}
+                      >
+                        <div className="trial-card-top">
+                          <span className="trial-icon-box">{trial.icon}</span>
+                          <span className="trial-badge">{trial.badge}</span>
+                        </div>
+                        <h3>{trial.name}</h3>
+                        <div className="trial-meta-row">
+                          <span>⏱ 限時 {trial.duration} 秒</span>
+                          <span className="trial-fee">🪙 門票 {trial.entryGold} 星幣</span>
+                        </div>
+                        <p className="trial-desc">{trial.desc}</p>
+                        <div className="trial-reward-box">✦ {trial.rewardHint}</div>
+                        <button
+                          type="button"
+                          className="primary-cta"
+                          disabled={!canAfford}
+                          onClick={() => {
+                            engine.enterTrial?.(trial.id)
+                            onSyncHud()
+                            setActivePanel(null)
+                          }}
+                        >
+                          {canAfford
+                            ? `🪙 支付 ${trial.entryGold} 星幣入場`
+                            : `星幣不足 (需 ${trial.entryGold})`}
+                        </button>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ==============================================================
+              2. 角色 (CHARACTER BUILD SHEET)
+              ============================================================== */}
+          {activePanel === '角色' && (
+            <div className="character-sheet-wrap">
+              <div className="character-sheet">
+                <div className="sheet-portrait">
+                  <img src="/sprites/hero.png" alt="曙光劍士" className="modal-hero-art" />
+                  <strong>mumu</strong>
+                  <small>Lv.{hud.level} 曙光劍士</small>
+                  <div className="portrait-record-pill">🗼 最高高塔紀錄：第 {highestTowerFloor} 層</div>
+                </div>
+
+                <div className="sheet-stats-grid">
+                  <div className="metric-card">
+                    <small>戰力 (CP)</small>
+                    <b>{(hud.stats?.cp || 0).toLocaleString()}</b>
+                  </div>
+                  <div className="metric-card">
+                    <small>最大生命</small>
+                    <b>{Math.round(hud.hero?.maxHp || 0).toLocaleString()}</b>
+                  </div>
+                  <div className="metric-card">
+                    <small>攻擊力</small>
+                    <b>{(hud.stats?.atk || 0).toLocaleString()}</b>
+                  </div>
+                  <div className="metric-card">
+                    <small>防禦力</small>
+                    <b>{(hud.stats?.def || 0).toLocaleString()}</b>
+                  </div>
+                  <div className="metric-card">
+                    <small>暴擊率</small>
+                    <b>{hud.stats?.critChance || 0}%</b>
+                  </div>
+                  <div className="metric-card">
+                    <small>暴擊傷害</small>
+                    <b>{Math.round((hud.stats?.critMult || 1.65) * 100)}%</b>
+                  </div>
+                  <div className="metric-card">
+                    <small>急速</small>
+                    <b>{hud.stats?.haste || 0}%</b>
+                  </div>
+                  <div className="metric-card">
+                    <small>即時 DPS</small>
+                    <b>{(hud.stats?.dps || 0).toLocaleString()}/s</b>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4 Archetype Gear Sets Overview */}
+              <div className="sets-overview-grid">
+                {GEAR_SET_LIST.map((setDef) => {
+                  const count = setCounts[setDef.id] || 0
+                  const twoOn = count >= 2
+                  const fourOn = count >= 4
+                  return (
+                    <div
+                      key={setDef.id}
+                      className={`set-overview-card ${twoOn ? 'lit' : ''}`}
+                      style={{ '--set-color': setDef.color }}
+                    >
+                      <div className="set-overview-head">
+                        <b>
+                          {setDef.icon} {setDef.name}
+                        </b>
+                        <span className="set-count-chip">{count} / 4 件</span>
+                      </div>
+                      <p className={`set-tier-line ${twoOn ? 'active' : ''}`}>
+                        {twoOn ? '✓ ' : '○ '}
+                        {setDef.twoPiece}
+                      </p>
+                      <p className={`set-tier-line ${fourOn ? 'active' : ''}`}>
+                        {fourOn ? '✓ ' : '○ '}
+                        {setDef.fourPiece}
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* Active Aspects & Blessings/Elixirs */}
+              <div className="build-summary-grid">
+                <section className="build-summary-card">
+                  <div className="build-summary-head">
+                    <h4>⚡ 已啟動傳奇威能</h4>
+                    <span className="summary-count-pill">{activeAspects.length} 項啟動</span>
+                  </div>
+                  {activeAspects.length === 0 ? (
+                    <p className="summary-empty">
+                      尚未啟動傳奇威能。裝備帶有詞綴的史詩以上裝備，或至「鍛造 → 詞綴重鑄」銘刻威能！
+                    </p>
+                  ) : (
+                    <div className="summary-list">
+                      {activeAspects.map((aspect) => (
+                        <div
+                          key={aspect.id}
+                          className="summary-chip-row"
+                          style={{ '--chip-color': aspect.color }}
+                        >
+                          <span className="summary-chip-icon">{aspect.icon}</span>
+                          <div className="summary-chip-body">
+                            <b>{aspect.name}</b>
+                            <small>{aspect.desc}</small>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="build-summary-card">
+                  <div className="build-summary-head">
+                    <h4>✦ 戰鬥合劑與爬塔祝福</h4>
+                    <span className="summary-count-pill gold">
+                      合劑 {activeElixirIds.size} · 祝福 {activeBlessings.reduce((s, b) => s + b.count, 0)} 層
+                    </span>
+                  </div>
+                  {activeElixirIds.size === 0 && activeBlessings.length === 0 ? (
+                    <p className="summary-empty">
+                      可至「商店」購買戰鬥合劑強化下場出擊，或挑戰「深淵高塔」疊加本趟星界祝福！
+                    </p>
+                  ) : (
+                    <div className="summary-list">
+                      {Array.from(activeElixirIds).map((id) => {
+                        const elx = ELIXIR_MAP[id]
+                        if (!elx) return null
+                        return (
+                          <div
+                            key={id}
+                            className="summary-chip-row"
+                            style={{ '--chip-color': elx.color }}
+                          >
+                            <span className="summary-chip-icon">{elx.icon}</span>
+                            <div className="summary-chip-body">
+                              <b>
+                                {elx.name} <em className="stack-badge">合劑</em>
+                              </b>
+                              <small>{elx.desc}</small>
+                            </div>
+                          </div>
+                        )
+                      })}
+                      {activeBlessings.map((blessing) => (
+                        <div
+                          key={blessing.id}
+                          className="summary-chip-row"
+                          style={{ '--chip-color': blessing.color }}
+                        >
+                          <span className="summary-chip-icon">{blessing.icon}</span>
+                          <div className="summary-chip-body">
+                            <b>
+                              {blessing.name}
+                              <em className="stack-badge">×{blessing.count}</em>
+                            </b>
+                            <small>{blessing.desc}</small>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              3. 背包 (120–200 SLOT SMART INVENTORY)
+              ============================================================== */}
+          {activePanel === '背包' && (
+            <div className="smart-inventory-wrap">
+              {/* Top Capacity + Sort Row */}
+              <div className="inv-top-row">
+                <div className={`inv-capacity-pill ${inventory.length >= maxInventory * 0.85 ? 'warn' : ''}`}>
+                  <span>🎒 背包容量</span>
+                  <b>
+                    {inventory.length} / {maxInventory}
+                  </b>
+                  <small>顯示 {filteredInventory.length} 件</small>
+                </div>
+
+                <div className="inv-sort-group">
+                  <span>排序：</span>
+                  {[
+                    { key: 'cp', label: '戰力 CP ↓' },
+                    { key: 'rarity', label: '稀有度 ↓' },
+                    { key: 'tier', label: '階級 ↓' },
+                    { key: 'slot', label: '部位' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      className={bagSort === opt.key ? 'active' : ''}
+                      onClick={() => setBagSort(opt.key)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3-Row Compact Filter Bar */}
+              <div className="inv-filters-stack">
+                <div className="inv-filter-row">
+                  <span className="filter-label">部位</span>
+                  <div className="filter-pills">
+                    <button
+                      type="button"
+                      className={slotFilter === 'all' ? 'active' : ''}
+                      onClick={() => setSlotFilter('all')}
+                    >
+                      全部
+                    </button>
+                    {EQUIP_SLOTS.map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        className={slotFilter === s.key ? 'active' : ''}
+                        onClick={() => setSlotFilter(s.key)}
+                      >
+                        {s.icon} {s.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="inv-filter-row">
+                  <span className="filter-label">稀有度</span>
+                  <div className="filter-pills">
+                    <button
+                      type="button"
+                      className={rarityFilter === 'all' ? 'active' : ''}
+                      onClick={() => setRarityFilter('all')}
+                    >
+                      全部
+                    </button>
+                    {RARITY_ORDER.map((rKey) => {
+                      const rInfo = RARITIES[rKey]
+                      return (
+                        <button
+                          key={rKey}
+                          type="button"
+                          className={rarityFilter === rKey ? 'active' : ''}
+                          style={{ '--pill-color': rInfo.color }}
+                          onClick={() => setRarityFilter(rKey)}
+                        >
+                          {rInfo.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className="inv-filter-row">
+                  <span className="filter-label">套裝/特色</span>
+                  <div className="filter-pills">
+                    <button
+                      type="button"
+                      className={specialFilter === 'all' ? 'active' : ''}
+                      onClick={() => setSpecialFilter('all')}
+                    >
+                      全部
+                    </button>
+                    {GEAR_SET_LIST.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={specialFilter === s.id ? 'active' : ''}
+                        style={{ '--pill-color': s.color }}
+                        onClick={() => setSpecialFilter(s.id)}
+                      >
+                        {s.icon} {s.short}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={specialFilter === 'aspect' ? 'active' : ''}
+                      onClick={() => setSpecialFilter('aspect')}
+                    >
+                      ✦ 有威能
+                    </button>
+                    <button
+                      type="button"
+                      className={specialFilter === 'locked' ? 'active' : ''}
+                      onClick={() => setSpecialFilter('locked')}
+                    >
+                      🔒 已上鎖
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Smart Bulk Cleanup Bar */}
+              <div className="bulk-cleanup-bar">
+                <div className="bulk-mode-switch">
+                  <button
+                    type="button"
+                    className={bulkMode === 'sell' ? 'active gold' : ''}
+                    onClick={() => setBulkMode('sell')}
+                  >
+                    🪙 一鍵出售 (換星幣)
+                  </button>
+                  <button
+                    type="button"
+                    className={bulkMode === 'salvage' ? 'active crystal' : ''}
+                    onClick={() => setBulkMode('salvage')}
+                  >
+                    ◆ 一鍵分解 (換星晶)
+                  </button>
+                  <span className="bulk-lock-note">🔒 上鎖裝備自動略過</span>
+                </div>
+
+                <div className="bulk-presets-row">
+                  <button
+                    type="button"
+                    className="bulk-preset-btn"
+                    disabled={bulkPreviews.rare.count === 0}
+                    onClick={() => handleBulkDispose({ maxRarity: 'rare', obsoleteOnly: false })}
+                  >
+                    <b>清理精良(藍)以下</b>
+                    <small>
+                      {bulkPreviews.rare.count} 件 · +{bulkPreviews.rare.payout.toLocaleString()}{' '}
+                      {bulkMode === 'sell' ? '星幣' : '星晶'}
+                    </small>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="bulk-preset-btn"
+                    disabled={bulkPreviews.epic.count === 0}
+                    onClick={() => handleBulkDispose({ maxRarity: 'epic', obsoleteOnly: false })}
+                  >
+                    <b>清理史詩(紫)以下</b>
+                    <small>
+                      {bulkPreviews.epic.count} 件 · +{bulkPreviews.epic.payout.toLocaleString()}{' '}
+                      {bulkMode === 'sell' ? '星幣' : '星晶'}
+                    </small>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="bulk-preset-btn smart"
+                    disabled={bulkPreviews.lowerCp.count === 0}
+                    onClick={() => handleBulkDispose({ maxRarity: 'all', obsoleteOnly: true })}
+                  >
+                    <b>✨ 智慧淘汰過時裝 (CP 低於已裝備)</b>
+                    <small>
+                      {bulkPreviews.lowerCp.count} 件 · +{bulkPreviews.lowerCp.payout.toLocaleString()}{' '}
+                      {bulkMode === 'sell' ? '星幣' : '星晶'}
+                    </small>
+                  </button>
+                </div>
+              </div>
+
+              {/* Inventory Grid + Inspector */}
+              <div className="inventory-layout">
+                <div className="inventory-grid scrollable-bag">
+                  {filteredInventory.length === 0 && (
+                    <div className="inspector-empty" style={{ gridColumn: '1 / -1' }}>
+                      目前篩選條件下無裝備。前往「傳送門」出擊刷寶或切換篩選條件！
+                    </div>
+                  )}
+
+                  {filteredInventory.map((item) => {
+                    const rarityInfo = RARITIES[item.rarity] || RARITIES.common
+                    const slotInfo = EQUIP_SLOTS.find((s) => s.key === item.slot)
+                    const aspectInfo = item.aspect ? ITEM_ASPECTS[item.aspect] : null
+                    const setInfo = item.setId ? GEAR_SETS[item.setId] : null
+                    const itemCp = getItemPower(item)
+                    const eqCp = getItemPower(equipment[item.slot])
+                    const isUpgrade = itemCp > eqCp
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`inv-item-card rarity-${item.rarity} ${
+                          selectedBagItem?.id === item.id ? 'selected' : ''
+                        }`}
+                        onClick={() => setSelectedBagId(item.id)}
+                      >
+                        {item.locked && <span className="lock-badge" title="已上鎖保護">🔒</span>}
+                        {item.enhance > 0 && <span className="enhance-badge">+{item.enhance}</span>}
+                        {aspectInfo && (
+                          <span
+                            className="aspect-dot-badge"
+                            style={{ color: aspectInfo.color, borderColor: `${aspectInfo.color}66` }}
+                            title={`威能：${aspectInfo.name}`}
+                          >
+                            {aspectInfo.icon}
+                          </span>
+                        )}
+                        {setInfo && (
+                          <span
+                            className="set-dot-badge"
+                            style={{ color: setInfo.color }}
+                            title={setInfo.name}
+                          >
+                            {setInfo.icon}
+                          </span>
+                        )}
+                        <span className="inv-item-icon" style={{ color: rarityInfo.color }}>
+                          {slotInfo?.icon || '◆'}
+                        </span>
+                        <span className="inv-item-name" style={{ color: rarityInfo.color }}>
+                          {item.name}
+                        </span>
+                        <span className={`inv-item-cp ${isUpgrade ? 'up' : ''}`}>
+                          CP {itemCp} {isUpgrade ? '▲' : ''}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Side-by-Side Item Inspector */}
+                <aside className="inspector-card">
+                  {!selectedBagItem ? (
+                    <div className="inspector-empty">點擊左側裝備以檢視屬性、戰力差與操作</div>
+                  ) : (
+                    <>
+                      <div className="inspector-head">
+                        <div className="inspector-head-top">
+                          <small style={{ color: (RARITIES[selectedBagItem.rarity] || RARITIES.rare).color }}>
+                            {(RARITIES[selectedBagItem.rarity] || RARITIES.rare).label} ·{' '}
+                            {EQUIP_SLOTS.find((s) => s.key === selectedBagItem.slot)?.label} · T
+                            {selectedBagItem.tier || 1}
+                          </small>
+                          {selectedBagSet && (
+                            <span
+                              className="inspector-set-pill"
+                              style={{ color: selectedBagSet.color, borderColor: `${selectedBagSet.color}66` }}
+                            >
+                              {selectedBagSet.icon} {selectedBagSet.name}
+                            </span>
+                          )}
+                        </div>
+                        <h3 style={{ color: (RARITIES[selectedBagItem.rarity] || RARITIES.rare).color }}>
+                          {selectedBagItem.locked ? '🔒 ' : ''}
+                          {selectedBagItem.name}
+                          {selectedBagItem.enhance > 0 ? ` +${selectedBagItem.enhance}` : ''}
+                        </h3>
+                      </div>
+
+                      {/* CP Comparison Strip */}
+                      <div className="cp-compare-banner">
+                        <div>
+                          <small>物品戰力</small>
+                          <b>{selectedBagCp.toLocaleString()}</b>
+                        </div>
+                        <div className="cp-vs-sep">VS</div>
+                        <div>
+                          <small>已裝備</small>
+                          <b>{equippedCompareCp.toLocaleString()}</b>
+                        </div>
+                        <em className={cpDelta > 0 ? 'delta-pos' : cpDelta < 0 ? 'delta-neg' : 'delta-zero'}>
+                          {cpDelta > 0 ? `+${cpDelta}` : cpDelta < 0 ? `${cpDelta}` : '±0'}
+                        </em>
+                      </div>
+
+                      <div className="compare-table">
+                        <StatDelta label="攻擊" nextVal={selectedBagItem.atk} curVal={equippedCompare?.atk} />
+                        <StatDelta label="生命" nextVal={selectedBagItem.hp} curVal={equippedCompare?.hp} />
+                        <StatDelta label="防禦" nextVal={selectedBagItem.def} curVal={equippedCompare?.def} />
+                        <StatDelta
+                          label="暴擊"
+                          nextVal={selectedBagItem.crit}
+                          curVal={equippedCompare?.crit}
+                          suffix="%"
+                        />
+                        <StatDelta
+                          label="急速"
+                          nextVal={selectedBagItem.haste}
+                          curVal={equippedCompare?.haste}
+                          suffix="%"
+                        />
+                      </div>
+
+                      {selectedBagSet && (
+                        <div className="inspector-set-desc" style={{ borderColor: `${selectedBagSet.color}55` }}>
+                          <b style={{ color: selectedBagSet.color }}>
+                            {selectedBagSet.icon} {selectedBagSet.name} ({setCounts[selectedBagSet.id] || 0}/4)
+                          </b>
+                          <small>{selectedBagSet.twoPiece}</small>
+                          <small>{selectedBagSet.fourPiece}</small>
+                        </div>
+                      )}
+
+                      {selectedBagAspect && (
+                        <div className="aspect-box" style={{ '--aspect-color': selectedBagAspect.color }}>
+                          <div className="aspect-box-head">
+                            <span>
+                              {selectedBagAspect.icon} {selectedBagAspect.name}
+                            </span>
+                            <small>傳奇威能</small>
+                          </div>
+                          <p>{selectedBagAspect.desc}</p>
+                        </div>
+                      )}
+
+                      <div className="inspector-actions-4">
+                        <button
+                          type="button"
+                          className="primary-cta"
+                          onClick={() => {
+                            engine.equipItem?.(selectedBagItem.id)
+                            onSyncHud()
+                          }}
+                        >
+                          ⚔ 裝備
+                        </button>
+                        <button
+                          type="button"
+                          className={`lock-toggle-btn ${selectedBagItem.locked ? 'locked' : ''}`}
+                          onClick={() => {
+                            engine.toggleLockItem?.(selectedBagItem.id)
+                            onSyncHud()
+                          }}
+                        >
+                          {selectedBagItem.locked ? '🔓 解鎖' : '🔒 上鎖'}
+                        </button>
+                        <button
+                          type="button"
+                          className="sell-outline-btn"
+                          disabled={selectedBagItem.locked}
+                          onClick={() => {
+                            engine.sellItem?.(selectedBagItem.id)
+                            onSyncHud()
+                          }}
+                        >
+                          🪙 出售 (+{getItemSellGold(selectedBagItem)})
+                        </button>
+                        <button
+                          type="button"
+                          className="danger-outline-btn"
+                          disabled={selectedBagItem.locked}
+                          onClick={() => {
+                            engine.salvageItem?.(selectedBagItem.id)
+                            onSyncHud()
+                          }}
+                        >
+                          ◆ 分解 (+{getItemSalvageCrystals(selectedBagItem)})
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </aside>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              4. 鍛造 (BLACKSMITH — 3 SUB-TABS)
+              ============================================================== */}
+          {activePanel === '鍛造' && (
+            <div className="forge-panel">
+              <div className="subtab-bar">
+                <button
+                  type="button"
+                  className={forgeTab === 'enhance' ? 'active' : ''}
+                  onClick={() => setForgeTab('enhance')}
+                >
+                  ⚒ 強化突破
+                </button>
+                <button
+                  type="button"
+                  className={forgeTab === 'craft' ? 'active' : ''}
+                  onClick={() => setForgeTab('craft')}
+                >
+                  ✨ 定向打造
+                </button>
+                <button
+                  type="button"
+                  className={forgeTab === 'reforge' ? 'active' : ''}
+                  onClick={() => setForgeTab('reforge')}
+                >
+                  ✦ 詞綴重鑄
+                </button>
+              </div>
+
+              {/* Sub-tab 1: Enhance & Breakthrough */}
+              {forgeTab === 'enhance' && (
+                <div className="equipment-layout">
+                  <div className="equipment-slots-grid">
+                    {EQUIP_SLOTS.map((slot) => {
+                      const item = equipment[slot.key]
+                      const rarityInfo = item ? RARITIES[item.rarity] || RARITIES.rare : null
+                      const setInfo = item?.setId ? GEAR_SETS[item.setId] : null
+                      return (
+                        <button
+                          key={slot.key}
+                          type="button"
+                          className={`equip-slot-card ${item ? `rarity-${item.rarity}` : ''} ${
+                            selectedSlot === slot.key ? 'selected' : ''
+                          }`}
+                          onClick={() => setSelectedSlot(slot.key)}
+                        >
+                          {item && item.enhance > 0 && <span className="enhance-badge">+{item.enhance}</span>}
+                          <div
+                            className="equip-slot-glyph"
+                            style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
+                          >
+                            {slot.icon}
+                          </div>
+                          <div className="equip-slot-info">
+                            <small>
+                              {slot.label} · CP {getItemPower(item)}
+                            </small>
+                            <b style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}>
+                              {item ? item.name : '空欄位'}
+                            </b>
+                            {setInfo && (
+                              <span className="equip-slot-aspect" style={{ color: setInfo.color }}>
+                                {setInfo.icon} {setInfo.name}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <aside className="inspector-card">
+                    {!selectedEquipItem || !enhanceInfo ? (
+                      <div className="inspector-empty">請選擇已裝備欄位進行強化</div>
+                    ) : (
+                      <>
+                        <div className="inspector-head">
+                          <small style={{ color: (RARITIES[selectedEquipItem.rarity] || RARITIES.rare).color }}>
+                            {EQUIP_SLOTS.find((s) => s.key === selectedSlot)?.label} · T
+                            {selectedEquipItem.tier || 1}
+                          </small>
+                          <h3 style={{ color: (RARITIES[selectedEquipItem.rarity] || RARITIES.rare).color }}>
+                            {selectedEquipItem.name} +{enhanceInfo.current} → +{enhanceInfo.next}
+                          </h3>
+                        </div>
+
+                        <div className="enhance-rate-box">
+                          <div className="enhance-rate-top">
+                            <span>強化成功率</span>
+                            <strong
+                              className={
+                                enhanceInfo.successRate >= 80
+                                  ? 'high'
+                                  : enhanceInfo.successRate >= 50
+                                    ? 'mid'
+                                    : 'low'
+                              }
+                            >
+                              {enhanceInfo.successRate}%
+                              {enhanceInfo.pityBonus > 0 && <em> (保底 +{enhanceInfo.pityBonus}%)</em>}
+                            </strong>
+                          </div>
+                          <div className="rate-bar-track">
+                            <i style={{ width: `${enhanceInfo.successRate}%` }} />
+                          </div>
+                          <small className="pity-hint">
+                            失敗不降級且每次失敗累積 +12% 保底成功率！
+                            {enhanceInfo.coreCost > 0 && '（+6/+10 以上突破需消耗星淵核心）'}
+                          </small>
+                        </div>
+
+                        <div className="compare-table">
+                          <div className="compare-row">
+                            <span>攻擊</span>
+                            <b>{selectedEquipItem.atk || 0}</b>
+                            <em className="delta-pos">
+                              +{Math.max(3, Math.round((selectedEquipItem.atk || 0) * 0.11 + 3))}
+                            </em>
+                          </div>
+                          <div className="compare-row">
+                            <span>生命</span>
+                            <b>{selectedEquipItem.hp || 0}</b>
+                            <em className="delta-pos">
+                              +{selectedEquipItem.hp > 0 ? Math.round(selectedEquipItem.hp * 0.11 + 10) : 0}
+                            </em>
+                          </div>
+                          <div className="compare-row">
+                            <span>防禦</span>
+                            <b>{selectedEquipItem.def || 0}</b>
+                            <em className="delta-pos">
+                              +{selectedEquipItem.def > 0 ? Math.round(selectedEquipItem.def * 0.11 + 2) : 0}
+                            </em>
+                          </div>
+                        </div>
+
+                        <div className="cost-strip">
+                          <span className={gold >= enhanceInfo.goldCost ? 'ok' : 'lack'}>
+                            🪙 {enhanceInfo.goldCost} 星幣
+                          </span>
+                          <span className={crystals >= enhanceInfo.crystalCost ? 'ok' : 'lack'}>
+                            ◆ {enhanceInfo.crystalCost} 星晶
+                          </span>
+                          {enhanceInfo.coreCost > 0 && (
+                            <span className={cores >= enhanceInfo.coreCost ? 'ok core' : 'lack'}>
+                              ❖ {enhanceInfo.coreCost} 核心
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="primary-cta"
+                          disabled={
+                            enhanceInfo.current >= (enhanceInfo.max || 15) ||
+                            gold < enhanceInfo.goldCost ||
+                            crystals < enhanceInfo.crystalCost ||
+                            cores < enhanceInfo.coreCost
+                          }
+                          onClick={() => {
+                            engine.enhanceSlot?.(selectedSlot)
+                            onSyncHud()
+                          }}
+                        >
+                          {enhanceInfo.current >= (enhanceInfo.max || 15)
+                            ? '已達最高強化 (+15)'
+                            : enhanceInfo.coreCost > 0
+                              ? `🔥 突破強化至 +${enhanceInfo.next}`
+                              : `⚒ 強化裝備至 +${enhanceInfo.next}`}
+                        </button>
+                      </>
+                    )}
+                  </aside>
+                </div>
+              )}
+
+              {/* Sub-tab 2: Targeted Crafting */}
+              {forgeTab === 'craft' && (
+                <div className="craft-panel-wrap">
+                  <div className="craft-config-card">
+                    <div className="craft-step">
+                      <h4>1. 選擇打造部位</h4>
+                      <div className="craft-pills">
+                        {EQUIP_SLOTS.map((slot) => (
+                          <button
+                            key={slot.key}
+                            type="button"
+                            className={craftSlot === slot.key ? 'active' : ''}
+                            onClick={() => setCraftSlot(slot.key)}
+                          >
+                            {slot.icon} {slot.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="craft-step">
+                      <h4>2. 指定流派套裝傾向</h4>
+                      <div className="craft-pills">
+                        <button
+                          type="button"
+                          className={craftSetId === 'random' ? 'active' : ''}
+                          onClick={() => setCraftSetId('random')}
+                        >
+                          🎲 隨機套裝
+                        </button>
+                        {GEAR_SET_LIST.map((setDef) => (
+                          <button
+                            key={setDef.id}
+                            type="button"
+                            className={craftSetId === setDef.id ? 'active' : ''}
+                            style={{ '--pill-color': setDef.color }}
+                            onClick={() => setCraftSetId(setDef.id)}
+                          >
+                            {setDef.icon} {setDef.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="craft-tiers-grid">
+                    <div className="craft-tier-card standard">
+                      <div className="craft-tier-head">
+                        <span className="craft-tag">STANDARD FORGE</span>
+                        <h3>⚒ 標準定向打造 (T{craftTier})</h3>
+                      </div>
+                      <p>
+                        依據所選部位與套裝傾向進行鍛造，產出【精良～傳說】裝備，適合補齊 2 件／4 件套裝缺口。
+                      </p>
+                      <div className="cost-strip">
+                        <span className={gold >= standardCraftCost.gold ? 'ok' : 'lack'}>
+                          🪙 {standardCraftCost.gold} 星幣
+                        </span>
+                        <span className={crystals >= standardCraftCost.crystals ? 'ok' : 'lack'}>
+                          ◆ {standardCraftCost.crystals} 星晶
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="primary-cta"
+                        disabled={gold < standardCraftCost.gold || crystals < standardCraftCost.crystals}
+                        onClick={() => handleCraft(false)}
+                      >
+                        ⚒ 開始標準定向打造
+                      </button>
+                    </div>
+
+                    <div className="craft-tier-card mythic">
+                      <div className="craft-tier-head">
+                        <span className="craft-tag mythic">MYTHIC ABYSS FORGE</span>
+                        <h3>✨ 神話星淵鍛造 (T{craftTier})</h3>
+                      </div>
+                      <p>
+                        注入 3 顆稀世【星淵核心】淬鍊星核，<strong>保證產出傳說或神話品質</strong>，必附指定套裝與傳奇威能！
+                      </p>
+                      <div className="cost-strip">
+                        <span className={gold >= mythicCraftCost.gold ? 'ok' : 'lack'}>
+                          🪙 {mythicCraftCost.gold} 星幣
+                        </span>
+                        <span className={crystals >= mythicCraftCost.crystals ? 'ok' : 'lack'}>
+                          ◆ {mythicCraftCost.crystals} 星晶
+                        </span>
+                        <span className={cores >= mythicCraftCost.cores ? 'ok core' : 'lack'}>
+                          ❖ {mythicCraftCost.cores} 核心
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="mythic-cta"
+                        disabled={
+                          gold < mythicCraftCost.gold ||
+                          crystals < mythicCraftCost.crystals ||
+                          cores < mythicCraftCost.cores
+                        }
+                        onClick={() => handleCraft(true)}
+                      >
+                        ✨ 進行神話星淵鍛造 (必出傳說/神話)
+                      </button>
+                    </div>
+                  </div>
+
+                  {lastCrafted && (
+                    <div className={`craft-result-banner rarity-${lastCrafted.rarity}`}>
+                      <span>✨ 剛剛打造完成（已送入背包）：</span>
+                      <strong style={{ color: (RARITIES[lastCrafted.rarity] || RARITIES.epic).color }}>
+                        [{(RARITIES[lastCrafted.rarity] || RARITIES.epic).label}] {lastCrafted.name} · CP{' '}
+                        {getItemPower(lastCrafted)}
+                      </strong>
+                      <button
+                        type="button"
+                        className="claim-btn"
+                        onClick={() => setActivePanel('背包')}
+                      >
+                        前往背包查看
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Sub-tab 3: Aspect Reforge */}
+              {forgeTab === 'reforge' && (
+                <div className="equipment-layout">
+                  <div className="equipment-slots-grid">
+                    {EQUIP_SLOTS.map((slot) => {
+                      const item = equipment[slot.key]
+                      const rarityInfo = item ? RARITIES[item.rarity] || RARITIES.rare : null
+                      const aspectInfo = item?.aspect ? ITEM_ASPECTS[item.aspect] : null
+                      const eligible = Boolean(item && REFORGEABLE_RARITIES.has(item.rarity))
+                      return (
+                        <button
+                          key={slot.key}
+                          type="button"
+                          className={`equip-slot-card ${item ? `rarity-${item.rarity}` : ''} ${
+                            selectedSlot === slot.key ? 'selected' : ''
+                          } ${!eligible ? 'dimmed' : ''}`}
+                          onClick={() => setSelectedSlot(slot.key)}
+                        >
+                          <div
+                            className="equip-slot-glyph"
+                            style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
+                          >
+                            {slot.icon}
+                          </div>
+                          <div className="equip-slot-info">
+                            <small>
+                              {slot.label} · {eligible ? '可重鑄' : '需史詩以上'}
+                            </small>
+                            <b style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}>
+                              {item ? item.name : '空欄位'}
+                            </b>
+                            {aspectInfo && (
+                              <span className="equip-slot-aspect" style={{ color: aspectInfo.color }}>
+                                {aspectInfo.icon} {aspectInfo.name}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <aside className="inspector-card">
+                    {!selectedEquipItem ? (
+                      <div className="inspector-empty">選擇裝備欄位以重鑄傳奇威能</div>
+                    ) : (
+                      <>
+                        <div className="inspector-head">
+                          <small style={{ color: (RARITIES[selectedEquipItem.rarity] || RARITIES.rare).color }}>
+                            {(RARITIES[selectedEquipItem.rarity] || RARITIES.rare).label} · 已重鑄{' '}
+                            {selectedEquipItem.reforgeCount || 0} 次
+                          </small>
+                          <h3 style={{ color: (RARITIES[selectedEquipItem.rarity] || RARITIES.rare).color }}>
+                            {selectedEquipItem.name}
+                          </h3>
+                        </div>
+
+                        {selectedEquipAspect ? (
+                          <div className="aspect-box" style={{ '--aspect-color': selectedEquipAspect.color }}>
+                            <div className="aspect-box-head">
+                              <span>
+                                {selectedEquipAspect.icon} {selectedEquipAspect.name}
+                              </span>
+                              <small>目前威能</small>
+                            </div>
+                            <p>{selectedEquipAspect.desc}</p>
+                          </div>
+                        ) : (
+                          <div className="aspect-box empty">
+                            <div className="aspect-box-head">
+                              <span>✦ 尚未銘刻傳奇威能</span>
+                            </div>
+                            <p>
+                              {canReforgeAspect
+                                ? '點擊下方按鈕為此史詩以上裝備銘刻一項全新傳奇威能！'
+                                : '僅史詩、傳說、神話品質裝備可進行傳奇威能重鑄。'}
+                            </p>
+                          </div>
+                        )}
+
+                        {canReforgeAspect && (
+                          <>
+                            <div className="cost-strip">
+                              <span className={gold >= reforgeCost.gold ? 'ok' : 'lack'}>
+                                🪙 {reforgeCost.gold} 星幣
+                              </span>
+                              <span className={crystals >= reforgeCost.crystals ? 'ok' : 'lack'}>
+                                ◆ {reforgeCost.crystals} 星晶
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              className="reforge-cta"
+                              disabled={gold < reforgeCost.gold || crystals < reforgeCost.crystals}
+                              onClick={() => {
+                                engine.reforgeSlotAspect?.(selectedSlot)
+                                onSyncHud()
+                              }}
+                            >
+                              ✦ 重鑄傳奇威能
+                            </button>
+                          </>
+                        )}
+
+                        <div className="aspect-pool-mini">
+                          <small>可抽取威能池 ({ITEM_ASPECT_LIST.length} 種)</small>
+                          <div className="buff-pills">
+                            {ITEM_ASPECT_LIST.map((asp) => (
+                              <span
+                                key={asp.id}
+                                className="buff-pill"
+                                style={{ borderColor: `${asp.color}55`, color: asp.color }}
+                                title={asp.desc}
+                              >
+                                {asp.icon} {asp.name}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </aside>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ==============================================================
+              5. 商店 (MERCHANT — 星港交易所)
+              ============================================================== */}
+          {activePanel === '商店' && (
+            <div className="shop-panel-wrap">
+              <div className="shop-banner">
+                <span>⚖</span>
+                <div>
+                  <b>星港交易所 · 戰前物資與稀有兌換</b>
+                  <small>戰鬥合劑於下次出擊自動生效；高階裝備箱會依據最高高塔進度生成裝備！</small>
+                </div>
+              </div>
+
+              <div className="shop-items-grid">
+                {SHOP_ITEMS.map((item) => {
+                  const isElixirOwned = item.kind === 'elixir' && activeElixirIds.has(item.id)
+                  const maxUses = item.maxPurchases || null
+                  const usedCount = item.id === 'bag_expand' ? bagExpansions : 0
+                  const soldOut = maxUses !== null && usedCount >= maxUses
+                  const needGold = item.cost?.gold || 0
+                  const needCrystals = item.cost?.crystals || 0
+                  const canAfford = gold >= needGold && crystals >= needCrystals
+
+                  return (
+                    <article
+                      key={item.id}
+                      className={`shop-card ${isElixirOwned ? 'owned' : ''} ${soldOut ? 'soldout' : ''}`}
+                      style={{ '--shop-color': item.color }}
+                    >
+                      <div className="shop-card-top">
+                        <span className="shop-icon">{item.icon}</span>
+                        <div className="shop-title-col">
+                          <h4>{item.name}</h4>
+                          <small>
+                            {item.kind === 'elixir'
+                              ? '戰前合劑'
+                              : item.kind === 'box'
+                                ? '隨機盲盒'
+                                : item.kind === 'upgrade'
+                                  ? `永久擴充 · 剩餘 ${Math.max(0, (maxUses || 0) - usedCount)}/${maxUses} 次`
+                                  : '稀有資源凝聚'}
+                          </small>
+                        </div>
+                        {isElixirOwned && <span className="shop-active-tag">✓ 已準備</span>}
+                        {soldOut && <span className="shop-sold-tag">已滿額</span>}
+                      </div>
+
+                      <p className="shop-desc">{item.desc}</p>
+
+                      <div className="shop-card-foot">
+                        <div className="cost-strip compact">
+                          {needGold > 0 && (
+                            <span className={gold >= needGold ? 'ok' : 'lack'}>🪙 {needGold}</span>
+                          )}
+                          {needCrystals > 0 && (
+                            <span className={crystals >= needCrystals ? 'ok' : 'lack'}>◆ {needCrystals}</span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="upgrade-btn"
+                          disabled={isElixirOwned || soldOut || !canAfford}
+                          onClick={() => {
+                            engine.buyShopItem?.(item.id)
+                            onSyncHud()
+                          }}
+                        >
+                          {isElixirOwned ? '已啟用' : soldOut ? '已售罄' : '購買'}
+                        </button>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              6. 技能 (SKILL TRAINER — TRADE-OFF RUNES & PROGRESSIVE UNLOCKS)
+              ============================================================== */}
+          {activePanel === '技能' && (
+            <div className="skills-sheet-list">
+              <div className="trainer-header-bar">
+                <div className="trainer-resources">
+                  <span>
+                    可用技能點：<b className="gold">{hud.skillPoints} SP</b>
+                  </span>
+                  <span>
+                    🪙 <b className="gold">{gold.toLocaleString()}</b>
+                  </span>
+                  <span>
+                    ❖ <b className="core">{cores}</b>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="respec-btn"
+                  disabled={gold < 200}
+                  onClick={() => {
+                    engine.respecSkills?.()
+                    onSyncHud()
+                  }}
+                >
+                  🔄 重置技能點 (🪙 200 星幣)
+                </button>
+              </div>
+
+              {SKILLS.map((skill) => {
+                const lvl = hud.skillLevels?.[skill.key] || 1
+                const multScale = 1 + (lvl - 1) * 0.16
+                const effectiveMult =
+                  skill.type === '護盾' || skill.type === '治療'
+                    ? `${Math.round(skill.mult * multScale * 100)}% 最大生命`
+                    : `${(skill.mult * multScale).toFixed(2)}x 攻擊`
+                const effectiveCd = (skill.cd / (1 + (hud.stats?.haste || 0) / 140)).toFixed(1)
+                const runes = SKILL_RUNES[skill.key] || []
+                const activeRuneId = hud.skillRunes?.[skill.key] || 'default'
+                const unlockedList = hud.unlockedRunes?.[skill.key] || ['default']
+                const activeRune = runes.find((r) => r.id === activeRuneId) || runes[0] || null
+
+                return (
+                  <div key={skill.key} className="skill-upgrade-card">
+                    <div className="skill-upgrade-row">
+                      <div
+                        className="skill-upgrade-icon"
+                        style={{
+                          color: activeRune?.color || skill.color,
+                          borderColor: `${activeRune?.color || skill.color}66`,
+                        }}
+                      >
+                        {skill.icon}
+                      </div>
+                      <div className="skill-upgrade-info">
+                        <strong>
+                          <span className="skill-key-chip">{skill.key}</span>
+                          {skill.name}
+                          <span className="lv-tag">Lv.{lvl} / 10</span>
+                          <span className="lv-tag" style={{ color: '#ffd870', borderColor: '#ffd87066' }}>
+                            {effectiveMult} · {effectiveCd}s
+                          </span>
+                        </strong>
+                        <p>{skill.desc}</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="upgrade-btn"
+                        disabled={hud.skillPoints <= 0 || lvl >= 10}
+                        onClick={() => {
+                          engine.upgradeSkill?.(skill.key)
+                          onSyncHud()
+                        }}
+                      >
+                        {lvl >= 10 ? '已滿級' : '升級技能 (-1 SP)'}
+                      </button>
+                    </div>
+
+                    {/* 3 Trade-Off Rune Cards */}
+                    <div className="rune-cards-grid" role="group" aria-label={`${skill.name}符文專精`}>
+                      {runes.map((rune) => {
+                        const isUnlocked = rune.unlockCost === null || unlockedList.includes(rune.id)
+                        const isActive = rune.id === activeRuneId
+                        const cost = rune.unlockCost || { sp: 0, gold: 0, cores: 0 }
+                        const canUnlock =
+                          hud.skillPoints >= (cost.sp || 0) &&
+                          gold >= (cost.gold || 0) &&
+                          cores >= (cost.cores || 0)
+
+                        return (
+                          <div
+                            key={rune.id}
+                            className={`rune-tradeoff-card ${isActive ? 'active' : ''} ${
+                              !isUnlocked ? 'locked' : ''
+                            }`}
+                            style={{ '--rune-color': rune.color }}
+                          >
+                            <div className="rune-card-head">
+                              <b>
+                                {!isUnlocked && '🔒 '}
+                                {rune.name}
+                              </b>
+                              <small>{rune.tag}</small>
+                            </div>
+
+                            <div className="rune-pro-line">
+                              <span>✓ 優點</span>
+                              <p>{rune.pro}</p>
+                            </div>
+
+                            <div className="rune-con-line">
+                              <span>✕ 代價</span>
+                              <p>{rune.con}</p>
+                            </div>
+
+                            {isUnlocked ? (
+                              <button
+                                type="button"
+                                className={`rune-action-btn ${isActive ? 'equipped' : ''}`}
+                                disabled={isActive}
+                                onClick={() => {
+                                  engine.setSkillRune?.(skill.key, rune.id)
+                                  onSyncHud()
+                                }}
+                              >
+                                {isActive ? '✓ 使用中' : '切換符文'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="rune-action-btn unlock"
+                                disabled={!canUnlock}
+                                onClick={() => {
+                                  engine.unlockSkillRune?.(skill.key, rune.id)
+                                  onSyncHud()
+                                }}
+                              >
+                                🔒 解鎖 ({cost.sp}SP · 🪙{cost.gold}
+                                {cost.cores > 0 ? ` · ❖${cost.cores}` : ''})
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
+
+              {/* Ultimate Skill Info Row */}
+              <div className="skill-upgrade-card ult-card">
+                <div className="skill-upgrade-row">
+                  <div
+                    className="skill-upgrade-icon"
+                    style={{ color: EXTRA_SKILLS.ult.color, borderColor: `${EXTRA_SKILLS.ult.color}66` }}
+                  >
+                    {EXTRA_SKILLS.ult.icon}
+                  </div>
+                  <div className="skill-upgrade-info">
+                    <strong>
+                      <span className="skill-key-chip">R</span>
+                      {EXTRA_SKILLS.ult.name}
+                      <span className="lv-tag">終極共鳴 (R)</span>
+                      <span className="lv-tag" style={{ color: '#ffd870', borderColor: '#ffd87066' }}>
+                        隨攻擊力與星核共振祝福成長
+                      </span>
+                    </strong>
+                    <p>{EXTRA_SKILLS.ult.desc}</p>
+                  </div>
+                  <span className="lv-tag">100% 共鳴啟動</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              7. 懸賞 (BOUNTY BOARD)
+              ============================================================== */}
+          {activePanel === '懸賞' && (
+            <div className="bounty-panel-wrap">
+              <div className="bounty-header-bar">
+                <div>
+                  <b>📜 星墜懸賞看板 · 循環賞金委託</b>
+                  <small>完成懸賞可領取星幣、星晶、稀世星淵核心與經驗，領取後自動升級為更高階委託！</small>
+                </div>
+                <button
+                  type="button"
+                  className="primary-cta bounty-claim-all"
+                  disabled={claimableQuests.length === 0}
+                  onClick={() => {
+                    claimableQuests.forEach((q) => engine.claimQuest?.(q.id))
+                    onSyncHud()
+                  }}
+                >
+                  一鍵領取全部 ({claimableQuests.length})
+                </button>
+              </div>
+
+              <div className="bounty-cards-grid">
+                {quests.map((q) => {
+                  const done = !q.claimed && q.progress >= q.goal
+                  const pct = Math.min(100, (q.progress / Math.max(1, q.goal)) * 100)
+                  return (
+                    <article key={q.id} className={`bounty-card ${done ? 'completed' : ''}`}>
+                      <div className="bounty-card-top">
+                        <span className="bounty-tier-chip">TIER {q.tier || 1}</span>
+                        <b>{q.title}</b>
+                        <span className="bounty-progress-num">
+                          {q.progress} / {q.goal}
+                        </span>
+                      </div>
+                      <p>{q.desc}</p>
+                      <div className="quest-bar">
+                        <i style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="bounty-card-foot">
+                        <div className="bounty-reward-chips">
+                          {q.rewardGold > 0 && <span className="gold">🪙 {q.rewardGold}</span>}
+                          {q.rewardCrystals > 0 && <span className="crystal">◆ {q.rewardCrystals}</span>}
+                          {q.rewardCores > 0 && <span className="core">❖ {q.rewardCores} 核心</span>}
+                          {q.rewardExp > 0 && <span className="exp">+{q.rewardExp} EXP</span>}
+                        </div>
+                        <button
+                          type="button"
+                          className="upgrade-btn"
+                          disabled={!done}
+                          onClick={() => {
+                            engine.claimQuest?.(q.id)
+                            onSyncHud()
+                          }}
+                        >
+                          {done ? '領取賞金' : '進行中'}
+                        </button>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              8. 公會 (GUILD)
+              ============================================================== */}
+          {activePanel === '公會' && (
+            <div>
+              <div className="guild-banner">
+                <div className="guild-emblem">✦</div>
+                <div>
+                  <b>星墜觀測站</b>
+                  <small>Lv.14 · 星界防衛同盟 · 在線成員 {1 + ALLY_CONFIGS.length} 人</small>
+                </div>
+                <span className="guild-status-tag">ONLINE</span>
+              </div>
+
+              <div className="guild-buffs-grid">
+                {GUILD_BUFFS.map((buff) => {
+                  const lvl = hud.guildBuffLevels?.[buff.id] || 0
+                  const goldCost = (buff.baseGold || 200) * (lvl + 1)
+                  const crystalCost = (buff.baseCrystals || 30) * (lvl + 1)
+                  const maxed = lvl >= buff.maxLevel
+                  const canAfford = gold >= goldCost && crystals >= crystalCost
+                  return (
+                    <div key={buff.id} className="guild-buff-card">
+                      <div className="guild-buff-top">
+                        <b>
+                          {buff.icon} {buff.name}
+                        </b>
+                        <span>
+                          Lv.{lvl}/{buff.maxLevel}
+                        </span>
+                      </div>
+                      <p>{buff.desc}</p>
+                      <button
+                        type="button"
+                        className="upgrade-btn"
+                        disabled={maxed || !canAfford}
+                        onClick={() => {
+                          engine.upgradeGuildBuff?.(buff.id)
+                          onSyncHud()
+                        }}
+                      >
+                        {maxed ? '已滿級' : `升級 (🪙${goldCost} · ◆${crystalCost})`}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="guild-roster-box">
+                <h4>據點同盟成員</h4>
+                <div className="guild-roster-grid">
+                  <div className="ally-row">
+                    <span className="ally-dot" style={{ background: '#ffd989', color: '#ffd989' }} />
+                    <div className="ally-info">
+                      <b>mumu (你)</b>
+                      <small>［星墜］· 曙光劍士</small>
+                    </div>
+                    <span className="ally-lv">Lv.{hud.level}</span>
+                  </div>
+                  {ALLY_CONFIGS.map((ally) => (
+                    <div key={ally.id} className="ally-row">
+                      <span className="ally-dot" style={{ background: ally.color, color: ally.color }} />
+                      <div className="ally-info">
+                        <b>{ally.name}</b>
+                        <small>{ally.guild} · 協同支援</small>
+                      </div>
+                      <span className="ally-lv">Lv.{Math.max(1, hud.level + ally.levelOffset)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              9. 設定 (SETTINGS + AUTO-SELL TRASH FILTER)
+              ============================================================== */}
+          {activePanel === '設定' && (
+            <div>
+              <div className="settings-list">
+                {SETTING_ITEMS.map((item) => {
+                  const enabled = Boolean(hud.settings?.[item.key])
+                  return (
+                    <div key={item.key} className="setting-row">
+                      <span>{item.label}</span>
+                      <button
+                        type="button"
+                        className={`toggle-pill ${enabled ? 'on' : ''}`}
+                        onClick={() => {
+                          engine.updateSetting?.(item.key, !enabled)
+                          onSyncHud()
+                        }}
+                      >
+                        {enabled ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  )
+                })}
+
+                {/* Auto-Sell Trash Filter */}
+                <div className="setting-row autosell-row">
+                  <div>
+                    <span>自動出售低階掉落戰利品</span>
+                    <small className="setting-sub">拾取時自動將符合條件的低階裝備轉化為星幣</small>
+                  </div>
+                  <div className="segmented-pills">
+                    {AUTO_SELL_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={autoSellSetting === opt.value ? 'active' : ''}
+                        onClick={() => {
+                          engine.updateSetting?.('autoSellRarity', opt.value)
+                          onSyncHud()
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="controls-ref-box">
+                <h4>鍵盤與戰場操作說明</h4>
+                <div className="controls-grid">
+                  <div>
+                    <kbd>WASD</kbd>自由移動英雄
+                  </div>
+                  <div>
+                    <kbd>Space</kbd>虛空閃現 / 完美閃避
+                  </div>
+                  <div>
+                    <kbd>1 - 5</kbd>施放主動技能
+                  </div>
+                  <div>
+                    <kbd>R</kbd>星穹審判 (終極技能)
+                  </div>
+                  <div>
+                    <kbd>T</kbd>切換自動戰鬥 (AUTO)
+                  </div>
+                  <div>
+                    <kbd>Tab</kbd>切換鎖定目標
+                  </div>
+                </div>
+              </div>
+
+              <div className="reset-zone">
+                <span>清除本地存檔並重新開始據點紀元 3.0 進度</span>
+                {!confirmReset ? (
+                  <button
+                    type="button"
+                    className="danger-outline-btn"
+                    onClick={() => setConfirmReset(true)}
+                  >
+                    重置存檔
+                  </button>
+                ) : (
+                  <div className="reset-actions">
+                    <button
+                      type="button"
+                      className="danger-outline-btn"
+                      onClick={() => {
+                        engine.resetSave?.()
+                        setConfirmReset(false)
+                        onSyncHud()
+                      }}
+                    >
+                      確認重置
+                    </button>
+                    <button
+                      type="button"
+                      className="cancel-btn"
+                      onClick={() => setConfirmReset(false)}
+                    >
+                      取消
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer with 3-Currency Balance */}
+        <footer className="system-panel-foot">
+          <div className="foot-currencies">
+            <span className="foot-gold">🪙 {gold.toLocaleString()} 星幣</span>
+            <span className="foot-crystals">◆ {crystals.toLocaleString()} 星晶</span>
+            <span className="foot-cores">❖ {cores.toLocaleString()} 核心</span>
+          </div>
+          <button
+            type="button"
+            className="foot-close-btn"
+            onClick={() => setActivePanel(null)}
+          >
+            關閉視窗 (ESC)
+          </button>
+        </footer>
+      </section>
+    </div>
+  )
+}
