@@ -153,11 +153,17 @@ export function getZoneTheme(index = 1) {
 export const EXPLORE_ZONES = [
   {
     id: 'frontier_obsidian',
+    unlockAfter: null,
+    commonMaterial: 'shard_obsidian',
+    rareMaterial: 'core_storm',
+    trophyMaterial: 'trophy_forgelord',
+    bossSigilCost: { shard_obsidian: 600, core_storm: 60 },
+    eliteName: '鑄王先鋒',
     themeIndex: 1,
     tier: 1,
     name: '紫曜外圍荒野',
     recLevel: 'Lv.1 - 8',
-    recCp: 320,
+    recCp: 1100,
     targetSet: 'storm',
     color: '#9f75ff',
     desc: '裂界邊緣地帶，出沒爬獸與獵犬，適合初期開荒與收集【星雷套裝】散件。',
@@ -168,47 +174,65 @@ export const EXPLORE_ZONES = [
   },
   {
     id: 'frontier_azure',
+    unlockAfter: 'frontier_obsidian',
+    commonMaterial: 'quartz_azure',
+    rareMaterial: 'seal_arbiter',
+    trophyMaterial: 'trophy_arbiter',
+    bossSigilCost: { quartz_azure: 900, seal_arbiter: 90 },
+    eliteName: '審判前哨',
     themeIndex: 2,
     tier: 2,
     name: '蒼穹斷層遺跡',
     recLevel: 'Lv.8 - 16',
-    recCp: 900,
+    recCp: 2300,
     targetSet: 'bastion',
     color: '#5bc7ff',
     desc: '充斥殘響守衛與護盾菁英的高壓遺跡，盛產【聖域套裝】與大量星晶。',
     mobs: ['hound', 'guardian'],
     bossId: 'arbiter',
-    goldBonus: 1.55,
+    goldBonus: 1.05,
     dropTier: 3,
   },
   {
     id: 'frontier_crimson',
+    unlockAfter: 'frontier_azure',
+    commonMaterial: 'blood_crystal',
+    rareMaterial: 'devourer_fang',
+    trophyMaterial: 'trophy_devourer',
+    bossSigilCost: { blood_crystal: 1200, devourer_fang: 120 },
+    eliteName: '噬星幼體',
     themeIndex: 3,
     tier: 3,
     name: '緋紅星淵裂口',
     recLevel: 'Lv.16 - 26',
-    recCp: 2200,
+    recCp: 4000,
     targetSet: 'blood',
     color: '#ff5d8e',
     desc: '狂暴敵群盤踞的星淵前線，敵人攻勢兇猛，盛產【血蝕套裝】與高階威能武器。',
     mobs: ['crawler', 'hound', 'guardian'],
     bossId: 'devourer',
-    goldBonus: 2.3,
+    goldBonus: 1.45,
     dropTier: 6,
   },
   {
     id: 'frontier_emerald',
+    unlockAfter: 'frontier_crimson',
+    commonMaterial: 'hull_alloy',
+    rareMaterial: 'ship_chip',
+    trophyMaterial: 'trophy_flagship',
+    bossSigilCost: { hull_alloy: 1500, ship_chip: 150 },
+    eliteName: '旗艦護衛艦',
     themeIndex: 4,
     tier: 4,
     name: '翡翠古星艦骸',
     recLevel: 'Lv.26+',
-    recCp: 4600,
+    recCp: 6500,
     targetSet: 'fleet',
     color: '#56e8a6',
     desc: '古代星艦核心廢墟，高機率出現雙詞綴菁英與秘寶箱，專產【星艦套裝】與神話散件！',
     mobs: ['hound', 'guardian', 'crawler'],
     bossId: 'arbiter',
-    goldBonus: 3.4,
+    goldBonus: 1.35,
     dropTier: 10,
   },
 ]
@@ -220,7 +244,7 @@ export const TRIAL_MODES = [
     badge: 'SURVIVAL',
     icon: '⏱',
     color: '#6ceeff',
-    entryGold: 120,
+    entryGold: 1200,
     duration: 30,
     desc: '在不斷湧入的菁英怪潮中存活 30 秒，依擊殺數發放巨額星幣與高階裝備！',
     rewardHint: '海量經驗 · 連殺星幣與星晶',
@@ -231,7 +255,7 @@ export const TRIAL_MODES = [
     badge: 'VAULT',
     icon: '💎',
     color: '#ffd670',
-    entryGold: 300,
+    entryGold: 3000,
     duration: 24,
     desc: '消耗星幣開啟秘境傳送門！限時 24 秒追殺高速虛空星盜與開啟黃金秘寶箱！',
     rewardHint: '裝備噴泉 · 極高傳說/神話機率',
@@ -242,7 +266,7 @@ export const TRIAL_MODES = [
     badge: 'BOSS TRIAL',
     icon: '☠',
     color: '#ff5e8e',
-    entryGold: 220,
+    entryGold: 2200,
     duration: 60,
     desc: '限時 60 秒內擊倒強化深淵頭目！考驗流派爆發與閃避操作，通關必獲【星淵核心】！',
     rewardHint: '必掉 ❖ 星淵核心 ×2 · 傳說/神話裝備',
@@ -251,10 +275,11 @@ export const TRIAL_MODES = [
 
 export const STAGE_MODES = {
   hub: { id: 'hub', name: '星墜觀測據點', badge: 'SANCTUARY', icon: '🏰', color: '#ffd670', desc: '安全整備據點' },
-  explore: { id: 'explore', name: '自由探索區', badge: 'FRONTIER', icon: '🗺', color: '#71e0a0', desc: '自由刷怪蒐集特定流派套裝，隨時可撤回據點。' },
+  explore: { id: 'explore', name: '自由探索區', badge: 'FRONTIER', icon: '🗺', color: '#71e0a0', desc: '可開啟自動戰鬥掛機，刷取區域素材與流派套裝；離線與背景分頁也會累積收益。' },
   tower: { id: 'tower', name: '無盡深淵高塔', badge: 'TOWER', icon: '🗼', color: '#b17bff', desc: '層層遞上的高壓挑戰，每 5 層鎮守頭目並掉落星淵核心！' },
   survival: { id: 'survival', name: '30秒狂潮試煉', badge: 'TRIAL', icon: '⏱', color: '#6ceeff', desc: '限時生存清怪計分挑戰。' },
   treasure: { id: 'treasure', name: '星穹財寶秘境', badge: 'VAULT', icon: '💎', color: '#ffd670', desc: '限時追擊虛空星盜與開啟秘寶箱！' },
+  zone_boss: { id: 'zone_boss', name: '區域討伐戰', badge: 'BOSS HUNT', icon: '⚔', color: '#ff9d5c', desc: '消耗討伐印記親手挑戰區域頭目，首次擊破開放下一區域！' },
   boss_rush: { id: 'boss_rush', name: '首領限時強襲', badge: 'BOSS TRIAL', icon: '☠', color: '#ff5e8e', desc: '限時 60 秒正面討伐強化深淵頭目！' },
 }
 
@@ -391,7 +416,7 @@ export const SKILL_RUNES = {
       color: '#6ceeff',
       pro: '遠程連發 3 道穿透黃金劍氣，清怪範圍大幅延伸！',
       con: '單道威力降為 0.72x、不再附加星蝕印記，冷卻 +0.8s。',
-      unlockCost: { sp: 1, gold: 260, cores: 0 },
+      unlockCost: { sp: 1, gold: 2600, cores: 0 },
     },
     {
       id: 'shadow_pierce',
@@ -400,7 +425,7 @@ export const SKILL_RUNES = {
       color: '#ff79b0',
       pro: '瞬移至目標身後發動必暴 2.55x 單體處決與高破韌！',
       con: '冷卻 +1.4s，且突進後 2 秒內自身承傷 +15%（易遭反打）。',
-      unlockCost: { sp: 2, gold: 520, cores: 1 },
+      unlockCost: { sp: 2, gold: 5200, cores: 1 },
     },
   ],
   '2': [
@@ -420,7 +445,7 @@ export const SKILL_RUNES = {
       color: '#9d66ff',
       pro: '生成 3.6 秒旋轉紫黑洞強力拉扯聚怪並持續絞殺！',
       con: '冷卻 +2.2s，無法瞬爆星蝕印記、單次瞬間傷害較低。',
-      unlockCost: { sp: 1, gold: 320, cores: 0 },
+      unlockCost: { sp: 1, gold: 3200, cores: 0 },
     },
     {
       id: 'thunder_field',
@@ -429,7 +454,7 @@ export const SKILL_RUNES = {
       color: '#66e4ff',
       pro: '展開 4 秒落雷領域，隨機劈落高暴擊星霆天雷！',
       con: '失去破韌爆發，且敵人移出法陣外即失去傷害。',
-      unlockCost: { sp: 2, gold: 580, cores: 1 },
+      unlockCost: { sp: 2, gold: 5800, cores: 1 },
     },
   ],
   '3': [
@@ -449,7 +474,7 @@ export const SKILL_RUNES = {
       color: '#ff8a5c',
       pro: '護盾期間每秒灼燒周遭敵人，受擊自動反射追蹤火彈！',
       con: '護盾期間移動速度 -12%，冷卻 +1.5s。',
-      unlockCost: { sp: 1, gold: 300, cores: 0 },
+      unlockCost: { sp: 1, gold: 3000, cores: 0 },
     },
     {
       id: 'chrono_haste',
@@ -458,7 +483,7 @@ export const SKILL_RUNES = {
       color: '#88f7ff',
       pro: '獲得 6 秒攻速 +40%、全技能冷卻運轉 1.75 倍！',
       con: '護盾量減半為 16% 最大生命，容錯率顯著降低。',
-      unlockCost: { sp: 2, gold: 560, cores: 1 },
+      unlockCost: { sp: 2, gold: 5600, cores: 1 },
     },
   ],
   '4': [
@@ -478,7 +503,7 @@ export const SKILL_RUNES = {
       color: '#8cf5c8',
       pro: '部署 5 秒聖域法陣，站入其中每秒回血 6% 並 +26% 攻擊！',
       con: '取消瞬間補血，離開法陣範圍即失去增益（考驗站位）。',
-      unlockCost: { sp: 1, gold: 320, cores: 0 },
+      unlockCost: { sp: 1, gold: 3200, cores: 0 },
     },
     {
       id: 'blood_fury',
@@ -487,7 +512,7 @@ export const SKILL_RUNES = {
       color: '#ff5d85',
       pro: '進入 6 秒狂暴：攻擊 +36%、暴傷 +35%、獲得 9% 吸血！',
       con: '施放時立刻獻祭 18% 當前生命且防禦力 -25%！',
-      unlockCost: { sp: 2, gold: 600, cores: 1 },
+      unlockCost: { sp: 2, gold: 6000, cores: 1 },
     },
   ],
   '5': [
@@ -507,7 +532,7 @@ export const SKILL_RUNES = {
       color: '#ffd26b',
       pro: '發射貫穿全場直線敵人的粉金軌道雷射，清線威力極強！',
       con: '射擊間隔拉長至 1.5s，且冷卻 +2.5s。',
-      unlockCost: { sp: 1, gold: 360, cores: 0 },
+      unlockCost: { sp: 1, gold: 3600, cores: 0 },
     },
     {
       id: 'blade_orbit',
@@ -516,7 +541,7 @@ export const SKILL_RUNES = {
       color: '#7bf0ff',
       pro: '召喚 3 把星能光劍高速繞身切割敵人並造成高破韌！',
       con: '必須貼近敵人才能命中，喪失遠程脫手輸出優勢。',
-      unlockCost: { sp: 2, gold: 620, cores: 1 },
+      unlockCost: { sp: 2, gold: 6200, cores: 1 },
     },
   ],
 }
@@ -626,7 +651,7 @@ export const SHOP_ITEMS = [
     name: '星炎狂怒合劑',
     icon: '🧪',
     color: '#ff7a70',
-    cost: { gold: 180 },
+    cost: { gold: 1200 },
     desc: '下一場戰鬥全期：攻擊力 +22%、暴擊傷害 +25%（無法疊加同種）。',
   },
   {
@@ -635,7 +660,7 @@ export const SHOP_ITEMS = [
     name: '堅壁星盾合劑',
     icon: '🛡',
     color: '#5ed8e8',
-    cost: { gold: 160 },
+    cost: { gold: 1000 },
     desc: '下一場戰鬥全期：最大生命 +25%、防禦 +25%、護盾量 +30%。',
   },
   {
@@ -644,7 +669,7 @@ export const SHOP_ITEMS = [
     name: '尋寶星運合劑',
     icon: '🍀',
     color: '#ffd670',
-    cost: { gold: 240 },
+    cost: { gold: 1600 },
     desc: '下一場戰鬥全期：裝備掉落率 +45%、星幣與高階稀有度機率大幅提升！',
   },
   {
@@ -653,7 +678,7 @@ export const SHOP_ITEMS = [
     name: '未鑑定高階裝備箱',
     icon: '🎁',
     color: '#c47dff',
-    cost: { gold: 420 },
+    cost: { gold: 9000 },
     desc: '立刻開出 1 件符合當前最高進度的【史詩～神話】隨機裝備（必帶套裝或威能）！',
   },
   {
@@ -662,7 +687,7 @@ export const SHOP_ITEMS = [
     name: '空間折疊背包擴容 (+40格)',
     icon: '🎒',
     color: '#71e0a0',
-    cost: { gold: 650 },
+    cost: { gold: 12000 },
     maxPurchases: 2,
     desc: '永久擴充背包上限 40 格（最高擴充至 200 格）。',
   },
@@ -672,7 +697,7 @@ export const SHOP_ITEMS = [
     name: '凝聚星淵核心 (×1)',
     icon: '❖',
     color: '#ff5e95',
-    cost: { gold: 900, crystals: 160 },
+    cost: { gold: 9000, crystals: 600 },
     desc: '將大量星幣與星晶壓縮凝聚為 1 顆稀有【星淵核心】用於高階突破與神話打造！',
   },
 ]
@@ -895,9 +920,9 @@ export function createStarterEquipment() {
   }
 }
 
-export function rollRandomAspect(excludeId = null) {
+export function rollRandomAspect(excludeId = null, rand = Math.random) {
   const pool = ITEM_ASPECT_LIST.filter((a) => a.id !== excludeId)
-  return pool[Math.floor(Math.random() * pool.length)]?.id || 'chain_lightning'
+  return pool[Math.floor(rand() * pool.length)]?.id || 'chain_lightning'
 }
 
 export function generateItem(
@@ -905,15 +930,16 @@ export function generateItem(
   forcedRarity = null,
   forcedSlot = null,
   bonusHighRate = 0,
-  preferredSetId = null
+  preferredSetId = null,
+  rand = Math.random
 ) {
   const slotDef = forcedSlot
     ? EQUIP_SLOTS.find((s) => s.key === forcedSlot) || EQUIP_SLOTS[0]
-    : EQUIP_SLOTS[Math.floor(Math.random() * EQUIP_SLOTS.length)]
+    : EQUIP_SLOTS[Math.floor(rand() * EQUIP_SLOTS.length)]
 
   let rarity = forcedRarity
   if (!rarity) {
-    const roll = Math.random()
+    const roll = rand()
     const mythicChance = tier >= 5 ? Math.min(0.12, 0.015 + (tier - 4) * 0.006 + bonusHighRate * 0.5) : 0
     const legChance = tier >= 2 ? Math.min(0.22, 0.04 + tier * 0.012 + bonusHighRate) : 0.02
     const epicChance = Math.min(0.36, 0.16 + tier * 0.018 + bonusHighRate * 0.8)
@@ -928,32 +954,32 @@ export function generateItem(
   const rarityInfo = RARITIES[rarity] || RARITIES.rare
   // Grounded tier scaling (+18% per tier, no runaway explosion!)
   const tierScale = 1 + (Math.max(1, tier) - 1) * 0.18
-  const variance = () => 0.9 + Math.random() * 0.2
+  const variance = () => 0.9 + rand() * 0.2
   const prefixes = ITEM_PREFIXES[rarity] || ITEM_PREFIXES.rare
   const nouns = ITEM_NOUNS[slotDef.key]
 
   // Roll Gear Set (Rare 25%, Epic 60%, Legendary/Mythic 100%)
   let setId = null
   const setRollChance = rarity === 'mythic' || rarity === 'legendary' ? 1.0 : rarity === 'epic' ? 0.65 : rarity === 'rare' ? 0.25 : 0
-  if (Math.random() < setRollChance) {
-    if (preferredSetId && GEAR_SETS[preferredSetId] && Math.random() < 0.72) {
+  if (rand() < setRollChance) {
+    if (preferredSetId && GEAR_SETS[preferredSetId] && rand() < 0.72) {
       setId = preferredSetId
     } else {
-      setId = GEAR_SET_LIST[Math.floor(Math.random() * GEAR_SET_LIST.length)].id
+      setId = GEAR_SET_LIST[Math.floor(rand() * GEAR_SET_LIST.length)].id
     }
   }
 
   const setPrefix = setId ? `${GEAR_SETS[setId].short}·` : ''
-  const name = `${setPrefix}${prefixes[Math.floor(Math.random() * prefixes.length)]}${nouns[Math.floor(Math.random() * nouns.length)]}`
+  const name = `${setPrefix}${prefixes[Math.floor(rand() * prefixes.length)]}${nouns[Math.floor(rand() * nouns.length)]}`
 
   // Epic 40%, Legendary/Mythic 100% have a Legendary Aspect
   let aspect = null
-  if (rarity === 'mythic' || rarity === 'legendary' || (rarity === 'epic' && Math.random() < 0.42)) {
-    aspect = rollRandomAspect()
+  if (rarity === 'mythic' || rarity === 'legendary' || (rarity === 'epic' && rand() < 0.42)) {
+    aspect = rollRandomAspect(null, rand)
   }
 
   return {
-    id: `item-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+    id: `item-${Date.now().toString(36)}-${Math.floor(rand() * 1e9).toString(36)}`,
     slot: slotDef.key,
     name,
     rarity,
@@ -977,8 +1003,8 @@ export const GUILD_BUFFS = [
     name: '星墜攻擊共鳴',
     icon: '⚔',
     desc: '每級提升攻擊力 +4%（最高 Lv.10）',
-    baseGold: 220,
-    baseCrystals: 35,
+    baseGold: 2200,
+    baseCrystals: 210,
     maxLevel: 10,
   },
   {
@@ -986,8 +1012,8 @@ export const GUILD_BUFFS = [
     name: '觀測暴擊星陣',
     icon: '✦',
     desc: '每級提升暴擊率 +1.5%、爆傷 +5%（最高 Lv.10）',
-    baseGold: 260,
-    baseCrystals: 40,
+    baseGold: 2600,
+    baseCrystals: 240,
     maxLevel: 10,
   },
   {
@@ -995,8 +1021,8 @@ export const GUILD_BUFFS = [
     name: '裂界尋寶矩陣',
     icon: '◆',
     desc: '每級提升星幣掉落 +10% 與裝備掉率 +8%（最高 Lv.10）',
-    baseGold: 200,
-    baseCrystals: 30,
+    baseGold: 2000,
+    baseCrystals: 180,
     maxLevel: 10,
   },
 ]
@@ -1008,10 +1034,10 @@ export const INITIAL_QUESTS = [
     desc: '於任意戰鬥地區擊敗異界造物。',
     goal: 12,
     progress: 0,
-    rewardGold: 260,
-    rewardCrystals: 45,
+    rewardGold: 1560,
+    rewardCrystals: 225,
     rewardCores: 0,
-    rewardExp: 60,
+    rewardExp: 1200,
     tier: 1,
     claimed: false,
   },
@@ -1021,10 +1047,10 @@ export const INITIAL_QUESTS = [
     desc: '於敵方預警區內觸發「完美閃避」，磨練操作身法。',
     goal: 3,
     progress: 0,
-    rewardGold: 340,
-    rewardCrystals: 60,
+    rewardGold: 2040,
+    rewardCrystals: 300,
     rewardCores: 1,
-    rewardExp: 75,
+    rewardExp: 1500,
     tier: 1,
     claimed: false,
   },
@@ -1034,10 +1060,10 @@ export const INITIAL_QUESTS = [
     desc: '在「無盡深淵高塔」成功突破樓層並擊退鎮守敵軍。',
     goal: 2,
     progress: 0,
-    rewardGold: 480,
-    rewardCrystals: 80,
+    rewardGold: 2880,
+    rewardCrystals: 400,
     rewardCores: 1,
-    rewardExp: 95,
+    rewardExp: 1900,
     tier: 1,
     claimed: false,
   },
@@ -1047,10 +1073,10 @@ export const INITIAL_QUESTS = [
     desc: '擊敗任意區域頭目或首領強襲試煉頭目。',
     goal: 1,
     progress: 0,
-    rewardGold: 520,
-    rewardCrystals: 90,
+    rewardGold: 3120,
+    rewardCrystals: 450,
     rewardCores: 2,
-    rewardExp: 110,
+    rewardExp: 2200,
     tier: 1,
     claimed: false,
   },
@@ -1125,11 +1151,8 @@ export const MOB_TEMPLATES = {
   },
 }
 
-export const ALLY_CONFIGS = [
-  { id: 'ally-nyx', name: 'Nyx_霧行者', guild: '［星墜］', levelOffset: 2, x: 30, y: 58, color: '#7ee4ff' },
-  { id: 'ally-ash', name: '白燼', guild: '［零界］', levelOffset: 0, x: 70, y: 38, color: '#ffcf83' },
-  { id: 'ally-kuro', name: 'Kuro-7', guild: '［星墜］', levelOffset: -2, x: 62, y: 74, color: '#d59bff' },
-]
+// Fake MMO allies were removed in v4 (single-player). Kept as an empty export for compatibility.
+export const ALLY_CONFIGS = []
 
 export function getComboRank(combo) {
   if (combo >= 50) return { rank: 'SSS', color: '#ffd870', bonusPct: 18 }
@@ -1138,4 +1161,98 @@ export function getComboRank(combo) {
   if (combo >= 12) return { rank: 'A', color: '#70e8ff', bonusPct: 7 }
   if (combo >= 5) return { rank: 'B', color: '#78ebb2', bonusPct: 4 }
   return { rank: 'C', color: '#c4bddb', bonusPct: 0 }
+}
+
+// ============================================================================
+// v4 ZONE MATERIALS (AFK farming → Zone Boss sigils → high-end crafting)
+// ============================================================================
+export const MATERIALS = {
+  shard_obsidian: { id: 'shard_obsidian', name: '紫曜碎晶', icon: '◆', color: '#9f75ff', tier: 1, zoneId: 'frontier_obsidian', kind: 'common', desc: '紫曜外圍荒野異獸體內凝結的碎晶，鍛造討伐印記的基礎素材。' },
+  core_storm: { id: 'core_storm', name: '雷核殘片', icon: '⚡', color: '#6ceeff', tier: 1, zoneId: 'frontier_obsidian', kind: 'rare', desc: '帶有星雷餘能的核心殘片，可定向打造【星雷套裝】。' },
+  trophy_forgelord: { id: 'trophy_forgelord', name: '鑄王熔心', icon: '♨', color: '#e34a7b', tier: 1, zoneId: 'frontier_obsidian', kind: 'trophy', desc: '深淵鑄王的熔融心核。用於神話打造與 +11 以上強化。' },
+
+  quartz_azure: { id: 'quartz_azure', name: '蒼穹石英', icon: '◆', color: '#5bc7ff', tier: 2, zoneId: 'frontier_azure', kind: 'common', desc: '蒼穹斷層遺跡中隨處可見的高純度石英。' },
+  seal_arbiter: { id: 'seal_arbiter', name: '審判徽記', icon: '⚖', color: '#ffd45c', tier: 2, zoneId: 'frontier_azure', kind: 'rare', desc: '殘響守衛佩戴的審判徽記，可定向打造【聖域套裝】。' },
+  trophy_arbiter: { id: 'trophy_arbiter', name: '審判者光環', icon: '☼', color: '#4fc3ff', tier: 2, zoneId: 'frontier_azure', kind: 'trophy', desc: '蒼穹審判者的光環碎片。用於神話打造與 +11 以上強化。' },
+
+  blood_crystal: { id: 'blood_crystal', name: '緋紅血晶', icon: '◆', color: '#ff5d8e', tier: 3, zoneId: 'frontier_crimson', kind: 'common', desc: '星淵裂口滲出的血色結晶。' },
+  devourer_fang: { id: 'devourer_fang', name: '噬星之牙', icon: '🦷', color: '#ff9c6e', tier: 3, zoneId: 'frontier_crimson', kind: 'rare', desc: '噬星眷屬的利牙，可定向打造【血蝕套裝】。' },
+  trophy_devourer: { id: 'trophy_devourer', name: '噬星者心臟', icon: '❤', color: '#c94cff', tier: 3, zoneId: 'frontier_crimson', kind: 'trophy', desc: '緋紅噬星者仍在跳動的心臟。用於神話打造與 +11 以上強化。' },
+
+  hull_alloy: { id: 'hull_alloy', name: '古艦合金', icon: '◆', color: '#56e8a6', tier: 4, zoneId: 'frontier_emerald', kind: 'common', desc: '古代星艦殘骸剝落的合金板。' },
+  ship_chip: { id: 'ship_chip', name: '星艦晶片', icon: '▣', color: '#f0ce73', tier: 4, zoneId: 'frontier_emerald', kind: 'rare', desc: '仍可運作的艦載晶片，可定向打造【星艦套裝】。' },
+  trophy_flagship: { id: 'trophy_flagship', name: '旗艦星核', icon: '✹', color: '#ffd670', tier: 4, zoneId: 'frontier_emerald', kind: 'trophy', desc: '旗艦型審判者的動力星核。用於神話打造與 +11 以上強化。' },
+}
+
+export const MATERIAL_LIST = Object.values(MATERIALS)
+
+// Merchant exchange: 10 common → 1 rare of the same zone
+export const MATERIAL_EXCHANGE = EXPLORE_ZONES.map((z) => ({
+  fromId: z.commonMaterial,
+  toId: z.rareMaterial,
+  ratio: 10,
+  zoneId: z.id,
+}))
+
+// Gear set → zone whose rare material is spent on targeted set crafting
+export const SET_CRAFT_MATERIAL = Object.fromEntries(
+  EXPLORE_ZONES.map((z) => [z.targetSet, { materialId: z.rareMaterial, qty: 20, zoneId: z.id }])
+)
+
+// Zone Boss (討伐戰) tuning per zone. Calibrated with a headless sim (auto AI as a stand-in
+// for decent manual play): at CP = recCp × 1.0 the boss wins; at recCp × 1.3 the player wins
+// in ~50-60 s. recBossCpMult is what the UI should show as the recommended CP for the fight.
+export const ZONE_BOSS_CONFIG = {
+  frontier_obsidian: { hpMult: 20, atkMult: 5, nameSuffix: '', goldReward: 6000, crystalReward: 900, recBossCpMult: 1.3 },
+  frontier_azure: { hpMult: 22, atkMult: 4, nameSuffix: '', goldReward: 13000, crystalReward: 1800, recBossCpMult: 1.3 },
+  frontier_crimson: { hpMult: 24, atkMult: 8, nameSuffix: '', goldReward: 26000, crystalReward: 3400, recBossCpMult: 1.3 },
+  frontier_emerald: { hpMult: 26, atkMult: 8, nameSuffix: '·旗艦型', goldReward: 46000, crystalReward: 5600, recBossCpMult: 1.3 },
+}
+
+export const OFFLINE_REWARD_RULES = {
+  minOfflineSeconds: 60,
+  minBackgroundSeconds: 15,
+  capSeconds: 12 * 3600,
+  fullRateSeconds: 2 * 3600,
+  reducedRate: 0.7,
+}
+
+// ============================================================================
+// v4.1 ECONOMY (balance pass). Costs scale with gear tier via econScale(tier);
+// income per kill is scaled with the multipliers below. Tower / trials / zone
+// bosses share the same per-kill values.
+// ============================================================================
+export const ECONOMY = {
+  killGoldMult: 0.25,
+  killCrystalMult: 0.22,
+  killExpMult: 1.0,
+  // Explore-only mob toughness (zone bosses, tower and trials are unaffected)
+  exploreHpMult: 2.0,
+  exploreAtkMult: 1.6,
+  // extra explore-only damage growth per zone: × (recCp / zone1 recCp) ^ exploreAtkZoneExp
+  exploreAtkZoneExp: 0.55,
+  respecGold: 2000,
+}
+
+// Cost multiplier for a gear / zone tier (dropTier 1, 3, 6, 10 → 1, 2.2, 4, 6.4)
+export function econScale(tier = 1) {
+  return 1 + (Math.max(1, tier) - 1) * 0.6
+}
+
+// Exp needed to go from `level` to `level + 1`. Steeper past Lv.15 so Lv.26+ is a multi-day goal.
+export function expForLevel(level = 1) {
+  const L = Math.max(1, Math.floor(level))
+  if (L <= 15) return Math.round(2500 * Math.pow(1.25, L - 1))
+  return Math.round(2500 * Math.pow(1.25, 14) * Math.pow(1.5, L - 15))
+}
+
+// Explore gear-drop table (live combat and the idle model both read this).
+// Elite = the every-3rd-wave zone elite (kind 'boss' in explore).
+export const EXPLORE_DROPS = {
+  normalItem: 0.004,
+  guardianItem: 0.008,
+  impItem: 0.12,
+  eliteItem: 0.06,
+  eliteChestChance: 0.05,
+  eliteChestItems: 1, // 1 epic+ item
 }

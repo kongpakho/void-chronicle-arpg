@@ -1,6 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import {
-  ALLY_CONFIGS,
+  MaterialCostChips,
+  MaterialExchange,
+  MaterialsStash,
+  canAffordMaterials,
+  getZoneBoss,
+  getZoneBossInfo,
+  getZoneMaterials,
+  isZoneUnlocked,
+} from './AfkUI.jsx'
+import {
   BLESSINGS,
   EQUIP_SLOTS,
   EXPLORE_ZONES,
@@ -19,7 +28,7 @@ import {
   getItemPower,
 } from '../game/constants.js'
 
-const MODAL_TABS = ['傳送門', '角色', '背包', '鍛造', '商店', '技能', '懸賞', '公會', '設定']
+const MODAL_TABS = ['傳送門', '角色', '背包', '素材', '鍛造', '商店', '技能', '懸賞', '研究', '設定']
 
 const SETTING_ITEMS = [
   { key: 'effects', label: '畫面特效' },
@@ -211,6 +220,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   const maxInventory = hud.maxInventory ?? 120 + bagExpansions * 40
   const inventory = hud.inventory || []
   const equipment = hud.equipment || {}
+  const materials = hud.materials || {}
 
   // Tower checkpoint milestones: 1F, 5F, 10F, ... up to highestTowerFloor
   const towerCheckpoints = useMemo(() => {
@@ -355,6 +365,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
         goldCost: raw.costGold ?? 0,
         crystalCost: raw.costCrystals ?? 0,
         coreCost: raw.costCores ?? 0,
+        materials: raw.materials && typeof raw.materials === 'object' ? raw.materials : null,
         canAfford: Boolean(raw.canAfford),
       }
     }
@@ -370,9 +381,11 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
       goldCost: 90 * (enh + 1),
       crystalCost: 16 + enh * 14,
       coreCost: enh >= 9 ? 2 : enh >= 5 ? 1 : 0,
+      materials: null,
       canAfford: false,
     }
   })()
+  const enhanceMatsOk = canAffordMaterials(enhanceInfo?.materials, materials)
 
   // Reforge cost directly from hud.reforgeCosts / engine.getReforgeCost
   const reforgeCost =
@@ -383,11 +396,24 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
       count: selectedEquipItem?.reforgeCount || 0,
     }
 
-  // Craft costs directly from hud.craftCosts / engine.getCraftCost
-  const standardCraftCost = hud.craftCosts?.standard ||
-    engine?.getCraftCost?.(false) || { tier: 1, gold: 315, crystals: 52, cores: 0 }
-  const mythicCraftCost = hud.craftCosts?.mythic ||
-    engine?.getCraftCost?.(true) || { tier: 1, gold: 1200, crystals: 180, cores: 3 }
+  // Craft costs directly from hud.craftCosts / engine.getCraftCost.
+  // Targeted set crafting adds material costs, so ask the engine with the chosen set when one is picked.
+  const craftTargetSet = craftSetId === 'random' ? null : craftSetId
+  const resolveCraftCost = (mythic, fallback) => {
+    if (craftTargetSet && typeof engine?.getCraftCost === 'function') {
+      try {
+        const res = engine.getCraftCost(mythic, craftTargetSet)
+        if (res && typeof res === 'object') return res
+      } catch {
+        // fall through to hud snapshot
+      }
+    }
+    return (mythic ? hud.craftCosts?.mythic : hud.craftCosts?.standard) || engine?.getCraftCost?.(mythic) || fallback
+  }
+  const standardCraftCost = resolveCraftCost(false, { tier: 1, gold: 315, crystals: 52, cores: 0 })
+  const mythicCraftCost = resolveCraftCost(true, { tier: 1, gold: 1200, crystals: 180, cores: 3 })
+  const standardMatsOk = canAffordMaterials(standardCraftCost.materials, materials)
+  const mythicMatsOk = canAffordMaterials(mythicCraftCost.materials, materials)
   const craftTier = standardCraftCost.tier || Math.max(1, Math.floor(highestTowerFloor / 2) + 1)
 
   const quests = hud.quests || []
@@ -418,7 +444,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
         {/* Header */}
         <header className="system-panel-head">
           <div>
-            <small>VOID CHRONICLE 3.0 // 據點系統</small>
+            <small>VOID CHRONICLE 4.0 // 據點系統</small>
             <h2>{activePanel}</h2>
           </div>
 
@@ -458,21 +484,21 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   className={portalTab === 'explore' ? 'active' : ''}
                   onClick={() => setPortalTab('explore')}
                 >
-                  🗺 自由探索區 (定向套裝)
+                  🗺 探索區 (掛機 / 頭目討伐)
                 </button>
                 <button
                   type="button"
                   className={portalTab === 'tower' ? 'active' : ''}
                   onClick={() => setPortalTab('tower')}
                 >
-                  🗼 無盡深淵高塔 (核心/祝福)
+                  🗼 深淵高塔 (手動)
                 </button>
                 <button
                   type="button"
                   className={portalTab === 'trial' ? 'active' : ''}
                   onClick={() => setPortalTab('trial')}
                 >
-                  ⏱ 限時試煉 (星幣門票)
+                  ⏱ 限時試煉 (手動)
                 </button>
               </div>
 
@@ -481,10 +507,25 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   {EXPLORE_ZONES.map((zone) => {
                     const targetSet = GEAR_SETS[zone.targetSet]
                     const cpReady = (hud.stats?.cp || 0) >= zone.recCp * 0.85
+                    const unlocked = isZoneUnlocked(hud, zone)
+                    const prevZone = zone.unlockAfter ? EXPLORE_ZONES.find((z) => z.id === zone.unlockAfter) : null
+                    const prevBoss = getZoneBoss(prevZone)
+                    const boss = getZoneBoss(zone)
+                    const bossInfo = getZoneBossInfo(hud, engine, zone.id)
+                    const prog = hud.zoneProgress?.[zone.id]
+                    const sigilCost = bossInfo?.cost || zone.bossSigilCost || null
+                    const canAffordBoss =
+                      typeof bossInfo?.canAfford === 'boolean'
+                        ? bossInfo.canAfford
+                        : canAffordMaterials(sigilCost, materials)
+                    const bossCleared = Boolean(bossInfo?.cleared ?? prog?.cleared)
+                    const bossClears = bossInfo?.clears ?? prog?.clears ?? 0
+                    const zoneMats = getZoneMaterials(zone.id)
+                    const isAfkZone = hud.afkZoneId === zone.id && hud.canResumeAfk
                     return (
                       <article
                         key={zone.id}
-                        className="portal-zone-card"
+                        className={`portal-zone-card ${unlocked ? '' : 'locked'}`}
                         style={{ '--zone-color': zone.color }}
                       >
                         <div className="zone-card-head">
@@ -520,17 +561,78 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           ))}
                         </div>
 
-                        <button
-                          type="button"
-                          className="primary-cta zone-enter-btn"
-                          onClick={() => {
-                            engine.enterExplore?.(zone.id)
-                            onSyncHud()
-                            setActivePanel(null)
-                          }}
-                        >
-                          🗺 出擊探索・{zone.name}
-                        </button>
+                        {zoneMats.length > 0 && (
+                          <div className="zone-mats-row">
+                            <span>素材：</span>
+                            {zoneMats.map((m) => (
+                              <em
+                                key={m.id}
+                                className={`kind-${m.kind}`}
+                                style={{ '--mat-color': m.color }}
+                                title={m.kind === 'trophy' ? `${m.name}（僅頭目掉落）` : m.name}
+                              >
+                                {m.icon} {m.name} <b>{(materials[m.id] || 0).toLocaleString()}</b>
+                              </em>
+                            ))}
+                          </div>
+                        )}
+
+                        {!unlocked ? (
+                          <div className="zone-lock-box">
+                            🔒 需先討伐「{prevZone?.name || '上一區'}」的頭目
+                            {prevBoss ? `【${prevBoss.name}】` : ''}才能解鎖
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="primary-cta zone-enter-btn"
+                              onClick={() => {
+                                engine.enterExplore?.(zone.id)
+                                onSyncHud()
+                                setActivePanel(null)
+                              }}
+                            >
+                              🗺 出擊掛機・{zone.name}
+                            </button>
+                            <small className="zone-afk-hint">
+                              {isAfkZone ? '⟳ 上次在此掛機 · ' : ''}進入後按 T 開啟自動戰鬥即可掛機刷素材
+                            </small>
+
+                            <div className={`zone-boss-box ${bossCleared ? 'cleared' : ''}`}>
+                              <div className="zone-boss-head">
+                                <b>⚔ 討伐戰 · {boss?.name || '區域頭目'}</b>
+                                <span className={`zone-boss-status ${bossCleared ? 'done' : ''}`}>
+                                  {bossCleared ? `✓ 已討伐 ×${bossClears}` : '未討伐'}
+                                </span>
+                              </div>
+                              <div className="cost-strip zone-boss-cost">
+                                <span className="cost-label">討伐印記：</span>
+                                {sigilCost ? (
+                                  <MaterialCostChips cost={sigilCost} materials={materials} />
+                                ) : (
+                                  <span className="lack">印記資料讀取中</span>
+                                )}
+                              </div>
+                              <p className="zone-boss-note">
+                                ✋ 只能手動挑戰（無自動戰鬥）· 倒下即失敗，印記不退還
+                                {!bossCleared && ' · 首次討伐解鎖下一區'}
+                              </p>
+                              <button
+                                type="button"
+                                className="mythic-cta zone-boss-btn"
+                                disabled={!canAffordBoss || !sigilCost}
+                                onClick={() => {
+                                  const ok = engine.enterZoneBoss?.(zone.id)
+                                  onSyncHud()
+                                  if (ok !== false) setActivePanel(null)
+                                }}
+                              >
+                                {canAffordBoss ? '⚔ 鍛造印記並挑戰頭目' : '素材不足 · 先去掛機刷素材'}
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </article>
                     )
                   })}
@@ -842,6 +944,10 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   </b>
                   <small>顯示 {filteredInventory.length} 件</small>
                 </div>
+
+                <button type="button" className="inv-mats-link" onClick={() => setActivePanel('素材')}>
+                  ⬢ 素材庫
+                </button>
 
                 <div className="inv-sort-group">
                   <span>排序：</span>
@@ -1360,7 +1466,11 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                               ❖ {enhanceInfo.coreCost} 核心
                             </span>
                           )}
+                          <MaterialCostChips cost={enhanceInfo.materials} materials={materials} />
                         </div>
+                        {enhanceInfo.materials && Object.keys(enhanceInfo.materials).length > 0 && (
+                          <p className="mat-cost-note">+11 以上的強化需要消耗頭目戰利品（討伐區域頭目取得）。</p>
+                        )}
 
                         <button
                           type="button"
@@ -1369,7 +1479,8 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                             enhanceInfo.current >= (enhanceInfo.max || 15) ||
                             gold < enhanceInfo.goldCost ||
                             crystals < enhanceInfo.crystalCost ||
-                            cores < enhanceInfo.coreCost
+                            cores < enhanceInfo.coreCost ||
+                            !enhanceMatsOk
                           }
                           onClick={() => {
                             engine.enhanceSlot?.(selectedSlot)
@@ -1449,11 +1560,25 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                         <span className={crystals >= standardCraftCost.crystals ? 'ok' : 'lack'}>
                           ◆ {standardCraftCost.crystals} 星晶
                         </span>
+                        {standardCraftCost.cores > 0 && (
+                          <span className={cores >= standardCraftCost.cores ? 'ok core' : 'lack'}>
+                            ❖ {standardCraftCost.cores} 核心
+                          </span>
+                        )}
+                        <MaterialCostChips cost={standardCraftCost.materials} materials={materials} />
                       </div>
+                      {craftTargetSet && (
+                        <p className="mat-cost-note">指定套裝需要消耗產出該套裝的探索區稀有素材。</p>
+                      )}
                       <button
                         type="button"
                         className="primary-cta"
-                        disabled={gold < standardCraftCost.gold || crystals < standardCraftCost.crystals}
+                        disabled={
+                          gold < standardCraftCost.gold ||
+                          crystals < standardCraftCost.crystals ||
+                          cores < (standardCraftCost.cores || 0) ||
+                          !standardMatsOk
+                        }
                         onClick={() => handleCraft(false)}
                       >
                         ⚒ 開始標準定向打造
@@ -1475,17 +1600,22 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                         <span className={crystals >= mythicCraftCost.crystals ? 'ok' : 'lack'}>
                           ◆ {mythicCraftCost.crystals} 星晶
                         </span>
-                        <span className={cores >= mythicCraftCost.cores ? 'ok core' : 'lack'}>
-                          ❖ {mythicCraftCost.cores} 核心
-                        </span>
+                        {mythicCraftCost.cores > 0 && (
+                          <span className={cores >= mythicCraftCost.cores ? 'ok core' : 'lack'}>
+                            ❖ {mythicCraftCost.cores} 核心
+                          </span>
+                        )}
+                        <MaterialCostChips cost={mythicCraftCost.materials} materials={materials} />
                       </div>
+                      <p className="mat-cost-note">神話鍛造需要 1 個已討伐的最高階區域的頭目戰利品。</p>
                       <button
                         type="button"
                         className="mythic-cta"
                         disabled={
                           gold < mythicCraftCost.gold ||
                           crystals < mythicCraftCost.crystals ||
-                          cores < mythicCraftCost.cores
+                          cores < (mythicCraftCost.cores || 0) ||
+                          !mythicMatsOk
                         }
                         onClick={() => handleCraft(true)}
                       >
@@ -1716,7 +1846,22 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   )
                 })}
               </div>
+
+              <MaterialExchange hud={hud} engine={engine} onSyncHud={onSyncHud} />
             </div>
+          )}
+
+          {/* ==============================================================
+              素材 (MATERIALS STASH — grouped by zone)
+              ============================================================== */}
+          {activePanel === '素材' && (
+            <MaterialsStash
+              hud={hud}
+              onOpenPortal={() => {
+                setPortalTab('explore')
+                setActivePanel('傳送門')
+              }}
+            />
           )}
 
           {/* ==============================================================
@@ -1962,17 +2107,16 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
           )}
 
           {/* ==============================================================
-              8. 公會 (GUILD)
+              8. 研究 (OBSERVATORY RESEARCH — permanent account buffs)
               ============================================================== */}
-          {activePanel === '公會' && (
+          {activePanel === '研究' && (
             <div>
               <div className="guild-banner">
                 <div className="guild-emblem">✦</div>
                 <div>
-                  <b>星墜觀測站</b>
-                  <small>Lv.14 · 星界防衛同盟 · 在線成員 {1 + ALLY_CONFIGS.length} 人</small>
+                  <b>星墜觀測站 · 據點研究</b>
+                  <small>投入星幣與星晶，永久提升攻擊、暴擊與掉寶效率</small>
                 </div>
-                <span className="guild-status-tag">ONLINE</span>
               </div>
 
               <div className="guild-buffs-grid">
@@ -2007,30 +2151,6 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                     </div>
                   )
                 })}
-              </div>
-
-              <div className="guild-roster-box">
-                <h4>據點同盟成員</h4>
-                <div className="guild-roster-grid">
-                  <div className="ally-row">
-                    <span className="ally-dot" style={{ background: '#ffd989', color: '#ffd989' }} />
-                    <div className="ally-info">
-                      <b>mumu (你)</b>
-                      <small>［星墜］· 曙光劍士</small>
-                    </div>
-                    <span className="ally-lv">Lv.{hud.level}</span>
-                  </div>
-                  {ALLY_CONFIGS.map((ally) => (
-                    <div key={ally.id} className="ally-row">
-                      <span className="ally-dot" style={{ background: ally.color, color: ally.color }} />
-                      <div className="ally-info">
-                        <b>{ally.name}</b>
-                        <small>{ally.guild} · 協同支援</small>
-                      </div>
-                      <span className="ally-lv">Lv.{Math.max(1, hud.level + ally.levelOffset)}</span>
-                    </div>
-                  ))}
-                </div>
               </div>
             </div>
           )}
@@ -2100,7 +2220,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                     <kbd>R</kbd>星穹審判 (終極技能)
                   </div>
                   <div>
-                    <kbd>T</kbd>切換自動戰鬥 (AUTO)
+                    <kbd>T</kbd>自動戰鬥掛機（僅探索區）
                   </div>
                   <div>
                     <kbd>Tab</kbd>切換鎖定目標
@@ -2109,7 +2229,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
               </div>
 
               <div className="reset-zone">
-                <span>清除本地存檔並重新開始據點紀元 3.0 進度</span>
+                <span>清除本地存檔並重新開始據點紀元 4.0 進度</span>
                 {!confirmReset ? (
                   <button
                     type="button"

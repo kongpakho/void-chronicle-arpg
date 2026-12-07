@@ -3166,3 +3166,270 @@ input:focus-visible {
     width: 130px;
   }
 }
+
+/* ==========================================================================
+   4.0 AFK Farming & Manual-Challenge HUD
+   ========================================================================== */
+
+.menu-icons.menu-grid-8.menu-grid-9 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.afk-arena-pill,
+.manual-only-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.afk-arena-pill {
+  border: 1px solid rgba(110, 231, 168, 0.6);
+  background: rgba(14, 44, 38, 0.82);
+  color: var(--emerald);
+}
+
+.afk-arena-pill .pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  animation: pulseDot 1.8s ease-in-out infinite;
+  background: var(--emerald);
+  box-shadow: 0 0 8px var(--emerald);
+}
+
+.manual-only-pill {
+  border: 1px solid rgba(255, 133, 179, 0.5);
+  background: rgba(46, 16, 32, 0.8);
+  color: #ff9cc2;
+}
+
+.afk-farm-widget {
+  position: absolute;
+  right: 14px;
+  bottom: 46px;
+  z-index: 7;
+  width: 236px;
+  max-width: calc(100% - 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(110, 231, 168, 0.45);
+  background: rgba(9, 22, 24, 0.84);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  font-size: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.afk-farm-widget.idle {
+  border-color: rgba(114, 102, 166, 0.4);
+  background: rgba(11, 13, 28, 0.8);
+}
+
+.afk-farm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.afk-farm-head b {
+  color: var(--emerald);
+  font-size: 12px;
+}
+
+.afk-farm-widget.idle .afk-farm-head b {
+  color: var(--text-main);
+}
+
+.afk-farm-clock {
+  font-family: var(--font-num);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.afk-farm-hint {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.afk-farm-stats,
+.afk-farm-rate,
+.afk-farm-mats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.afk-farm-stats b,
+.afk-farm-rate span {
+  font-family: var(--font-num);
+  color: var(--text-main);
+}
+
+.afk-farm-stats .warn b {
+  color: var(--crimson);
+}
+
+.afk-farm-rate {
+  padding-top: 5px;
+  border-top: 1px solid rgba(110, 231, 168, 0.18);
+}
+
+.afk-farm-rate small {
+  color: var(--text-dim);
+}
+
+.afk-farm-rate .gold {
+  color: var(--gold-strong);
+}
+
+.afk-farm-rate .crystal {
+  color: var(--cyan);
+}
+
+.afk-farm-mats span {
+  font-family: var(--font-num);
+  font-weight: 700;
+  color: var(--mat-color, var(--text-main));
+}
+
+.afk-farm-mats em {
+  margin-left: 3px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.quick-btn.locked,
+.quick-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  border-color: rgba(255, 133, 179, 0.35);
+  color: #ff9cc2;
+}
+
+.quick-btn.locked em {
+  color: #ff9cc2;
+}
+
+.pill-toggle.locked,
+.pill-toggle:disabled {
+  cursor: not-allowed;
+  border-color: rgba(255, 133, 179, 0.4);
+  color: #ff9cc2;
+  background: rgba(46, 16, 32, 0.7);
+  box-shadow: none;
+}
+
+.quick-btn.resume-afk-btn {
+  margin-top: 7px;
+  border-color: rgba(110, 231, 168, 0.5);
+  color: var(--emerald);
+}
+
+.rail-mat-list {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail-mat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--mat-color, #9e95c4) 40%, transparent);
+  background: rgba(17, 19, 38, 0.8);
+  color: var(--mat-color, var(--text-main));
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-mat-chip b {
+  font-family: var(--font-num);
+  color: var(--text-main);
+}
+
+.battle-log-title {
+  font-size: 12px;
+  color: var(--gold);
+  letter-spacing: 0.06em;
+}
+
+.log-sender {
+  margin-right: 4px;
+  color: #e6ddf8;
+}
+
+.chat-line.log-empty {
+  color: var(--text-dim);
+}
+
+.chat-tag.ch-戰利 {
+  color: var(--gold-strong);
+}
+
+.result-cost-strip {
+  justify-content: center;
+  margin: 4px 0 2px;
+}
+
+@media (max-width: 880px) {
+  .afk-farm-widget {
+    width: 190px;
+    right: 10px;
+    bottom: 40px;
+    padding: 7px 9px;
+    font-size: 10px;
+  }
+
+  .afk-farm-hint {
+    display: none;
+  }
+
+  .afk-farm-mats em {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .afk-farm-widget {
+    left: 10px;
+    right: 10px;
+    width: auto;
+  }
+
+  .afk-farm-widget .afk-farm-rate {
+    display: none;
+  }
+}
+
+/* Phone widths: keep only the brand mark so the currency strip has room */
+@media (max-width: 560px) {
+  .topbar .brand,
+  .topbar .location-pill {
+    display: none;
+  }
+}

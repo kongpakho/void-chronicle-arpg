@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameEngine } from './game/engine.js'
 import PixiArena from './game/PixiArena.jsx'
 import {
-  ALLY_CONFIGS,
   BLESSINGS,
   EXPLORE_ZONES,
   EXTRA_SKILLS,
@@ -18,6 +17,16 @@ import {
   TRIAL_MODES,
 } from './game/constants.js'
 import SystemModal from './components/SystemModal.jsx'
+import {
+  FarmSessionWidget,
+  OfflineRewardModal,
+  canAffordMaterials,
+  getMaterialDef,
+  getZoneBoss,
+  getZoneBossInfo,
+  getZoneMaterials,
+  isZoneUnlocked,
+} from './components/AfkUI.jsx'
 
 const MOVEMENT_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
 
@@ -25,18 +34,19 @@ const SYSTEM_MENU = [
   { id: '傳送門', icon: '🌀', accent: '#72ebff' },
   { id: '角色', icon: '♙', accent: '#ffd670' },
   { id: '背包', icon: '▦', accent: '#c47dff' },
+  { id: '素材', icon: '⬢', accent: '#62eba8' },
   { id: '鍛造', icon: '⚒', accent: '#ff9d5c' },
   { id: '商店', icon: '⚖', accent: '#ffd670' },
   { id: '技能', icon: '✦', accent: '#b17bff' },
   { id: '懸賞', icon: '📜', accent: '#71e0a0' },
-  { id: '公會', icon: '◇', accent: '#6ae6f7' },
+  { id: '研究', icon: '◇', accent: '#6ae6f7' },
 ]
 
-const CHAT_CHANNELS = [
-  { label: '全部', key: 'all', sendAs: 'global' },
-  { label: '世界', key: 'global', sendAs: 'global' },
-  { label: '公會', key: 'guild', sendAs: 'guild' },
-  { label: '戰鬥', key: 'combat', sendAs: 'combat' },
+// Battle log filters (system log only — no player channels)
+const LOG_FILTERS = [
+  { label: '全部', key: 'all' },
+  { label: '戰鬥', key: 'combat' },
+  { label: '系統', key: 'system' },
 ]
 
 const KIND_LABELS = {
@@ -56,9 +66,8 @@ const TARGET_SPRITE_MAP = {
 }
 
 const CHANNEL_TAG_MAP = {
-  global: '世界',
-  guild: '公會',
   combat: '戰鬥',
+  loot: '戰利',
   system: '系統',
 }
 
@@ -233,7 +242,7 @@ export default function App() {
 
   const [hud, setHud] = useState(() => engine.getHudSnapshot())
   const [leftTab, setLeftTab] = useState('懸賞')
-  const [chatTab, setChatTab] = useState('全部')
+  const [logFilter, setLogFilter] = useState('all')
   const [chatInput, setChatInput] = useState('')
   const [activePanel, setActivePanel] = useState(null)
   const [showHelp, setShowHelp] = useState(false)
@@ -241,8 +250,10 @@ export default function App() {
   const chatLogRef = useRef(null)
   const activePanelRef = useRef(activePanel)
   const showHelpRef = useRef(showHelp)
+  const offlineOpenRef = useRef(false)
   activePanelRef.current = activePanel
   showHelpRef.current = showHelp
+  offlineOpenRef.current = Boolean(hud.pendingOfflineReward)
 
   const syncHud = useCallback(() => {
     setHud(engine.getHudSnapshot())
@@ -254,6 +265,26 @@ export default function App() {
       setHud(engine.getHudSnapshot())
     }, 66)
     return () => clearInterval(timer)
+  }, [engine])
+
+  // Background tab + unload hooks for offline / background AFK rewards
+  useEffect(() => {
+    const onVisibility = () => {
+      engine.setPageHidden?.(document.hidden)
+      setHud(engine.getHudSnapshot())
+    }
+    const onUnload = () => {
+      engine.markUnload?.()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('beforeunload', onUnload)
+    window.addEventListener('pagehide', onUnload)
+    if (document.hidden) engine.setPageHidden?.(true)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('beforeunload', onUnload)
+      window.removeEventListener('pagehide', onUnload)
+    }
   }, [engine])
 
   // Clear stuck movement keys when opening modals/help
@@ -284,7 +315,7 @@ export default function App() {
         return
       }
 
-      if (isTyping || activePanelRef.current || showHelpRef.current) return
+      if (isTyping || activePanelRef.current || showHelpRef.current || offlineOpenRef.current) return
 
       const lower = event.key.toLowerCase()
       if (MOVEMENT_KEYS.includes(lower)) {
@@ -343,23 +374,26 @@ export default function App() {
   }, [engine, syncHud])
 
   const filteredChat = useMemo(() => {
-    const activeCh = CHAT_CHANNELS.find((c) => c.label === chatTab) || CHAT_CHANNELS[0]
     const list = hud.chat || []
-    if (activeCh.key === 'all') return list
-    return list.filter((msg) => msg.channel === activeCh.key || msg.channel === 'system')
-  }, [hud.chat, chatTab])
+    if (logFilter === 'all') return list
+    if (logFilter === 'system') return list.filter((msg) => msg.channel === 'system')
+    return list.filter((msg) => msg.channel !== 'system')
+  }, [hud.chat, logFilter])
 
   useEffect(() => {
     if (chatLogRef.current) {
       chatLogRef.current.scrollTop = chatLogRef.current.scrollHeight
     }
-  }, [filteredChat.length, chatTab])
+  }, [filteredChat.length, logFilter])
 
+  // Command input (e.g. /help) — plain text is not sent anywhere
   const handleChatSubmit = (event) => {
     event.preventDefault()
-    if (!chatInput.trim()) return
-    const activeCh = CHAT_CHANNELS.find((c) => c.label === chatTab) || CHAT_CHANNELS[0]
-    engine.sendChat(chatInput, activeCh.sendAs)
+    const text = chatInput.trim()
+    if (!text) return
+    if (text.startsWith('/') && typeof engine.sendChat === 'function') {
+      engine.sendChat(text, 'system')
+    }
     setChatInput('')
     syncHud()
   }
@@ -380,6 +414,10 @@ export default function App() {
   const isExplore = !isHub && stageMode.id === 'explore'
   const isTower = !isHub && stageMode.id === 'tower'
   const isTrial = !isHub && (stageMode.id === 'survival' || stageMode.id === 'treasure' || stageMode.id === 'boss_rush')
+  const isZoneBoss = !isHub && (stageMode.id === 'zone_boss' || hud.stageModeId === 'zone_boss')
+  const autoAllowed = typeof hud.autoAllowed === 'boolean' ? hud.autoAllowed : isExplore
+  const autoBlockedTip = '自動戰鬥只能在探索區使用；頭目討伐戰、深淵高塔與限時試煉必須親手操作。'
+  const materials = hud.materials || {}
 
   const gold = hud.gold ?? 0
   const crystals = hud.crystals ?? 0
@@ -396,20 +434,26 @@ export default function App() {
 
   const activeTrialDef = hud.activeTrial || TRIAL_MODE_MAP[hud.activeTrialId || stageMode.id] || null
   const activeTargetSet = isExplore && activeExploreZone?.targetSet ? GEAR_SETS[activeExploreZone.targetSet] : null
+  const activeZoneBoss = isZoneBoss ? getZoneBoss(activeExploreZone) : null
+  const activeZoneBossInfo = isZoneBoss ? getZoneBossInfo(hud, engine, activeExploreZone?.id) : null
 
   const locationLabel = isHub
     ? '🏰 星墜觀測據點'
     : isExplore
       ? `🗺 ${activeExploreZone.name}`
-      : isTower
-        ? `🗼 深淵高塔 F-${towerFloor}`
-        : `${stageMode.icon || '⏱'} ${stageMode.name}`
+      : isZoneBoss
+        ? `⚔ 討伐戰 · ${activeZoneBoss?.name || activeExploreZone.name}`
+        : isTower
+          ? `🗼 深淵高塔 F-${towerFloor}`
+          : `${stageMode.icon || '⏱'} ${stageMode.name}`
 
   const locationColor = isHub
     ? '#ffd670'
     : isExplore
       ? activeExploreZone.color || '#71e0a0'
-      : stageMode.color || '#b17bff'
+      : isZoneBoss
+        ? activeZoneBoss?.color || stageMode.color || '#ff5e8e'
+        : stageMode.color || '#b17bff'
 
   const anomaly =
     typeof hud.anomaly === 'object' && hud.anomaly
@@ -464,7 +508,12 @@ export default function App() {
     !isHub && !hud.hero.isDead && isTower && hud.waveState === 'cleared' && pendingBlessings.length === 0
   const showTrialResult =
     !isHub && !hud.hero.isDead && isTrial && (hud.waveState === 'cleared' || hud.waveState === 'failed')
-  const showHeroDefeated = !isHub && hud.hero.isDead
+  // Zone boss: death ends the fight as failed (no revive) — one result card for win / loss
+  const showZoneBossResult =
+    isZoneBoss && (hud.waveState === 'cleared' || hud.waveState === 'failed' || hud.hero.isDead)
+  const zoneBossFailed = isZoneBoss && (hud.waveState === 'failed' || hud.hero.isDead)
+  const showHeroDefeated = !isHub && hud.hero.isDead && !isZoneBoss
+  const showFarmWidget = isExplore && !hud.hero.isDead
 
   const handleReturnToHub = () => {
     if (typeof engine.returnToHub === 'function') {
@@ -474,7 +523,9 @@ export default function App() {
   }
 
   const handleRetryCurrent = () => {
-    if (isTrial && activeTrialDef && typeof engine.enterTrial === 'function') {
+    if (isZoneBoss && activeExploreZone && typeof engine.enterZoneBoss === 'function') {
+      engine.enterZoneBoss(activeExploreZone.id)
+    } else if (isTrial && activeTrialDef && typeof engine.enterTrial === 'function') {
       engine.enterTrial(activeTrialDef.id)
     } else if (isTower && typeof engine.enterTower === 'function') {
       engine.enterTower(towerFloor)
@@ -487,6 +538,33 @@ export default function App() {
   }
 
   const clearSummary = hud.lastClearSummary || null
+  const zoneBossRetryCost = activeZoneBossInfo?.cost || activeExploreZone?.bossSigilCost || null
+  const canRetryZoneBoss =
+    typeof activeZoneBossInfo?.canAfford === 'boolean'
+      ? activeZoneBossInfo.canAfford
+      : canAffordMaterials(zoneBossRetryCost, materials)
+  const summaryMaterials = Object.entries(clearSummary?.materials || {}).filter(([, q]) => q > 0)
+
+  const toggleAutoSafe = () => {
+    engine.toggleAuto()
+    syncHud()
+  }
+
+  const pendingOfflineReward = hud.pendingOfflineReward || null
+  const handleClaimOffline = (resume) => {
+    if (typeof engine.claimOfflineReward === 'function') engine.claimOfflineReward()
+    else engine.dismissOfflineReward?.()
+    if (resume) {
+      engine.resumeAfk?.()
+      setActivePanel(null)
+    }
+    syncHud()
+  }
+
+  // Hub rail: show materials of unlocked zones
+  const hubMaterialRows = EXPLORE_ZONES.filter((z) => isZoneUnlocked(hud, z)).flatMap((z) =>
+    getZoneMaterials(z.id).map((m) => ({ ...m, qty: materials[m.id] || 0 }))
+  )
 
   return (
     <main className="game-shell">
@@ -499,7 +577,7 @@ export default function App() {
             <div className="brand-mark">◈</div>
             <div>
               <strong>VOID CHRONICLE // 據點紀元</strong>
-              <small>3.0 SANCTUARY FRONTIER</small>
+              <small>4.0 FARM &amp; CONQUER</small>
             </div>
           </div>
 
@@ -802,30 +880,32 @@ export default function App() {
             </div>
           </section>
 
-          <section className="panel chat-panel">
+          <section className="panel chat-panel battle-log-panel">
             <div className="chat-head">
+              <b className="battle-log-title">戰鬥紀錄</b>
               <div className="chat-tabs">
-                {CHAT_CHANNELS.map((ch) => (
+                {LOG_FILTERS.map((f) => (
                   <button
-                    key={ch.label}
+                    key={f.key}
                     type="button"
-                    className={chatTab === ch.label ? 'active' : ''}
-                    onClick={() => setChatTab(ch.label)}
+                    className={logFilter === f.key ? 'active' : ''}
+                    onClick={() => setLogFilter(f.key)}
                   >
-                    {ch.label}
+                    {f.label}
                   </button>
                 ))}
               </div>
-              <small style={{ color: 'var(--text-dim)', fontSize: 10 }}>/help 指令</small>
             </div>
 
             <div className="chat-messages" ref={chatLogRef}>
+              {filteredChat.length === 0 && <p className="chat-line log-empty">尚無紀錄</p>}
               {filteredChat.map((line) => {
-                const tag = CHANNEL_TAG_MAP[line.channel] || '世界'
+                const tag = CHANNEL_TAG_MAP[line.channel] || '紀錄'
+                const showSender = line.sender && line.sender !== '系統'
                 return (
                   <p key={line.id} className="chat-line">
                     <span className={`chat-tag ch-${tag}`}>[{tag}]</span>
-                    <b style={{ color: '#e6ddf8', marginRight: 4 }}>{line.sender}：</b>
+                    {showSender && <b className="log-sender">{line.sender}：</b>}
                     {line.text}
                   </p>
                 )
@@ -837,11 +917,11 @@ export default function App() {
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="輸入訊息或 /help 指令"
-                aria-label="聊天訊息輸入"
+                placeholder="輸入 / 指令（/help）"
+                aria-label="指令輸入"
               />
               <button type="submit" className="chat-send-btn">
-                發送
+                執行
               </button>
             </form>
           </section>
@@ -911,11 +991,25 @@ export default function App() {
                   <span>
                     {isExplore
                       ? `${activeExploreZone.name} · T${activeExploreZone.tier}`
-                      : isTower
-                        ? `無盡深淵高塔 · 第 ${towerFloor} 層${towerFloor % 5 === 0 ? ' (首領層)' : ''}`
-                        : stageMode.name}
+                      : isZoneBoss
+                        ? `討伐戰 · ${activeZoneBoss?.name || '區域頭目'} · ${activeExploreZone.name}`
+                        : isTower
+                          ? `無盡深淵高塔 · 第 ${towerFloor} 層${towerFloor % 5 === 0 ? ' (首領層)' : ''}`
+                          : stageMode.name}
                   </span>
                 </div>
+
+                {isExplore && hud.auto && (
+                  <div className="afk-arena-pill" title="自動戰鬥掛機中，切到背景或關閉分頁仍會累積收益">
+                    <span className="pulse-dot" />
+                    <b>掛機中</b>
+                  </div>
+                )}
+                {!isExplore && (
+                  <div className="manual-only-pill" title={autoBlockedTip}>
+                    ✋ 手動挑戰
+                  </div>
+                )}
 
                 {isTimedStage && (
                   <div className={`stage-timer-pill arena-timer ${stageTimer <= 6 ? 'urgent' : ''}`}>
@@ -1000,6 +1094,7 @@ export default function App() {
                 !showTowerBlessingDraft &&
                 !showTowerFloorCleared &&
                 !showTrialResult &&
+                !showZoneBossResult &&
                 !showHeroDefeated && (
                   <div className="alert-banner" aria-live="polite">
                     <strong>{hud.bannerText}</strong>
@@ -1166,6 +1261,92 @@ export default function App() {
                 </div>
               )}
 
+              {/* Zone Boss 討伐戰 Result Card */}
+              {showZoneBossResult && (
+                <div className={`arena-result-card ${zoneBossFailed ? 'defeated' : 'victory'}`}>
+                  <small>{zoneBossFailed ? 'CONQUEST FAILED' : 'CONQUEST COMPLETE'}</small>
+                  <h3>
+                    {zoneBossFailed
+                      ? `討伐失敗 · ${activeZoneBoss?.name || '區域頭目'}`
+                      : `⚔ 討伐成功 · ${activeZoneBoss?.name || '區域頭目'}`}
+                  </h3>
+                  <p>
+                    {zoneBossFailed
+                      ? '討伐印記已消耗。回到探索區掛機補足素材、強化裝備後再來挑戰！'
+                      : clearSummary?.unlockedZoneId || clearSummary?.firstClear
+                        ? '首次討伐！已解鎖下一個探索區，頭目戰利品與保底傳說裝備已入庫。'
+                        : '頭目戰利品與保底傳說裝備已收入素材庫與背包。'}
+                  </p>
+                  {!zoneBossFailed && clearSummary && (
+                    <div className="result-stats-row">
+                      {clearSummary.gold > 0 && (
+                        <div>
+                          <small>星幣</small>
+                          <b>+{clearSummary.gold}</b>
+                        </div>
+                      )}
+                      {clearSummary.crystals > 0 && (
+                        <div>
+                          <small>星晶</small>
+                          <b>+{clearSummary.crystals}</b>
+                        </div>
+                      )}
+                      {summaryMaterials.map(([id, qty]) => {
+                        const def = getMaterialDef(id)
+                        return (
+                          <div key={id}>
+                            <small>{def.name}</small>
+                            <b style={{ color: def.color }}>
+                              {def.icon} +{qty}
+                            </b>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                  {zoneBossFailed && zoneBossRetryCost && (
+                    <div className="cost-strip result-cost-strip">
+                      {Object.entries(zoneBossRetryCost).map(([id, need]) => {
+                        const def = getMaterialDef(id)
+                        const have = materials[id] || 0
+                        return (
+                          <span key={id} className={have >= need ? 'ok' : 'lack'}>
+                            {def.icon} {def.name} {have}/{need}
+                          </span>
+                        )
+                      })}
+                    </div>
+                  )}
+                  <div className="result-actions-stack">
+                    <button
+                      type="button"
+                      className="primary-cta"
+                      disabled={!canRetryZoneBoss}
+                      onClick={handleRetryCurrent}
+                      title={canRetryZoneBoss ? '' : '素材不足，無法鍛造討伐印記'}
+                    >
+                      {canRetryZoneBoss ? '⚔ 再次討伐（消耗印記素材）' : '素材不足 · 無法再次討伐'}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-cta"
+                      onClick={() => {
+                        engine.enterExplore?.(activeExploreZone.id)
+                        syncHud()
+                      }}
+                    >
+                      🗺 回到 {activeExploreZone.name} 掛機
+                    </button>
+                    <button type="button" className="secondary-cta" onClick={handleReturnToHub}>
+                      🏰 返回據點整備
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* AFK Farming Widget (explore) */}
+              {showFarmWidget && <FarmSessionWidget session={hud.farmSession} auto={hud.auto} />}
+
               {/* Hero Defeated Overlay */}
               {showHeroDefeated && (
                 <div className="arena-result-card defeated">
@@ -1206,7 +1387,7 @@ export default function App() {
               <div className="arena-right-stack">
                 <div className="minimap">
                   <div className="map-head">
-                    <b>{isExplore ? activeExploreZone.name : hud.zoneTheme?.name || '深淵戰域'}</b>
+                    <b>{isExplore || isZoneBoss ? activeExploreZone.name : hud.zoneTheme?.name || '深淵戰域'}</b>
                     <span>{isTower ? `F-${towerFloor}` : isExplore ? `T${activeExploreZone.tier}` : stageMode.badge}</span>
                   </div>
                   <div className="map-field">
@@ -1222,13 +1403,6 @@ export default function App() {
                         key={loot.id}
                         className="radar-dot loot"
                         style={{ left: `${loot.x}%`, top: `${loot.y}%` }}
-                      />
-                    ))}
-                    {(hud.alliesMini || []).map((ally) => (
-                      <span
-                        key={ally.id}
-                        className="radar-dot ally"
-                        style={{ left: `${ally.x}%`, top: `${ally.y}%` }}
                       />
                     ))}
                     {(hud.mobsMini || []).map((mob) => (
@@ -1312,7 +1486,7 @@ export default function App() {
 
               {/* Bottom-center Sleek Control Legend */}
               <div className="control-legend">
-                WASD 移動 · SPACE 完美閃避 · 1-5 技能 · R 終極 · TAB 切目標
+                WASD 移動 · SPACE 完美閃避 · 1-5 技能 · R 終極 · TAB 切目標{isExplore ? ' · T 掛機' : ''}
               </div>
             </>
           )}
@@ -1337,7 +1511,7 @@ export default function App() {
         {/* Right Rail */}
         <aside className="right-rail">
           {/* 8 System Menu Buttons (2×4 Grid) */}
-          <section className="panel menu-icons menu-grid-8">
+          <section className="panel menu-icons menu-grid-8 menu-grid-9">
             {SYSTEM_MENU.map((item) => {
               let badge = null
               let badgeClass = ''
@@ -1496,19 +1670,33 @@ export default function App() {
               </div>
             ) : (
               <div className="buffs-section">
-                <small>據點在線同盟 ({ALLY_CONFIGS.length})</small>
-                <div className="ally-list compact">
-                  {ALLY_CONFIGS.map((cfg) => (
-                    <div key={cfg.id} className="ally-row compact">
-                      <span className="ally-dot" style={{ background: cfg.color, color: cfg.color }} />
-                      <div className="ally-info">
-                        <b>{cfg.name}</b>
-                        <small>{cfg.guild}</small>
-                      </div>
-                      <span className="ally-lv">Lv.{Math.max(1, hud.level + cfg.levelOffset)}</span>
-                    </div>
-                  ))}
-                </div>
+                <small>素材庫存</small>
+                {hubMaterialRows.length === 0 ? (
+                  <button type="button" className="buff-pill empty clickable" onClick={() => setActivePanel('傳送門')}>
+                    前往探索區掛機刷素材
+                  </button>
+                ) : (
+                  <button type="button" className="rail-mat-list" onClick={() => setActivePanel('素材')} title="開啟素材庫">
+                    {hubMaterialRows.map((m) => (
+                      <span key={m.id} className={`rail-mat-chip kind-${m.kind}`} style={{ '--mat-color': m.color }}>
+                        {m.icon} {m.name} <b>{m.qty.toLocaleString()}</b>
+                      </span>
+                    ))}
+                  </button>
+                )}
+                {hud.canResumeAfk && hud.afkZoneId && (
+                  <button
+                    type="button"
+                    className="quick-btn resume-afk-btn"
+                    onClick={() => {
+                      engine.resumeAfk?.()
+                      syncHud()
+                    }}
+                  >
+                    <span>⟳ 繼續掛機 · {EXPLORE_ZONE_MAP[hud.afkZoneId]?.name || '探索區'}</span>
+                    <em>AFK</em>
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -1540,14 +1728,13 @@ export default function App() {
               <>
                 <button
                   type="button"
-                  className={`quick-btn ${hud.auto ? 'active' : ''}`}
-                  onClick={() => {
-                    engine.toggleAuto()
-                    syncHud()
-                  }}
+                  className={`quick-btn ${hud.auto && autoAllowed ? 'active' : ''} ${autoAllowed ? '' : 'locked'}`}
+                  disabled={!autoAllowed}
+                  title={autoAllowed ? '自動戰鬥掛機刷素材 (T)' : autoBlockedTip}
+                  onClick={toggleAutoSafe}
                 >
-                  <span>AUTO 自動戰鬥 (T)</span>
-                  <em>{hud.auto ? 'ON' : 'OFF'}</em>
+                  <span>{autoAllowed ? 'AUTO 掛機刷素材 (T)' : '✋ 手動挑戰 · 不可自動'}</span>
+                  <em>{autoAllowed ? (hud.auto ? 'ON' : 'OFF') : 'LOCK'}</em>
                 </button>
                 <button
                   type="button"
@@ -1600,13 +1787,12 @@ export default function App() {
           <div className="auto-controls">
             <button
               type="button"
-              className={`pill-toggle ${hud.auto ? 'on' : ''}`}
-              onClick={() => {
-                engine.toggleAuto()
-                syncHud()
-              }}
+              className={`pill-toggle ${hud.auto && autoAllowed ? 'afk-on' : ''} ${autoAllowed ? '' : 'locked'}`}
+              disabled={!autoAllowed}
+              title={autoAllowed ? '自動戰鬥掛機刷素材 (T)' : autoBlockedTip}
+              onClick={toggleAutoSafe}
             >
-              AUTO (T) {hud.auto ? 'ON' : 'OFF'}
+              {autoAllowed ? `AUTO (T) ${hud.auto ? 'ON' : 'OFF'}` : '✋ 手動'}
             </button>
           </div>
         )}
@@ -1741,8 +1927,8 @@ export default function App() {
           >
             <header className="system-panel-head">
               <div>
-                <small>VOID CHRONICLE 3.0 // GUIDE</small>
-                <h2>據點紀元 3.0 攻略指南</h2>
+                <small>VOID CHRONICLE 4.0 // GUIDE</small>
+                <h2>據點紀元 4.0 攻略指南</h2>
               </div>
               <button
                 type="button"
@@ -1773,7 +1959,7 @@ export default function App() {
                     <kbd>R</kbd>星穹審判 (100% 共鳴)
                   </div>
                   <div>
-                    <kbd>T</kbd>切換自動戰鬥 (AUTO)
+                    <kbd>T</kbd>切換自動戰鬥（僅限探索區）
                   </div>
                   <div>
                     <kbd>Tab</kbd>循環鎖定敵方目標
@@ -1784,15 +1970,15 @@ export default function App() {
                 </div>
               </div>
               <div className="controls-ref-box">
-                <h4>3.0 據點循環與核心經濟</h4>
+                <h4>核心循環：掛機刷素材 × 親手討伐</h4>
                 <p style={{ margin: 0, fontSize: 12, lineHeight: 1.7, color: 'var(--text-muted)' }}>
-                  1. <strong style={{ color: 'var(--gold-strong)' }}>安全據點整備</strong>：在星墜觀測據點點擊設施或快捷列，前往鍛造、交易所購買戰鬥合劑、向星靈導師解鎖流派符文，準備就緒後從「星界傳送門」選擇出擊模式！
+                  1. <strong style={{ color: 'var(--emerald)' }}>探索區掛機</strong>：從「星界傳送門」進入探索區後按 T 開啟自動戰鬥，持續刷取該區專屬素材、星幣、經驗與套裝裝備。切到背景分頁或關閉遊戲也會累積收益（離線最多 12 小時），回來時領取。
                   <br />
-                  2. <strong style={{ color: 'var(--emerald)' }}>三大戰場模式</strong>：「自由探索區」定向刷取四大流派套裝（星雷／血蝕／聖域／星艦）；「無盡深淵高塔」每層挑祝福、每 5 層鎮守頭目必掉星淵核心；「限時試煉」支付星幣換取高額戰利品。
+                  2. <strong style={{ color: '#ff8ec7' }}>區域頭目討伐戰</strong>：用該區的常見＋稀有素材鍛造討伐印記，親手挑戰區域頭目（不能自動、倒下即失敗）。首次討伐解鎖下一個探索區並取得頭目戰利品。
                   <br />
-                  3. <strong style={{ color: 'var(--cyan)' }}>三元經濟體系</strong>：🪙星幣用於購買、試煉與解鎖；◆星晶透過分解裝備取得用於鍛造與重鑄；❖星淵核心用於高階強化突破、神話打造與進階符文。
+                  3. <strong style={{ color: 'var(--gold-strong)' }}>素材用途</strong>：稀有素材用於定向打造對應套裝；頭目戰利品用於神話鍛造與 +11 以上強化；商店可將 10 個常見素材兌換成 1 個稀有素材。
                   <br />
-                  4. <strong style={{ color: '#ff8ec7' }}>智慧背包管理</strong>：支援 120–200 格空間、部位／稀有度／套裝多維篩選與一鍵出售／分解預覽，🔒 上鎖裝備永不誤刪！
+                  4. <strong style={{ color: 'var(--cyan)' }}>手動挑戰模式</strong>：深淵高塔與限時試煉同樣必須親手操作，考驗閃避與流派爆發。
                 </p>
               </div>
             </div>
@@ -1808,6 +1994,16 @@ export default function App() {
             </footer>
           </section>
         </div>
+      )}
+
+      {/* Offline / Background AFK Reward Popup */}
+      {pendingOfflineReward && (
+        <OfflineRewardModal
+          reward={pendingOfflineReward}
+          canResume={Boolean(hud.canResumeAfk) && isHub}
+          onClaim={() => handleClaimOffline(false)}
+          onClaimResume={() => handleClaimOffline(true)}
+        />
       )}
     </main>
   )

@@ -1,7 +1,8 @@
 import {
-  ALLY_CONFIGS,
   BLESSINGS,
   BOSS_ROSTER,
+  ECONOMY,
+  EXPLORE_DROPS,
   ELITE_AFFIXES,
   EQUIP_SLOTS,
   EXPLORE_ZONES,
@@ -12,17 +13,24 @@ import {
   HUB_STATIONS,
   INITIAL_QUESTS,
   ITEM_ASPECTS,
+  MATERIALS,
+  MATERIAL_EXCHANGE,
   MOB_TEMPLATES,
+  OFFLINE_REWARD_RULES,
   RARITIES,
   RIFT_ANOMALIES,
+  SET_CRAFT_MATERIAL,
   SHOP_ITEMS,
   SKILLS,
   SKILL_RUNES,
   STAGE_MODES,
   TRIAL_MODES,
   WORLD_BOUNDS,
+  ZONE_BOSS_CONFIG,
   clamp,
   createStarterEquipment,
+  econScale,
+  expForLevel,
   generateItem,
   getBossConfig,
   getComboRank,
@@ -31,15 +39,32 @@ import {
   rollRandomAspect,
 } from './constants.js'
 import { soundEngine } from './audio.js'
+import { createRng, shuffleCopy } from './rng.js'
+import {
+  MAX_ENHANCE,
+  getItemSalvageCrystals,
+  getItemSellGold,
+  isAutoSold,
+  itemSummary,
+  normalizeItem,
+} from './items.js'
+import {
+  effectiveOfflineSeconds,
+  estimateFarmRate,
+  mergeRewardBundles,
+  rollKillMaterials,
+  simulateIdle,
+} from './idle.js'
+import { applySaveData, buildSavePayload, clearSave, defaultZoneProgress, readSave, writeSave } from './save.js'
 
-const SAVE_KEY = 'void_chronicle_save_v3'
-const LEGACY_SAVE_KEY = 'void_chronicle_save_v1'
 const MAX_PARTICLES = 300
 const MAX_FLOATING_TEXTS = 44
 const BASE_MAX_INVENTORY = 120
-const MAX_ENHANCE = 15
-const MAX_CHAT = 50
-const RESPEC_GOLD_COST = 200
+const MAX_CHAT = 60
+const ENHANCE_TROPHY_FROM = 10 // levels +11..+15 also cost one boss trophy
+const ZONE_ORDER = EXPLORE_ZONES.map((z) => z.id)
+const ZONE_ATK_EXPONENT = 1.0 // mob damage vs zone recommended CP
+const RESPEC_GOLD_COST = ECONOMY.respecGold
 
 let uidCounter = 1
 function nextId(prefix = 'id') {
@@ -64,17 +89,6 @@ function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj))
 }
 
-function shuffleCopy(list) {
-  const arr = [...list]
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    const tmp = arr[i]
-    arr[i] = arr[j]
-    arr[j] = tmp
-  }
-  return arr
-}
-
 const SHRINE_DEFS = {
   fury: { kind: 'fury', name: '狂暴星柱', icon: '🔥', color: '#ff835c' },
   heal: { kind: 'heal', name: '治癒星泉', icon: '✚', color: '#71e0a0' },
@@ -87,7 +101,8 @@ export class GameEngine {
     this._loadSave()
     this._recomputeMaxHp(true)
     this._enterHubState(false)
-    this._pushChat('系統', '歡迎來到 VOID CHRONICLE 3.0 // 據點紀元。前往星界傳送門出擊，或輸入 /help 查看指令。', 'system')
+    this._pushChat('系統', '歡迎來到 VOID CHRONICLE 4.0。探索區可開啟自動戰鬥掛機刷素材；討伐戰與高塔需親手挑戰。輸入 /help 查看指令。', 'system')
+    this._applyLoadedSaveMeta()
     if (this._pendingVeteranNotice) {
       this._pendingVeteranNotice = false
       const msg = '🎉 偵測到 2.0 遺跡戰線老兵紀錄！已發放【老兵轉生禮包】：+800 星幣、+120 星晶、+2 星淵核心、+3 技能點！'
@@ -134,9 +149,9 @@ export class GameEngine {
     // 3-Currency Economy & Progression
     this.level = 1
     this.exp = 0
-    this.expMax = 100
-    this.gold = 350
-    this.crystals = 60
+    this.expMax = expForLevel(1)
+    this.gold = 1200
+    this.crystals = 150
     this.cores = 0
     this.skillPoints = 1
     this.resonance = 0
@@ -157,9 +172,20 @@ export class GameEngine {
       core: 0,
     }
 
-    // Default manual-first ARPG combat (AUTO button still 1 click / T key away)
+    // Auto-battle preference. It only takes effect inside explore zones (AFK farming).
     this.auto = false
-    this.afk = false
+
+    // v4: materials, zone progression & AFK farming
+    this.materials = {}
+    this.zoneProgress = defaultZoneProgress()
+    this.farmSession = null
+    this.pendingOfflineReward = null
+    this.afkZoneId = null
+    this._pageHidden = false
+    this._hiddenAt = null
+    this._hiddenZoneId = null
+    this._loadedSaveMeta = null
+    this._rng = createRng(Date.now() ^ 0x5f3759df)
 
     this.combo = 0
     this._comboTimer = 0
@@ -267,22 +293,7 @@ export class GameEngine {
     this.targetId = null
 
     this.mobs = []
-    this.allies = ALLY_CONFIGS.map((cfg) => ({
-      id: cfg.id,
-      name: cfg.name,
-      guild: cfg.guild,
-      level: Math.max(1, this.level + cfg.levelOffset),
-      x: cfg.x,
-      y: cfg.y,
-      homeX: cfg.x,
-      homeY: cfg.y,
-      wanderX: cfg.x,
-      wanderY: cfg.y,
-      color: cfg.color,
-      facing: 'right',
-      castTimer: 0,
-      _aiTimer: 1.5 + Math.random() * 2.5,
-    }))
+    this.allies = [] // v4: single-player, no fake MMO allies (renderer reads this)
     this.sentinels = []
     this.orbitBlades = []
     this.zones = []
@@ -302,208 +313,49 @@ export class GameEngine {
   // ==================== SAVE / LOAD & 2.0 VETERAN MIGRATION ====================
 
   _normalizeItem(item) {
-    if (!item || typeof item !== 'object') return item
-    if (!RARITIES[item.rarity]) item.rarity = 'common'
-    if (typeof item.tier !== 'number' || item.tier < 1) item.tier = 1
-    if (typeof item.enhance !== 'number' || item.enhance < 0) item.enhance = 0
-    item.enhance = Math.min(MAX_ENHANCE, Math.floor(item.enhance))
-    if (item.aspect && !ITEM_ASPECTS[item.aspect]) item.aspect = null
-    if (item.aspect === undefined) item.aspect = null
-    if (item.setId && !GEAR_SETS[item.setId]) item.setId = null
-    if (item.setId === undefined) item.setId = null
-    item.locked = Boolean(item.locked)
-    item.reforgeCount = Math.max(0, Math.floor(item.reforgeCount || 0))
-    return item
+    return normalizeItem(item)
   }
 
   _loadSave() {
-    if (typeof localStorage === 'undefined') return
-    try {
-      const raw = localStorage.getItem(SAVE_KEY)
-      if (!raw) {
+    const { data, migratedFrom, legacyV1 } = readSave()
+    if (!data) {
+      if (legacyV1) {
         // One-time Veteran Migration Gift if 2.0 save exists!
-        const legacyRaw = localStorage.getItem(LEGACY_SAVE_KEY)
-        if (legacyRaw) {
-          this.gold += 800
-          this.crystals += 120
-          this.cores += 2
-          this.skillPoints += 3
-          this._veteranGiftClaimed = true
-          this._pendingVeteranNotice = true
-        }
-        return
+        this.gold += 800
+        this.crystals += 120
+        this.cores += 2
+        this.skillPoints += 3
+        this._veteranGiftClaimed = true
+        this._pendingVeteranNotice = true
       }
-
-      const data = JSON.parse(raw)
-      if (!data || typeof data !== 'object') return
-
-      if (typeof data.level === 'number') this.level = Math.max(1, Math.floor(data.level))
-      if (typeof data.exp === 'number') this.exp = Math.max(0, data.exp)
-      if (typeof data.expMax === 'number') this.expMax = Math.max(50, data.expMax)
-      if (typeof data.gold === 'number') this.gold = Math.max(0, Math.floor(data.gold))
-      if (typeof data.crystals === 'number') this.crystals = Math.max(0, Math.floor(data.crystals))
-      if (typeof data.cores === 'number') this.cores = Math.max(0, Math.floor(data.cores))
-      if (typeof data.skillPoints === 'number') this.skillPoints = Math.max(0, Math.floor(data.skillPoints))
-      if (typeof data.highestTowerFloor === 'number') this.highestTowerFloor = Math.max(0, Math.floor(data.highestTowerFloor))
-      if (typeof data.towerFloor === 'number') this.towerFloor = clamp(Math.floor(data.towerFloor), 1, this.highestTowerFloor + 1)
-      if (typeof data.auto === 'boolean') this.auto = data.auto
-      if (typeof data.veteranGiftClaimed === 'boolean') this._veteranGiftClaimed = data.veteranGiftClaimed
-
-      if (data.shopPurchases && typeof data.shopPurchases === 'object') {
-        const bagExp = clamp(Math.floor(data.shopPurchases.bag_expand || 0), 0, 2)
-        this.shopPurchases = { ...this.shopPurchases, ...data.shopPurchases, bag_expand: bagExp }
-        this.maxInventory = BASE_MAX_INVENTORY + bagExp * 40
+      return
+    }
+    try {
+      applySaveData(this, data)
+      this._loadedSaveMeta = {
+        migratedFrom,
+        lastSeen: typeof data.lastSeen === 'number' ? data.lastSeen : null,
+        afkState: data.afkState && typeof data.afkState === 'object' ? data.afkState : null,
+        needsZoneGrandfather: Boolean(data._migratedFromV3) || !data.zoneProgress,
       }
-
-      if (Array.isArray(data.activeElixirs)) {
-        const validIds = new Set(SHOP_ITEMS.filter((i) => i.kind === 'elixir').map((i) => i.id))
-        this.activeElixirs = Array.from(new Set(data.activeElixirs.filter((id) => validIds.has(id))))
-      }
-
-      if (data.enhancePity && typeof data.enhancePity === 'object') {
-        for (const s of EQUIP_SLOTS) {
-          this.enhancePity[s.key] = Math.max(0, Math.floor(data.enhancePity[s.key] || 0))
-        }
-      }
-
-      if (data.settings && typeof data.settings === 'object') {
-        const validAutoSell = ['off', 'common', 'rare']
-        this.settings = {
-          ...this.settings,
-          ...data.settings,
-          autoSellRarity: validAutoSell.includes(data.settings.autoSellRarity) ? data.settings.autoSellRarity : 'off',
-        }
-      }
-
-      if (data.equipment && typeof data.equipment === 'object') {
-        const merged = { ...createStarterEquipment(), ...data.equipment }
-        for (const slotKey of Object.keys(merged)) {
-          if (merged[slotKey]) {
-            merged[slotKey] = this._normalizeItem(merged[slotKey])
-          }
-        }
-        this.equipment = merged
-      }
-
-      if (Array.isArray(data.inventory)) {
-        this.inventory = data.inventory.slice(0, this.maxInventory).map((it) => this._normalizeItem(it))
-      }
-
-      if (data.skillLevels && typeof data.skillLevels === 'object') {
-        for (const k of Object.keys(this.skillLevels)) {
-          const val = Number(data.skillLevels[k])
-          if (Number.isFinite(val)) this.skillLevels[k] = clamp(Math.floor(val), 1, 10)
-        }
-      }
-
-      if (data.unlockedRunes && typeof data.unlockedRunes === 'object') {
-        for (const k of Object.keys(this.unlockedRunes)) {
-          const validIds = new Set((SKILL_RUNES[k] || []).map((r) => r.id))
-          const saved = Array.isArray(data.unlockedRunes[k]) ? data.unlockedRunes[k] : []
-          const cleaned = Array.from(new Set(['default', ...saved.filter((id) => validIds.has(id))]))
-          this.unlockedRunes[k] = cleaned
-        }
-      }
-
-      if (data.skillRunes && typeof data.skillRunes === 'object') {
-        for (const k of Object.keys(this.skillRunes)) {
-          const candidate = data.skillRunes[k]
-          if ((this.unlockedRunes[k] || ['default']).includes(candidate)) {
-            this.skillRunes[k] = candidate
-          } else {
-            this.skillRunes[k] = 'default'
-          }
-        }
-      }
-
-      if (data.guildBuffLevels && typeof data.guildBuffLevels === 'object') {
-        for (const def of GUILD_BUFFS) {
-          const val = Number(data.guildBuffLevels[def.id])
-          if (Number.isFinite(val)) {
-            this.guildBuffLevels[def.id] = clamp(Math.floor(val), 0, def.maxLevel)
-          }
-        }
-      }
-
-      if (Array.isArray(data.quests) && data.quests.length > 0) {
-        const byId = new Map(data.quests.map((q) => [q.id, q]))
-        this.quests = INITIAL_QUESTS.map((base) => {
-          const saved = byId.get(base.id)
-          if (!saved) return deepClone(base)
-          return {
-            ...deepClone(base),
-            ...saved,
-            rewardGold: typeof saved.rewardGold === 'number' ? saved.rewardGold : base.rewardGold,
-            rewardCrystals: typeof saved.rewardCrystals === 'number' ? saved.rewardCrystals : base.rewardCrystals,
-            rewardCores: typeof saved.rewardCores === 'number' ? saved.rewardCores : base.rewardCores,
-            rewardExp: typeof saved.rewardExp === 'number' ? saved.rewardExp : base.rewardExp,
-          }
-        })
-      }
-
-      if (data.statsTotals && typeof data.statsTotals === 'object') {
-        this.statsTotals = { ...this.statsTotals, ...data.statsTotals }
-      }
-
-      for (const ally of this.allies) {
-        const cfg = ALLY_CONFIGS.find((c) => c.id === ally.id)
-        ally.level = Math.max(1, this.level + (cfg ? cfg.levelOffset : 0))
-      }
-
-      soundEngine.setSfxEnabled(this.settings.sfx)
-      soundEngine.setBgmEnabled(this.settings.bgm)
     } catch {
       // Ignore corrupt save data
     }
+    soundEngine.setSfxEnabled(this.settings.sfx)
+    soundEngine.setBgmEnabled(this.settings.bgm)
   }
 
   _saveState() {
-    if (typeof localStorage === 'undefined') return
-    try {
-      const payload = {
-        level: this.level,
-        exp: this.exp,
-        expMax: this.expMax,
-        gold: this.gold,
-        crystals: this.crystals,
-        cores: this.cores,
-        skillPoints: this.skillPoints,
-        highestTowerFloor: this.highestTowerFloor,
-        towerFloor: this.towerFloor,
-        auto: this.auto,
-        veteranGiftClaimed: this._veteranGiftClaimed,
-        shopPurchases: this.shopPurchases,
-        activeElixirs: this.activeElixirs,
-        enhancePity: this.enhancePity,
-        settings: this.settings,
-        equipment: this.equipment,
-        inventory: this.inventory,
-        skillLevels: this.skillLevels,
-        skillRunes: this.skillRunes,
-        unlockedRunes: this.unlockedRunes,
-        guildBuffLevels: this.guildBuffLevels,
-        quests: this.quests,
-        statsTotals: this.statsTotals,
-      }
-      localStorage.setItem(SAVE_KEY, JSON.stringify(payload))
-    } catch {
-      // Ignore storage quota / private mode failures
-    }
+    writeSave(buildSavePayload(this))
   }
 
   resetSave() {
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.removeItem(SAVE_KEY)
-      } catch {
-        // Ignore
-      }
-    }
+    clearSave()
     this._initDefaults()
     this._recomputeMaxHp(true)
     this._enterHubState(false)
     soundEngine.setBossIntensity(false)
-    this._notify('已重置 3.0 遊戲存檔', '#70e8ff')
+    this._notify('已重置遊戲存檔', '#70e8ff')
     this._pushChat('系統', '已重置存檔，回到星墜觀測據點。', 'system')
   }
 
@@ -601,7 +453,7 @@ export class GameEngine {
     const anomalyMult = this.anomalyId === 'golden_tide' ? 1.45 : 1.0
     const elixirMult = this._hasCombatElixir('elixir_fortune') ? 1.45 : 1.0
     const zoneBonus =
-      this.stageModeId === 'explore'
+      this._isZoneScaledMode()
         ? (EXPLORE_ZONES.find((z) => z.id === this.activeZoneId)?.goldBonus || 1.0)
         : 1.0
     return (1 + lootLvl * 0.1) * (1 + fortuneStacks * 0.3) * anomalyMult * elixirMult * zoneBonus
@@ -809,7 +661,7 @@ export class GameEngine {
       this.exp -= this.expMax
       this.level += 1
       this.skillPoints += 1
-      this.expMax = Math.round(100 * Math.pow(1.25, this.level - 1))
+      this.expMax = expForLevel(this.level)
       leveled = true
     }
     if (leveled) {
@@ -819,10 +671,6 @@ export class GameEngine {
       this._spawnParticles(this.hero.x, this.hero.y, 24, '#ffd870', 'diamond', 22)
       this._notify(`等級提升至 Lv.${this.level}！獲得 +1 技能點`, '#ffd870')
       this._pushChat('系統', `恭喜升級至 Lv.${this.level}，生命已完全恢復並獲得 1 點技能點！`, 'system')
-      for (const ally of this.allies) {
-        const cfg = ALLY_CONFIGS.find((c) => c.id === ally.id)
-        ally.level = Math.max(1, this.level + (cfg ? cfg.levelOffset : 0))
-      }
     }
   }
 
@@ -931,21 +779,13 @@ export class GameEngine {
     this.routeChoices = []
     this.combatElixirs = []
     this.lastClearSummary = null
+    this.farmSession = null
     this.resonance = Math.min(this.resonance, 100)
 
     this._clearCombatEntities()
     this._clearTempCombatTimers()
     this._resetHeroForScene(true)
 
-    for (const ally of this.allies) {
-      const cfg = ALLY_CONFIGS.find((c) => c.id === ally.id)
-      ally.x = cfg ? cfg.x : 50
-      ally.y = cfg ? cfg.y : 50
-      ally.wanderX = ally.x
-      ally.wanderY = ally.y
-      ally.castTimer = 0
-      ally._aiTimer = 1.2 + Math.random() * 2.4
-    }
 
     soundEngine.setBossIntensity(false)
     if (showBanner) {
@@ -965,6 +805,11 @@ export class GameEngine {
   enterExplore(zoneId = 'frontier_obsidian') {
     soundEngine.unlock()
     const zone = EXPLORE_ZONES.find((z) => z.id === zoneId) || EXPLORE_ZONES[0]
+    if (!this._isZoneUnlocked(zone.id)) {
+      const prev = this._getZone(zone.unlockAfter)
+      this._notify(`【${zone.name}】尚未開放：需先擊破「${prev ? prev.name : '前一區域'}」的區域頭目`, '#ff7a95')
+      return false
+    }
     this.scene = 'combat'
     this.stageModeId = 'explore'
     this.activeZoneId = zone.id
@@ -988,6 +833,8 @@ export class GameEngine {
     this._resetHeroForScene(true)
     this._spawnStageShrines()
     this._spawnExploreWave(1)
+    this._startFarmSession(zone.id)
+    this.afkZoneId = zone.id
 
     soundEngine.playLevelUp()
     this._saveState()
@@ -1001,6 +848,7 @@ export class GameEngine {
 
     this.scene = 'combat'
     this.stageModeId = 'tower'
+    this.farmSession = null
     this.towerFloor = targetFloor
     this.activeZoneId = null
     this.activeTrialId = null
@@ -1075,6 +923,7 @@ export class GameEngine {
     const trialTier = Math.max(1, this.highestTowerFloor + 1)
     this.scene = 'combat'
     this.stageModeId = trial.id
+    this.farmSession = null
     this.activeTrialId = trial.id
     this.activeZoneId = null
     this.riftDepth = trialTier
@@ -1157,6 +1006,551 @@ export class GameEngine {
     return true
   }
 
+  // ==================== v4: ZONES, MATERIALS, ZONE BOSS & AFK FARMING ====================
+
+  _getZone(zoneId) {
+    if (!zoneId) return null
+    return EXPLORE_ZONES.find((z) => z.id === zoneId) || null
+  }
+
+  _isZoneScaledMode() {
+    return this.stageModeId === 'explore' || this.stageModeId === 'zone_boss'
+  }
+
+  // Auto-battle only drives the hero inside explore zones.
+  _autoActive() {
+    return this.auto && this.stageModeId === 'explore'
+  }
+
+  _isAfkFarming() {
+    return this.scene === 'combat' && this.stageModeId === 'explore' && this.auto && Boolean(this.activeZoneId)
+  }
+
+  _isZoneUnlocked(zoneId) {
+    const zone = this._getZone(zoneId)
+    if (!zone) return false
+    const prog = this.zoneProgress[zone.id]
+    if (prog && prog.unlocked) return true
+    if (!zone.unlockAfter) return true
+    return Boolean(this.zoneProgress[zone.unlockAfter]?.cleared)
+  }
+
+  _highestClearedZone() {
+    let best = null
+    for (const z of EXPLORE_ZONES) {
+      if (this.zoneProgress[z.id]?.cleared) best = z
+    }
+    return best
+  }
+
+  _hasMaterials(cost) {
+    if (!cost) return true
+    for (const [id, qty] of Object.entries(cost)) {
+      if ((this.materials[id] || 0) < qty) return false
+    }
+    return true
+  }
+
+  _spendMaterials(cost) {
+    if (!this._hasMaterials(cost)) return false
+    for (const [id, qty] of Object.entries(cost || {})) {
+      this.materials[id] = (this.materials[id] || 0) - qty
+      if (this.materials[id] <= 0) delete this.materials[id]
+    }
+    return true
+  }
+
+  _describeMissingMaterials(cost) {
+    const parts = []
+    for (const [id, qty] of Object.entries(cost || {})) {
+      const have = this.materials[id] || 0
+      if (have < qty) parts.push(`${MATERIALS[id]?.name || id} ${have}/${qty}`)
+    }
+    return parts.join('、')
+  }
+
+  _addMaterials(map, { track = false, x = null, y = null } = {}) {
+    if (!map) return
+    for (const [id, rawQty] of Object.entries(map)) {
+      const qty = Math.floor(rawQty)
+      if (!MATERIALS[id] || !(qty > 0)) continue
+      this.materials[id] = (this.materials[id] || 0) + qty
+      if (track && this.farmSession) {
+        this.farmSession.materials[id] = (this.farmSession.materials[id] || 0) + qty
+      }
+      const def = MATERIALS[id]
+      if (x !== null && def.kind !== 'common' && this.settings.numbers !== false) {
+        this._spawnFloatingText(`${def.icon} ${def.name} +${qty}`, x, y - 5.5, def.color, 13, true, false)
+      }
+    }
+  }
+
+  _trackFarm(field, amount) {
+    if (!this.farmSession || this.stageModeId !== 'explore' || !(amount > 0)) return
+    this.farmSession[field] = (this.farmSession[field] || 0) + amount
+  }
+
+  _startFarmSession(zoneId) {
+    this.farmSession = {
+      zoneId,
+      startedAt: Date.now(),
+      seconds: 0,
+      kills: 0,
+      exp: 0,
+      gold: 0,
+      crystals: 0,
+      items: 0,
+      materials: {},
+      deaths: 0,
+    }
+  }
+
+  _getFarmSessionSnapshot() {
+    const s = this.farmSession
+    if (!s || this.stageModeId !== 'explore') return null
+    const secs = s.seconds
+    const perHourOf = (v) => (secs >= 10 ? Math.round((v / secs) * 3600) : 0)
+    const matsPerHour = {}
+    for (const [id, qty] of Object.entries(s.materials)) matsPerHour[id] = perHourOf(qty)
+    return {
+      zoneId: s.zoneId,
+      startedAt: s.startedAt,
+      seconds: Math.round(secs),
+      kills: s.kills,
+      exp: Math.round(s.exp),
+      gold: Math.round(s.gold),
+      crystals: Math.round(s.crystals),
+      items: s.items,
+      materials: { ...s.materials },
+      deaths: s.deaths,
+      perHour: {
+        kills: perHourOf(s.kills),
+        exp: perHourOf(s.exp),
+        gold: perHourOf(s.gold),
+        crystals: perHourOf(s.crystals),
+        materials: matsPerHour,
+      },
+    }
+  }
+
+  // Never salvages locked items or something better than what is equipped in that slot.
+  _storeItemOrSalvage(item) {
+    if (!item) return { stored: false, salvaged: false, crystals: 0 }
+    if (this.inventory.length < this.maxInventory) {
+      this.inventory.unshift(item)
+      return { stored: true, salvaged: false, crystals: 0 }
+    }
+    const isUpgrade = (it) => {
+      const eq = this.equipment[it.slot]
+      return !eq || getItemPower(it) > getItemPower(eq)
+    }
+    if (!isUpgrade(item)) {
+      const c = this._getItemSalvageCrystals(item)
+      this.crystals += c
+      return { stored: false, salvaged: true, crystals: c }
+    }
+    let worstIdx = -1
+    let worstScore = Infinity
+    this.inventory.forEach((it, idx) => {
+      if (!it || it.locked || isUpgrade(it)) return
+      const score = (RARITIES[it.rarity]?.rank || 1) * 100000 + getItemPower(it)
+      if (score < worstScore) {
+        worstScore = score
+        worstIdx = idx
+      }
+    })
+    if (worstIdx < 0) {
+      // Bag is full of locked items / upgrades: keep the bag as is.
+      const c = this._getItemSalvageCrystals(item)
+      this.crystals += c
+      return { stored: false, salvaged: true, crystals: c }
+    }
+    const [removed] = this.inventory.splice(worstIdx, 1)
+    const c = this._getItemSalvageCrystals(removed)
+    this.crystals += c
+    this.inventory.unshift(item)
+    return { stored: true, salvaged: true, crystals: c, removed }
+  }
+
+  getZoneBossInfo(zoneId) {
+    const zone = this._getZone(zoneId)
+    if (!zone) return null
+    const prog = this.zoneProgress[zone.id] || { cleared: false, clears: 0 }
+    const unlocked = this._isZoneUnlocked(zone.id)
+    const cost = { ...(zone.bossSigilCost || {}) }
+    const bossCfg = getBossConfig(zone.tier, zone.bossId)
+    const cfg = ZONE_BOSS_CONFIG[zone.id] || {}
+    return {
+      zoneId: zone.id,
+      unlocked,
+      cleared: Boolean(prog.cleared),
+      clears: prog.clears || 0,
+      cost,
+      canAfford: unlocked && this._hasMaterials(cost),
+      bossId: zone.bossId,
+      bossName: `${bossCfg.name}${cfg.nameSuffix || ''}`,
+      trophyId: zone.trophyMaterial,
+      recCp: Math.round(zone.recCp * (cfg.recBossCpMult || 1.3)),
+    }
+  }
+
+  enterZoneBoss(zoneId) {
+    soundEngine.unlock()
+    const zone = this._getZone(zoneId)
+    if (!zone) return false
+    if (!this._isZoneUnlocked(zone.id)) {
+      this._notify(`【${zone.name}】尚未開放`, '#ff7a95')
+      return false
+    }
+    const cost = zone.bossSigilCost || {}
+    if (!this._hasMaterials(cost)) {
+      this._notify(`討伐印記素材不足：${this._describeMissingMaterials(cost)}`, '#ff7a95')
+      return false
+    }
+    this._spendMaterials(cost)
+
+    this.scene = 'combat'
+    this.stageModeId = 'zone_boss'
+    this.activeZoneId = zone.id
+    this.activeTrialId = null
+    this.zoneThemeIndex = zone.themeIndex
+    this.riftDepth = zone.dropTier
+    this.anomalyId = 'none'
+    this.wave = 1
+    this.maxWave = 1
+    this.waveState = 'combat'
+    this.stageTimer = 0
+    this.stageKills = 0
+    this.blessings = {}
+    this.pendingBlessings = []
+    this.routeChoices = []
+    this.lastClearSummary = null
+    this.farmSession = null
+
+    this._zoneBossFailPending = false
+    this._consumeActiveElixirsForCombat(false)
+    this._clearCombatEntities()
+    this._clearTempCombatTimers()
+    this._resetHeroForScene(true)
+    this._spawnStageShrines()
+
+    const cfg = ZONE_BOSS_CONFIG[zone.id] || { hpMult: 2, atkMult: 1, nameSuffix: '' }
+    const bossX = 72
+    const bossY = 44
+    const boss = this._spawnMob('boss', bossX, bossY, {
+      scaleMode: 'zone_boss',
+      forcedBossId: zone.bossId,
+      hpMult: cfg.hpMult,
+      atkMult: cfg.atkMult,
+    })
+    if (cfg.nameSuffix) boss.name = `${boss.name}${cfg.nameSuffix}`
+    boss._isZoneBoss = true
+    this.mobs.push(boss)
+    this.mobs.push(
+      this._spawnMob(zone.mobs[0], bossX - 13, bossY + 11, { scaleMode: 'zone_boss', rollAffix: zone.tier >= 2 })
+    )
+    this.targetId = boss.id
+
+    soundEngine.setBossIntensity(true)
+    soundEngine.playBossRoar()
+    this._addShake(0.75)
+    const prog = this.zoneProgress[zone.id]
+    this._setBanner(
+      `⚔ 區域討伐戰｜${boss.name}`,
+      prog?.cleared ? '再次討伐可獲得戰利品與傳說裝備・陣亡即失敗' : '首次擊破將開放下一區域・陣亡即失敗（無法復活）',
+      3.4
+    )
+    this._pushChat('系統', `已消耗討伐印記，開始挑戰【${zone.name}】區域頭目「${boss.name}」。`, 'combat')
+    this._ensureValidTarget()
+    this._saveState()
+    return true
+  }
+
+  _triggerZoneBossCleared() {
+    const zone = this._getZone(this.activeZoneId)
+    if (!zone) return
+    this.waveState = 'cleared'
+    this.telegraphs = []
+    this._vortexPull = null
+    soundEngine.setBossIntensity(false)
+
+    const prog = this.zoneProgress[zone.id] || { unlocked: true, cleared: false, clears: 0 }
+    const firstClear = !prog.cleared
+    prog.cleared = true
+    prog.unlocked = true
+    prog.clears = (prog.clears || 0) + 1
+    this.zoneProgress[zone.id] = prog
+
+    const mats = {
+      [zone.trophyMaterial]: firstClear ? 2 : 1,
+      [zone.rareMaterial]: firstClear ? 5 : 3,
+    }
+    this._addMaterials(mats)
+
+    const cfg = ZONE_BOSS_CONFIG[zone.id] || { goldReward: 400, crystalReward: 60 }
+    const gold = Math.round(cfg.goldReward * (firstClear ? 1.5 : 1))
+    const crystals = Math.round(cfg.crystalReward * (firstClear ? 1.5 : 1))
+    this.gold += gold
+    this.crystals += crystals
+
+    const trophyItem = generateItem(zone.dropTier + 1, 'legendary', null, 0.1, zone.targetSet)
+    if (trophyItem.setId !== zone.targetSet && GEAR_SETS[zone.targetSet]) {
+      trophyItem.setId = zone.targetSet
+      trophyItem.name = `${GEAR_SETS[zone.targetSet].short}·${trophyItem.name.replace(/^[^·]+·/, '')}`
+    }
+    this._storeItemOrSalvage(trophyItem)
+
+    let unlockedZoneId = null
+    const next = EXPLORE_ZONES.find((z) => z.unlockAfter === zone.id)
+    if (next) {
+      const np = this.zoneProgress[next.id] || { unlocked: false, cleared: false, clears: 0 }
+      if (!np.unlocked) {
+        np.unlocked = true
+        this.zoneProgress[next.id] = np
+        unlockedZoneId = next.id
+      }
+    }
+
+    this.lastClearSummary = {
+      mode: 'zone_boss',
+      zoneId: zone.id,
+      firstClear,
+      failed: false,
+      gold,
+      crystals,
+      cores: 0,
+      kills: this.stageKills,
+      materials: mats,
+      trophyItem,
+      unlockedZoneId,
+    }
+
+    soundEngine.playLevelUp()
+    soundEngine.playBlessing()
+    const trophyDef = MATERIALS[zone.trophyMaterial]
+    this._setBanner(
+      `⚔ 區域討伐成功！`,
+      `${trophyDef.icon} ${trophyDef.name} ×${mats[zone.trophyMaterial]} · +${gold}G · [傳說] ${trophyItem.name}`,
+      4.6
+    )
+    this._notify(`討伐成功！獲得 ${trophyDef.name} ×${mats[zone.trophyMaterial]} 與 ${trophyItem.name}`, '#ffd870')
+    if (unlockedZoneId) {
+      const nz = this._getZone(unlockedZoneId)
+      this._notify(`🗺 新區域開放：${nz.name}！`, nz.color)
+      this._pushChat('系統', `區域頭目已擊破，新探索區【${nz.name}】已開放！`, 'system')
+    }
+    this._saveState()
+  }
+
+  _failZoneBoss() {
+    const zone = this._getZone(this.activeZoneId)
+    for (const m of this.mobs) m.alive = false
+    this.telegraphs = []
+    this.projectiles = []
+    this._vortexPull = null
+    this.waveState = 'failed'
+    soundEngine.setBossIntensity(false)
+    this.lastClearSummary = {
+      mode: 'zone_boss',
+      zoneId: zone ? zone.id : null,
+      firstClear: false,
+      failed: true,
+      gold: 0,
+      crystals: 0,
+      cores: 0,
+      kills: this.stageKills,
+      materials: {},
+    }
+    this._setBanner('討伐失敗｜英雄倒下', '討伐印記已消耗・撤回據點強化後再次挑戰', 4.5)
+    this._notify('區域討伐失敗，請撤回據點強化裝備後再挑戰！', '#ff5f7a')
+    this._saveState()
+  }
+
+  exchangeMaterial(fromId) {
+    soundEngine.unlock()
+    const ex = MATERIAL_EXCHANGE.find((e) => e.fromId === fromId)
+    if (!ex) return false
+    const have = this.materials[ex.fromId] || 0
+    if (have < ex.ratio) {
+      this._notify(`${MATERIALS[ex.fromId].name} 不足（需要 ${ex.ratio}）`, '#ff7a95')
+      return false
+    }
+    this._spendMaterials({ [ex.fromId]: ex.ratio })
+    this._addMaterials({ [ex.toId]: 1 })
+    soundEngine.playCoin()
+    this._notify(`素材兌換：${MATERIALS[ex.fromId].name} ×${ex.ratio} → ${MATERIALS[ex.toId].name} ×1`, MATERIALS[ex.toId].color)
+    this._saveState()
+    return true
+  }
+
+  // ---------- Offline & background rewards ----------
+
+  _computeIdleReward(zoneId, seconds, source, applyReduction) {
+    const zone = this._getZone(zoneId)
+    if (!zone || !(seconds > 0)) return null
+    const stats = this._computeStats()
+    const lootLevel = this.guildBuffLevels.lootMatrix || 0
+    const rate = estimateFarmRate({ cp: stats.cp, level: this.level, zone, lootMult: 1, lootLevel })
+    const capped = Math.min(seconds, OFFLINE_REWARD_RULES.capSeconds)
+    const effective = effectiveOfflineSeconds(capped, { applyReduction })
+    const pendingItems = this.pendingOfflineReward?.items?.length || 0
+    const bundle = simulateIdle(rate, effective, this._rng, {
+      maxItems: Math.max(0, this.maxInventory - this.inventory.length - pendingItems),
+      tier: zone.dropTier,
+      preferredSetId: zone.targetSet,
+      bonusHighRate: lootLevel * 0.008,
+      autoSellRarity: this.settings.autoSellRarity,
+      equipment: this.equipment,
+    })
+    bundle.source = source
+    bundle.seconds = Math.round(capped)
+    bundle.effectiveSeconds = Math.round(effective)
+    bundle.zoneId = zone.id
+    bundle.efficiency = rate.efficiency
+    return bundle
+  }
+
+  _queueIdleReward(bundle) {
+    if (!bundle) return
+    this.pendingOfflineReward = mergeRewardBundles(this.pendingOfflineReward, bundle)
+  }
+
+  _applyLoadedSaveMeta() {
+    const meta = this._loadedSaveMeta
+    this._loadedSaveMeta = null
+    if (!meta) return
+
+    if (meta.needsZoneGrandfather) {
+      const cp = this._computeStats().cp
+      const unlocked = []
+      for (const z of EXPLORE_ZONES) {
+        const prog = this.zoneProgress[z.id]
+        if (prog && !prog.unlocked && cp >= z.recCp * 0.85) {
+          prog.unlocked = true
+          unlocked.push(z.name)
+        }
+      }
+      if (unlocked.length > 0) {
+        this._pushChat('系統', `存檔升級至 4.0：依戰力已開放探索區【${unlocked.join('、')}】。`, 'system')
+      }
+    }
+
+    if (meta.afkState && typeof meta.afkState.zoneId === 'string' && this._getZone(meta.afkState.zoneId)) {
+      this.afkZoneId = meta.afkState.zoneId
+      const elapsed = meta.lastSeen ? (Date.now() - meta.lastSeen) / 1000 : 0
+      if (elapsed >= OFFLINE_REWARD_RULES.minOfflineSeconds) {
+        const bundle = this._computeIdleReward(meta.afkState.zoneId, elapsed, 'offline', true)
+        this._queueIdleReward(bundle)
+        if (bundle) {
+          const zone = this._getZone(bundle.zoneId)
+          this._pushChat(
+            '系統',
+            `離線掛機 ${Math.round(bundle.seconds / 60)} 分鐘（${zone.name}）：擊殺 ${bundle.kills}，收益待領取。`,
+            'system'
+          )
+        }
+      }
+    }
+    this._saveState() // afkState is cleared now that we are in the hub: no double payout
+  }
+
+  claimOfflineReward() {
+    soundEngine.unlock()
+    const r = this.pendingOfflineReward
+    if (!r) return null
+    this.pendingOfflineReward = null
+
+    this.gold += r.gold || 0
+    this.crystals += r.crystals || 0
+    this._addMaterials(r.materials || {})
+    let stored = 0
+    let extraCrystals = 0
+    for (const item of r.items || []) {
+      const res = this._storeItemOrSalvage(normalizeItem(item))
+      if (res.stored) stored += 1
+      if (res.salvaged) extraCrystals += res.crystals
+    }
+    this.statsTotals.totalKills += r.kills || 0
+    this._incrementQuest('slay_mobs', r.kills || 0)
+    this._grantExp(r.exp || 0)
+
+    if (r.source === 'background' && this.farmSession && this.farmSession.zoneId === r.zoneId && this.stageModeId === 'explore') {
+      const s = this.farmSession
+      s.seconds += r.seconds || 0
+      s.kills += r.kills || 0
+      s.exp += r.exp || 0
+      s.gold += r.gold || 0
+      s.crystals += (r.crystals || 0) + extraCrystals
+      s.items += r.itemsFound || 0
+      for (const [id, qty] of Object.entries(r.materials || {})) {
+        s.materials[id] = (s.materials[id] || 0) + qty
+      }
+    }
+
+    soundEngine.playCoin()
+    soundEngine.playLoot('legendary')
+    const label = r.source === 'background' ? '背景掛機' : '離線掛機'
+    this._notify(`${label}收益已領取：+${r.gold}G、+${r.crystals} 星晶、裝備 ${stored} 件`, '#ffd870')
+    this._pushChat(
+      '系統',
+      `${label}收益：擊殺 ${r.kills}、經驗 +${r.exp}、星幣 +${r.gold}、星晶 +${r.crystals}、裝備入包 ${stored} 件（分解 ${r.salvagedCount || 0} 件）。`,
+      'loot'
+    )
+    this._saveState()
+    return { ...r, storedItems: stored }
+  }
+
+  dismissOfflineReward() {
+    // Rewards are never lost: dismissing claims them.
+    return this.claimOfflineReward()
+  }
+
+  resumeAfk() {
+    soundEngine.unlock()
+    const zoneId = this.afkZoneId
+    if (!zoneId || !this._isZoneUnlocked(zoneId)) return false
+    const ok = this.enterExplore(zoneId)
+    if (ok) {
+      this.auto = true
+      this._notify('已恢復自動掛機', '#71e0a0')
+      this._saveState()
+    }
+    return ok
+  }
+
+  setPageHidden(hidden) {
+    const isHidden = Boolean(hidden)
+    if (isHidden === this._pageHidden) return
+    this._pageHidden = isHidden
+    if (isHidden) {
+      if (this._isAfkFarming()) {
+        this._hiddenAt = Date.now()
+        this._hiddenZoneId = this.activeZoneId
+      }
+      this._saveState()
+      return
+    }
+    if (this._hiddenAt) {
+      const elapsed = (Date.now() - this._hiddenAt) / 1000
+      const zoneId = this._hiddenZoneId
+      this._hiddenAt = null
+      this._hiddenZoneId = null
+      if (elapsed >= OFFLINE_REWARD_RULES.minBackgroundSeconds && zoneId) {
+        const bundle = this._computeIdleReward(zoneId, elapsed, 'background', false)
+        this._queueIdleReward(bundle)
+        if (bundle) {
+          this._notify(`背景掛機 ${Math.round(bundle.seconds / 60)} 分鐘收益待領取！`, '#71e0a0')
+        }
+        this._saveState()
+      }
+    }
+  }
+
+  markUnload() {
+    this._saveState()
+  }
+
+
   // ==================== MOB, WAVE, CHEST & SHRINE SPAWNING ====================
 
   _spawnMob(kind, x, y, opts = {}) {
@@ -1167,13 +1561,21 @@ export class GameEngine {
     let levelNum = 1
     let tierNum = 1
 
-    if (mode === 'explore') {
+    if (mode === 'explore' || mode === 'zone_boss') {
       const zone = EXPLORE_ZONES.find((z) => z.id === this.activeZoneId) || EXPLORE_ZONES[0]
+      // Zone Boss fights scale like a deep explore wave (wave 7) on top of their own multipliers
+      const waveEq = mode === 'zone_boss' ? 7 : this.wave
       tierNum = zone.dropTier
-      const waveRamp = 1 + Math.min(12, Math.max(0, this.wave - 1)) * 0.045
-      hpScale = (1 + (zone.dropTier - 1) * 0.22) * waveRamp
-      atkScale = (1 + (zone.dropTier - 1) * 0.17) * (1 + Math.min(10, Math.max(0, this.wave - 1)) * 0.025)
-      levelNum = Math.max(1, zone.dropTier * 2 + Math.floor((this.wave - 1) / 3))
+      // v4: zone strength scales with its recommended CP (zone 1 = 1.0x), so CP gates zones
+      const zoneScale = zone.recCp / EXPLORE_ZONES[0].recCp
+      const waveRamp = 1 + Math.min(12, Math.max(0, waveEq - 1)) * 0.045
+      hpScale = zoneScale * waveRamp
+      atkScale = Math.pow(zoneScale, ZONE_ATK_EXPONENT) * (1 + Math.min(10, Math.max(0, waveEq - 1)) * 0.025)
+      levelNum = Math.max(1, zone.dropTier * 2 + Math.floor((waveEq - 1) / 3) + (mode === 'zone_boss' ? 2 : 0))
+      if (mode === 'explore') {
+        hpScale *= ECONOMY.exploreHpMult
+        atkScale *= ECONOMY.exploreAtkMult * Math.pow(zoneScale, ECONOMY.exploreAtkZoneExp)
+      }
     } else {
       // Tower & Trial tight scaling: 1 + (floor - 1) * 0.24 HP & 1 + (floor - 1) * 0.19 ATK
       const floor = Math.max(1, opts.floor || this.towerFloor || this.riftDepth || 1)
@@ -1271,9 +1673,10 @@ export class GameEngine {
       _speed: speed,
       _preferredDist: tpl.preferredDist,
       _baseAtk: Math.round(tpl.baseAtk * atkScale * (opts.atkMult || 1.0)),
-      _exp: Math.round(tpl.exp * (1 + (tierNum - 1) * 0.22) * (opts.isMini ? 0.45 : 1.0)),
-      _gold: Math.round((tpl.gold || 16) * (1 + (tierNum - 1) * 0.2) * (opts.isMini ? 0.4 : 1.0)),
-      _crystals: Math.round((tpl.crystals || 3) * (1 + (tierNum - 1) * 0.18) * (opts.isMini ? 0.4 : 1.0)),
+      _exp: Math.max(1, Math.round(tpl.exp * ECONOMY.killExpMult * (1 + (tierNum - 1) * 0.22) * (opts.isMini ? 0.45 : 1.0))),
+      _gold: Math.max(1, Math.round((tpl.gold || 16) * ECONOMY.killGoldMult * (1 + (tierNum - 1) * 0.2) * (opts.isMini ? 0.4 : 1.0))),
+      _crystals: Math.max(1, Math.round((tpl.crystals || 3) * ECONOMY.killCrystalMult * (1 + (tierNum - 1) * 0.18) * (opts.isMini ? 0.4 : 1.0))),
+      _isZoneElite: Boolean(opts.zoneElite),
     }
   }
 
@@ -1302,7 +1705,11 @@ export class GameEngine {
         scaleMode: 'explore',
         forcedBossId: zone.bossId,
         hpMult: 0.92,
+        zoneElite: true,
       })
+      // The explore elite is a vanguard of the zone boss, not the 討伐戰 boss itself
+      boss.name = zone.eliteName || `${bossCfg.name}的先遣`
+      boss.bossTitle = 'Zone Elite'
       this.mobs.push(boss)
       const escorts = zone.mobs.slice(0, 2)
       escorts.forEach((k, idx) => {
@@ -1317,7 +1724,7 @@ export class GameEngine {
       soundEngine.setBossIntensity(true)
       soundEngine.playBossRoar()
       this._addShake(0.6)
-      this._setBanner(`⚠ 區域菁英頭目｜${bossCfg.name}`, `${zone.name} 第 ${this.wave} 波・擊倒掉落秘寶箱！`, 3.0)
+      this._setBanner(`⚠ 區域菁英｜${boss.name}`, `${zone.name} 第 ${this.wave} 波・${bossCfg.name}的先遣部隊`, 3.0)
     } else {
       const count = 5 + (zone.tier >= 3 ? 1 : 0)
       for (let i = 0; i < count; i++) {
@@ -1413,7 +1820,7 @@ export class GameEngine {
     this._ensureValidTarget()
   }
 
-  _spawnChest(x, y, rarity = 'legendary') {
+  _spawnChest(x, y, rarity = 'legendary', opts = {}) {
     const cx = clamp(x, WORLD_BOUNDS.minX + 6, WORLD_BOUNDS.maxX - 6)
     const cy = clamp(y, WORLD_BOUNDS.minY + 6, WORLD_BOUNDS.maxY - 6)
     const chest = {
@@ -1424,6 +1831,7 @@ export class GameEngine {
       opened: false,
       age: 0,
       label: rarity === 'mythic' ? '神話秘寶箱' : '黃金秘寶箱',
+      itemCount: opts.itemCount ?? null,
     }
     this.chests.push(chest)
     this._spawnVfx({ type: 'ring', x: cx, y: cy, radius: 9, color: '#ffd670', duration: 0.45 })
@@ -1577,7 +1985,7 @@ export class GameEngine {
     }
   }
 
-  _pushChat(sender, text, channel = 'global') {
+  _pushChat(sender, text, channel = 'system') {
     const now = new Date()
     const hh = String(now.getHours()).padStart(2, '0')
     const mm = String(now.getMinutes()).padStart(2, '0')
@@ -1596,7 +2004,7 @@ export class GameEngine {
   // ==================== LOOT, CHESTS & SHRINES ====================
 
   _getCurrentDropTier() {
-    if (this.stageModeId === 'explore') {
+    if (this._isZoneScaledMode()) {
       const zone = EXPLORE_ZONES.find((z) => z.id === this.activeZoneId)
       return zone ? zone.dropTier : 1
     }
@@ -1607,7 +2015,7 @@ export class GameEngine {
   }
 
   _getCurrentPreferredSetId() {
-    if (this.stageModeId === 'explore') {
+    if (this._isZoneScaledMode()) {
       return EXPLORE_ZONES.find((z) => z.id === this.activeZoneId)?.targetSet || null
     }
     return null
@@ -1615,8 +2023,8 @@ export class GameEngine {
 
   _spawnLootFountain(x, y, itemCount = 3, goldTotal = 160, crystalTotal = 32, highTierBias = 0.1) {
     const goldMult = this._getGoldDropMult()
-    const finalGold = Math.max(25, Math.round(goldTotal * goldMult))
-    const finalCrystals = Math.max(8, Math.round(crystalTotal * (1 + this._getBlessingStacks('loot_fortune') * 0.25)))
+    const finalGold = Math.max(2, Math.round(goldTotal * goldMult))
+    const finalCrystals = Math.max(1, Math.round(crystalTotal * (1 + this._getBlessingStacks('loot_fortune') * 0.25)))
 
     // Scatter Gold & Crystal piles
     for (let i = 0; i < 2; i++) {
@@ -1703,10 +2111,10 @@ export class GameEngine {
     this._spawnFloatingText('✦ 秘寶噴泉開啟！ ✦', chest.x, chest.y - 5, '#ffd870', 17, true, true)
 
     const dropTier = this._getCurrentDropTier()
-    const count = 2 + Math.floor(Math.random() * 2) // 2..3 items
-    const goldTotal = 120 + dropTier * 35
-    const crystalTotal = 26 + dropTier * 8
-    const bias = chest.rarity === 'mythic' ? 0.2 : 0.1
+    const count = chest.itemCount ?? 2 + Math.floor(Math.random() * 2) // 2..3 items
+    const goldTotal = (120 + dropTier * 35) * ECONOMY.killGoldMult
+    const crystalTotal = (26 + dropTier * 8) * ECONOMY.killCrystalMult
+    const bias = chest.itemCount != null ? 0 : chest.rarity === 'mythic' ? 0.2 : 0.1
     this._spawnLootFountain(chest.x, chest.y, count, goldTotal, crystalTotal, bias)
   }
 
@@ -1902,10 +2310,9 @@ export class GameEngine {
       this._addShake(0.8)
       this._setBanner(`⚠ ${mob.name}｜狂暴二階段！`, '頭目攻勢強化並召喚裂隙援軍！', 2.8)
       this._spawnFloatingText('狂暴二階段覺醒！', mob.x, mob.y - mob.radius - 5, mob.color, 18, true, true)
-      const scaleOpts =
-        this.stageModeId === 'explore'
-          ? { scaleMode: 'explore' }
-          : { scaleMode: 'tower', floor: this.towerFloor || this.riftDepth }
+      const scaleOpts = this._isZoneScaledMode()
+        ? { scaleMode: this.stageModeId }
+        : { scaleMode: 'tower', floor: this.towerFloor || this.riftDepth }
       this.mobs.push(this._spawnMob('crawler', mob.x - 10, mob.y + 8, scaleOpts))
       this.mobs.push(this._spawnMob('crawler', mob.x + 10, mob.y - 8, scaleOpts))
     }
@@ -1970,15 +2377,25 @@ export class GameEngine {
     // Splitter Elite Affix
     if (mob.affix === 'splitter' && !mob._isMini) {
       this._spawnFloatingText('分裂！', mob.x, mob.y - 3, '#ff70a0', 13, false, false)
-      const baseOpts =
-        this.stageModeId === 'explore'
-          ? { scaleMode: 'explore', hpMult: 0.42, scale: 0.72, isMini: true }
+      const baseOpts = this._isZoneScaledMode()
+          ? { scaleMode: this.stageModeId, hpMult: 0.42, scale: 0.72, isMini: true }
           : { scaleMode: 'tower', floor: this.towerFloor || this.riftDepth, hpMult: 0.42, scale: 0.72, isMini: true }
       this.mobs.push(this._spawnMob('crawler', mob.x - 4, mob.y + 3, baseOpts))
       this.mobs.push(this._spawnMob('crawler', mob.x + 4, mob.y - 3, baseOpts))
     }
 
-    if (mob.kind === 'boss') {
+    if (mob.kind === 'boss' && mob._isZoneElite) {
+      // Explore zone elite (every 3rd wave): not the real zone boss, so no 討伐 wording or boss quest credit
+      soundEngine.setBossIntensity(false)
+      this._flashScreen('#ffd670', 0.22)
+      this._addShake(0.6)
+      if (Math.random() < EXPLORE_DROPS.eliteChestChance) {
+        this._notify(`擊退「${mob.name}」！遺落了一個秘寶箱！`, '#ffd870')
+        this._spawnChest(mob.x, mob.y, 'legendary', { itemCount: 1 + (Math.random() < EXPLORE_DROPS.eliteChestItems - 1 ? 1 : 0) })
+      } else {
+        this._notify(`擊退「${mob.name}」！`, '#ffd870')
+      }
+    } else if (mob.kind === 'boss') {
       this.statsTotals.bossesSlain += 1
       this._incrementQuest('slay_boss', 1)
       soundEngine.setBossIntensity(false)
@@ -2001,15 +2418,32 @@ export class GameEngine {
     this._grantExp(mob._exp)
     this._gainResonance(mob.kind === 'boss' ? 28 : 6)
 
+    // v4: zone materials go straight into the stash (explore only)
+    if (this.stageModeId === 'explore') {
+      const zone = this._getZone(this.activeZoneId)
+      const mats = rollKillMaterials(zone, mob.kind, Boolean(mob.affix), Math.random)
+      this._addMaterials(mats, { track: true, x: mob.x, y: mob.y })
+      if (this.farmSession) {
+        this.farmSession.kills += 1
+        this.farmSession.exp += mob._exp
+      }
+    }
+
     if (mob.kind === 'treasure_imp') {
       soundEngine.playChest()
       this._flashScreen('#ffd670', 0.25)
       this._spawnFloatingText('💎 星盜秘寶噴發！', mob.x, mob.y - 5, '#ffd870', 16, true, true)
-      const count = 2 + (Math.random() < 0.5 ? 1 : 0)
-      this._spawnLootFountain(mob.x, mob.y, count, mob._gold * 1.8, mob._crystals * 1.6, 0.14)
+      if (this.stageModeId === 'explore') {
+        // Explore imps: a gold/crystal burst and sometimes one regular-rarity item
+        this._spawnLootFountain(mob.x, mob.y, 0, mob._gold * 1.8, mob._crystals * 1.6, 0)
+        if (Math.random() < EXPLORE_DROPS.impItem) this._dropRegularItem(mob)
+      } else {
+        const count = 2 + (Math.random() < 0.5 ? 1 : 0)
+        this._spawnLootFountain(mob.x, mob.y, count, mob._gold * 1.8, mob._crystals * 1.6, 0.14)
+      }
     } else {
       const goldMult = this._getGoldDropMult()
-      const goldAmount = Math.max(4, Math.round(mob._gold * goldMult))
+      const goldAmount = Math.max(1, Math.round(mob._gold * goldMult))
       this.lootDrops.push({
         id: nextId('loot'),
         x: clamp(mob.x + (Math.random() - 0.5) * 3.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2),
@@ -2050,8 +2484,14 @@ export class GameEngine {
       const lootLvl = this.guildBuffLevels.lootMatrix || 0
       const fortuneStacks = this._getBlessingStacks('loot_fortune')
       const elixirDropMult = this._hasCombatElixir('elixir_fortune') ? 1.45 : 1.0
-      const baseDropChance =
-        mob.kind === 'boss'
+      const inExplore = this.stageModeId === 'explore'
+      const baseDropChance = inExplore
+        ? (mob.kind === 'boss'
+          ? EXPLORE_DROPS.eliteItem
+          : mob.kind === 'guardian'
+            ? EXPLORE_DROPS.guardianItem * (1 + fortuneStacks * 0.2)
+            : EXPLORE_DROPS.normalItem * (1 + lootLvl * 0.1))
+        : mob.kind === 'boss'
           ? 1.0
           : mob.kind === 'guardian'
             ? 0.45 + fortuneStacks * 0.08
@@ -2063,7 +2503,7 @@ export class GameEngine {
         const bonusRate = this._getBonusHighRarityRate()
         const prefSet = this._getCurrentPreferredSetId()
         let forcedRarity = null
-        if (mob.kind === 'boss') {
+        if (mob.kind === 'boss' && !mob._isZoneElite) {
           if (this.stageModeId === 'boss_rush') {
             forcedRarity = Math.random() < Math.min(0.45, 0.24 + bonusRate) ? 'mythic' : 'legendary'
           } else {
@@ -2096,6 +2536,24 @@ export class GameEngine {
     if (this.targetId === mob.id) {
       this._ensureValidTarget()
     }
+  }
+
+  _dropRegularItem(mob) {
+    const item = generateItem(this._getCurrentDropTier(), null, null, this._getBonusHighRarityRate(), this._getCurrentPreferredSetId())
+    this.lootDrops.push({
+      id: nextId('loot'),
+      x: clamp(mob.x + (Math.random() - 0.5) * 4.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2),
+      y: clamp(mob.y + (Math.random() - 0.5) * 4.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2),
+      rarity: item.rarity,
+      label: item.name,
+      isGold: false,
+      gold: 0,
+      isCrystal: false,
+      crystals: 0,
+      item,
+      age: 0,
+      magnet: false,
+    })
   }
 
   _damageHero(rawDmg) {
@@ -2180,33 +2638,37 @@ export class GameEngine {
       this.hero.isDead = true
       this.hero.action = 'hit'
       this.combo = 0
+      if (this.stageModeId === 'zone_boss') {
+        // Resolved in _updateWaveFlow: never clear entity arrays from inside their update loops
+        this._zoneBossFailPending = true
+        return
+      }
+      if (this.farmSession && this.stageModeId === 'explore') this.farmSession.deaths += 1
       this._reviveTimer = 4.5
       this._setBanner('意識中斷｜星穹重塑中...', '4.5 秒後原地重塑，或點擊撤回據點重整裝備', 4.5)
-      this._pushChat('系統', '英雄戰敗，正在啟動緊急星穹重塑...', 'system')
+      this._pushChat('系統', '英雄戰敗，正在啟動緊急星穹重塑...', 'combat')
     }
   }
 
   _getItemSellGold(item) {
-    if (!item) return 0
-    const r = RARITIES[item.rarity] || RARITIES.common
-    return Math.round(r.sellGold * (1 + ((item.tier || 1) - 1) * 0.16) + (item.enhance || 0) * 35)
+    return getItemSellGold(item)
   }
 
   _getItemSalvageCrystals(item) {
-    if (!item) return 0
-    const r = RARITIES[item.rarity] || RARITIES.common
-    return Math.round(r.salvageCrystals * (1 + ((item.tier || 1) - 1) * 0.12) + (item.enhance || 0) * 10)
+    return getItemSalvageCrystals(item)
   }
 
   _collectLoot(loot) {
     if (loot.isGold) {
       this.gold += loot.gold
+      this._trackFarm('gold', loot.gold)
       this._spawnFloatingText(`+${loot.gold}G`, loot.x, loot.y - 3, '#ffd670', 13, false, false)
       soundEngine.playCoin()
       return
     }
     if (loot.isCrystal) {
       this.crystals += loot.crystals
+      this._trackFarm('crystals', loot.crystals)
       this._spawnFloatingText(`+${loot.crystals} 星晶`, loot.x, loot.y - 3, '#72ebff', 13, false, false)
       soundEngine.playLoot('rare')
       return
@@ -2214,29 +2676,32 @@ export class GameEngine {
     if (loot.item) {
       const item = loot.item
       const rarityInfo = RARITIES[item.rarity] || RARITIES.common
+      this._trackFarm('items', 1)
 
       // Auto-Sell Filter
-      const autoSell = this.settings.autoSellRarity
-      if (autoSell !== 'off' && RARITIES[autoSell] && rarityInfo.rank <= RARITIES[autoSell].rank) {
+      if (isAutoSold(item, this.settings.autoSellRarity)) {
         const gain = this._getItemSellGold(item)
         this.gold += gain
+        this._trackFarm('gold', gain)
         soundEngine.playCoin()
         this._spawnFloatingText(`+${gain}G (自動售)`, loot.x, loot.y - 3, '#ffd670', 13, false, false)
         return
       }
 
       soundEngine.playLoot(item.rarity)
-      if (this.inventory.length >= this.maxInventory) {
-        const gain = this._getItemSellGold(item)
-        this.gold += gain
-        soundEngine.playCoin()
-        this._spawnFloatingText(`背包已滿・販售 +${gain}G`, loot.x, loot.y - 3, '#ffd670', 13, false, false)
+      const stored = this._storeItemOrSalvage(item)
+      if (!stored.stored) {
+        this._trackFarm('crystals', stored.crystals)
+        this._spawnFloatingText(`背包已滿・自動分解 +${stored.crystals} 星晶`, loot.x, loot.y - 3, '#72ebff', 13, false, false)
       } else {
-        this.inventory.unshift(item)
+        if (stored.salvaged) {
+          this._trackFarm('crystals', stored.crystals)
+          this._spawnFloatingText(`背包已滿・分解舊裝 +${stored.crystals} 星晶`, loot.x, loot.y - 1, '#72ebff', 12, false, false)
+        }
         this._spawnFloatingText(`獲得 [${rarityInfo.label}] ${item.name}`, loot.x, loot.y - 3.5, rarityInfo.color, 14, true, false)
         if (item.rarity === 'mythic') {
           this._notify(`✦ 獲得神話裝備：${item.name}！`, rarityInfo.color)
-          this._pushChat('系統', `恭喜獲得神話裝備【${item.name}】！`, 'system')
+          this._pushChat('戰利品', `獲得神話裝備【${item.name}】！`, 'loot')
         } else if (item.rarity === 'legendary') {
           this._notify(`獲得傳說裝備：${item.name}！`, rarityInfo.color)
         }
@@ -2516,14 +2981,23 @@ export class GameEngine {
     const enh = item.enhance || 0
     const tier = item.tier || 1
     const isMax = enh >= MAX_ENHANCE
-    const costGold = isMax ? 0 : Math.round(90 * (enh + 1) * (1 + tier * 0.12))
-    const costCrystals = isMax ? 0 : Math.round(16 + enh * 14)
+    const costGold = isMax ? 0 : Math.round(600 * (enh + 1) * econScale(tier))
+    const costCrystals = isMax ? 0 : Math.round((60 + enh * 50) * econScale(tier))
     const costCores = isMax ? 0 : enh >= 9 ? 2 : enh >= 5 ? 1 : 0
     const baseRate = enh < 4 ? 100 : Math.max(30, 90 - (enh - 3) * 8)
     const pityCount = this.enhancePity[slotKey] || 0
     const pityBonus = pityCount * 12
     const successRate = isMax ? 0 : Math.min(100, baseRate + pityBonus)
-    const canAfford = !isMax && this.gold >= costGold && this.crystals >= costCrystals && this.cores >= costCores
+    const materials = {}
+    if (!isMax && enh >= ENHANCE_TROPHY_FROM) {
+      materials[this._pickTrophyForEnhance()] = 1
+    }
+    const canAfford =
+      !isMax &&
+      this.gold >= costGold &&
+      this.crystals >= costCrystals &&
+      this.cores >= costCores &&
+      this._hasMaterials(materials)
 
     return {
       slotKey,
@@ -2538,8 +3012,17 @@ export class GameEngine {
       pityCount,
       pityBonus,
       successRate,
+      materials,
       canAfford,
     }
+  }
+
+  // Lowest-tier boss trophy the player owns (falls back to zone 1's trophy for display).
+  _pickTrophyForEnhance() {
+    for (const z of EXPLORE_ZONES) {
+      if ((this.materials[z.trophyMaterial] || 0) > 0) return z.trophyMaterial
+    }
+    return EXPLORE_ZONES[0].trophyMaterial
   }
 
   enhanceSlot(slotKey) {
@@ -2562,7 +3045,12 @@ export class GameEngine {
       this._notify(`星淵核心不足（需要 ${info.costCores}）`, '#ff7a95')
       return { ok: false, success: false }
     }
+    if (!this._hasMaterials(info.materials)) {
+      this._notify(`+11 以上強化需要區域頭目戰利品：${this._describeMissingMaterials(info.materials)}`, '#ff7a95')
+      return { ok: false, success: false }
+    }
 
+    this._spendMaterials(info.materials)
     this.gold -= info.costGold
     this.crystals -= info.costCrystals
     this.cores -= info.costCores
@@ -2587,12 +3075,36 @@ export class GameEngine {
     return { ok: true, success: false, enhance: info.item.enhance }
   }
 
-  getCraftCost(guaranteedMythic = false) {
-    const tier = Math.max(1, Math.floor(this.highestTowerFloor / 2) + 1)
-    if (guaranteedMythic) {
-      return { tier, gold: 1200, crystals: 180, cores: 3 }
+  getCraftCost(guaranteedMythic = false, setId = null) {
+    const towerTier = Math.max(1, Math.floor(this.highestTowerFloor / 2) + 1)
+    const cleared = this._highestClearedZone()
+    const tier = Math.max(towerTier, cleared ? cleared.dropTier : 1)
+    const cost = guaranteedMythic
+      ? { tier, gold: Math.round(25000 * econScale(tier)), crystals: Math.round(1500 * econScale(tier)), cores: 3 }
+      : { tier, gold: Math.round(4000 * econScale(tier)), crystals: Math.round(300 * econScale(tier)), cores: 0 }
+    const materials = {}
+    const setMat = setId ? SET_CRAFT_MATERIAL[setId] : null
+    if (setMat) {
+      materials[setMat.materialId] = guaranteedMythic ? setMat.qty * 2 : setMat.qty
     }
-    return { tier, gold: 260 + tier * 55, crystals: 42 + tier * 10, cores: 0 }
+    let requiresBossClear = false
+    if (guaranteedMythic) {
+      if (cleared) {
+        materials[cleared.trophyMaterial] = (materials[cleared.trophyMaterial] || 0) + 1
+      } else {
+        requiresBossClear = true
+      }
+    }
+    cost.setId = setMat ? setId : null
+    cost.materials = materials
+    cost.requiresBossClear = requiresBossClear
+    cost.canAfford =
+      !requiresBossClear &&
+      this.gold >= cost.gold &&
+      this.crystals >= cost.crystals &&
+      this.cores >= cost.cores &&
+      this._hasMaterials(materials)
+    return cost
   }
 
   craftEquipment(slotKey, setId = null, guaranteedMythic = false) {
@@ -2603,7 +3115,16 @@ export class GameEngine {
       return null
     }
 
-    const cost = this.getCraftCost(guaranteedMythic)
+    const validSetIdForCost = setId && GEAR_SETS[setId] ? setId : null
+    const cost = this.getCraftCost(guaranteedMythic, validSetIdForCost)
+    if (cost.requiresBossClear) {
+      this._notify('神話打造需要區域頭目戰利品：請先擊破任一區域頭目', '#ff7a95')
+      return null
+    }
+    if (!this._hasMaterials(cost.materials)) {
+      this._notify(`素材不足：${this._describeMissingMaterials(cost.materials)}`, '#ff7a95')
+      return null
+    }
     if (this.gold < cost.gold) {
       this._notify(`星幣不足（需要 ${cost.gold}）`, '#ff7a95')
       return null
@@ -2617,6 +3138,7 @@ export class GameEngine {
       return null
     }
 
+    this._spendMaterials(cost.materials)
     this.gold -= cost.gold
     this.crystals -= cost.crystals
     this.cores -= cost.cores
@@ -2652,9 +3174,10 @@ export class GameEngine {
   getReforgeCost(slotKey) {
     const item = this.equipment[slotKey]
     const count = item ? item.reforgeCount || 0 : 0
+    const scale = econScale(item ? item.tier || 1 : 1)
     return {
-      gold: 160 + count * 90,
-      crystals: 40 + count * 20,
+      gold: Math.round((2500 + count * 1200) * scale),
+      crystals: Math.round((200 + count * 100) * scale),
       count,
     }
   }
@@ -3676,16 +4199,18 @@ export class GameEngine {
 
   toggleAuto() {
     soundEngine.unlock()
+    if (this.stageModeId !== 'explore') {
+      this._notify('自動戰鬥僅限探索區掛機；討伐戰、高塔與試煉需親手挑戰！', '#ff9d5c')
+      return false
+    }
     this.auto = !this.auto
     soundEngine.playUiClick()
-    this._notify(`自動戰鬥輔助：${this.auto ? '開啟' : '關閉'}`, this.auto ? '#71e0a0' : '#c4bddb')
+    this._notify(
+      this.auto ? '自動掛機：開啟（離線與背景分頁也會累積收益）' : '自動掛機：關閉',
+      this.auto ? '#71e0a0' : '#c4bddb'
+    )
     this._saveState()
-  }
-
-  toggleAfk() {
-    // 3.0 removes passive AFK auto-floor climbing; kept as safe stub
-    this.afk = false
-    this._notify('3.0 據點紀元已移除自動爬塔，請親手挑戰深淵高塔！', '#c4bddb')
+    return this.auto
   }
 
   updateSetting(key, value) {
@@ -3703,7 +4228,7 @@ export class GameEngine {
     this._saveState()
   }
 
-  sendChat(text, channel = 'global') {
+  sendChat(text, channel = 'system') {
     soundEngine.unlock()
     const msg = String(text || '').trim()
     if (!msg) return
@@ -3713,7 +4238,7 @@ export class GameEngine {
       if (cmd === '/help') {
         this._pushChat(
           '系統',
-          '可用指令：/help (指令說明)、/hub (返回據點)、/heal (恢復生命)、/chest (戰鬥中召喚秘寶箱)、/gift (補給禮包)、/clear (清除聊天)',
+          '可用指令：/help (指令說明)、/hub (返回據點)、/heal (恢復生命)、/chest (戰鬥中召喚秘寶箱)、/gift (補給禮包)、/mats (測試：補充素材)、/clear (清除紀錄)',
           'system'
         )
       } else if (cmd === '/hub') {
@@ -3734,7 +4259,12 @@ export class GameEngine {
         this._pushChat('系統', '英雄生命值已完全恢復，共鳴 +25。', 'system')
       } else if (cmd === '/clear') {
         this.chat = []
-        this._pushChat('系統', '已清除聊天紀錄。', 'system')
+        this._pushChat('系統', '已清除戰鬥紀錄。', 'system')
+      } else if (cmd === '/mats') {
+        const zone = this._getZone(this.activeZoneId) || EXPLORE_ZONES.find((z) => this._isZoneUnlocked(z.id) && !this.zoneProgress[z.id]?.cleared) || EXPLORE_ZONES[0]
+        this._addMaterials({ [zone.commonMaterial]: 200, [zone.rareMaterial]: 20 })
+        this._pushChat('系統', `測試補給：${MATERIALS[zone.commonMaterial].name} +200、${MATERIALS[zone.rareMaterial].name} +20。`, 'system')
+        this._saveState()
       } else if (cmd === '/gift') {
         this.gold += 300
         this.crystals += 60
@@ -3758,12 +4288,17 @@ export class GameEngine {
       return
     }
 
-    this._pushChat('星穹行者', msg, channel)
+    void channel
+    this._pushChat('系統', `戰鬥紀錄僅接受指令（例如 /help）。`, 'system')
   }
 
   revive() {
     soundEngine.unlock()
     if (!this.hero.isDead) return
+    if (this.stageModeId === 'zone_boss') {
+      this._notify('討伐戰無法復活，請撤回據點整備後再次挑戰', '#ff7a95')
+      return
+    }
     this.hero.isDead = false
     this.hero.hp = this.hero.maxHp
     this.hero.shield = Math.round(this.hero.maxHp * 0.25)
@@ -3816,6 +4351,9 @@ export class GameEngine {
       this._saveState()
     }
 
+    // While the tab is hidden during AFK farming, time is paid out by setPageHidden(false)
+    if (this._pageHidden && this._hiddenAt) return
+
     if (this.scene === 'hub') {
       // Peaceful Hub update: zero mobs, zero telegraphs, zero combat timers!
       if (this.cooldowns.dash > 0) this.cooldowns.dash = Math.max(0, this.cooldowns.dash - dt)
@@ -3825,13 +4363,15 @@ export class GameEngine {
         if (this.hero.actionTimer <= 0) this.hero.action = 'idle'
       }
       this._updateHeroHub(dt)
-      this._updateAlliesHub(dt)
       this._updateVisuals(dt, dtReal)
       this._updateCamera(dtReal)
       return
     }
 
     // Combat Scene Update
+    if (this.farmSession && this.stageModeId === 'explore') {
+      this.farmSession.seconds += dtReal
+    }
     if (this.combo > 0) {
       this._comboTimer -= dt
       if (this._comboTimer <= 0) {
@@ -3907,7 +4447,6 @@ export class GameEngine {
     this._updateZones(dt)
     this._updateSentinels(dt)
     this._updateOrbitBlades(dt)
-    this._updateAlliesCombat(dt)
     this._updateMobs(dt)
     this._updateTelegraphs(dt)
     this._updateProjectiles(dt)
@@ -3966,29 +4505,6 @@ export class GameEngine {
 
     this.hero.cloakTrail.unshift({ x: this.hero.x, y: this.hero.y })
     if (this.hero.cloakTrail.length > 8) this.hero.cloakTrail.length = 8
-  }
-
-  _updateAlliesHub(dt) {
-    for (const ally of this.allies) {
-      ally.castTimer = 0
-      ally._aiTimer -= dt
-      if (ally._aiTimer <= 0) {
-        ally._aiTimer = 2.6 + Math.random() * 3.0
-        const ang = Math.random() * Math.PI * 2
-        const r = 4 + Math.random() * 10
-        ally.wanderX = clamp((ally.homeX || 50) + Math.cos(ang) * r, WORLD_BOUNDS.minX + 6, WORLD_BOUNDS.maxX - 6)
-        ally.wanderY = clamp((ally.homeY || 50) + Math.sin(ang) * r, WORLD_BOUNDS.minY + 6, WORLD_BOUNDS.maxY - 6)
-      }
-      const dx = ally.wanderX - ally.x
-      const dy = ally.wanderY - ally.y
-      const d = Math.hypot(dx, dy)
-      if (d > 0.8) {
-        const spd = 6.2
-        ally.x = clamp(ally.x + (dx / d) * spd * dt, WORLD_BOUNDS.minX + 4, WORLD_BOUNDS.maxX - 4)
-        ally.y = clamp(ally.y + (dy / d) * spd * dt, WORLD_BOUNDS.minY + 4, WORLD_BOUNDS.maxY - 4)
-        ally.facing = dx >= 0 ? 'right' : 'left'
-      }
-    }
   }
 
   _updateDelayedEvents(dt) {
@@ -4133,6 +4649,7 @@ export class GameEngine {
 
   _updateHeroCombat(dt) {
     if (this.hero.isDead) {
+      if (this.stageModeId === 'zone_boss') return
       this._reviveTimer -= dt
       if (this._reviveTimer <= 0) {
         this.revive()
@@ -4183,7 +4700,7 @@ export class GameEngine {
     }
 
     const target = this._ensureValidTarget()
-    if (!manualMove && this.auto && this.waveState === 'combat') {
+    if (!manualMove && this._autoActive() && this.waveState === 'combat') {
       const safeZoneTel = this.telegraphs.find((t) => t.shape === 'safezone')
       if (safeZoneTel && dist(this.hero.x, this.hero.y, safeZoneTel.x, safeZoneTel.y) > safeZoneTel.radius - 1.5) {
         const ang = Math.atan2(safeZoneTel.y - this.hero.y, safeZoneTel.x - this.hero.x)
@@ -4304,7 +4821,7 @@ export class GameEngine {
     }
 
     // Assisted Auto-Skills inside combat (when toggled on)
-    if (this.auto && target && this.waveState === 'combat') {
+    if (this._autoActive() && target && this.waveState === 'combat') {
       this._autoSkillTimer -= dt
       if (this._autoSkillTimer <= 0) {
         this._autoSkillTimer = 0.38
@@ -4451,51 +4968,6 @@ export class GameEngine {
             isSummon: true,
             staggerDmg: 10,
             color: '#7bf0ff',
-          })
-        }
-      }
-    }
-  }
-
-  _updateAlliesCombat(dt) {
-    for (const ally of this.allies) {
-      if (ally.castTimer > 0) ally.castTimer = Math.max(0, ally.castTimer - dt)
-      ally._aiTimer -= dt
-      const nearest = this._findNearestMob(ally.x, ally.y, 45)
-      if (nearest) {
-        const dx = nearest.x - ally.x
-        const dy = nearest.y - ally.y
-        const d = Math.hypot(dx, dy)
-        ally.facing = dx >= 0 ? 'right' : 'left'
-
-        if (d > 17) {
-          ally.x = clamp(ally.x + (dx / d) * 11 * dt, WORLD_BOUNDS.minX + 3, WORLD_BOUNDS.maxX - 3)
-          ally.y = clamp(ally.y + (dy / d) * 11 * dt, WORLD_BOUNDS.minY + 3, WORLD_BOUNDS.maxY - 3)
-        } else if (d < 10) {
-          ally.x = clamp(ally.x - (dx / d) * 7 * dt, WORLD_BOUNDS.minX + 3, WORLD_BOUNDS.maxX - 3)
-          ally.y = clamp(ally.y - (dy / d) * 7 * dt, WORLD_BOUNDS.minY + 3, WORLD_BOUNDS.maxY - 3)
-        }
-
-        if (ally._aiTimer <= 0) {
-          ally._aiTimer = 1.6 + Math.random() * 0.7
-          ally.castTimer = 0.28
-          const ang = Math.atan2(dy, dx)
-          this.projectiles.push({
-            id: nextId('proj'),
-            x: ally.x,
-            y: ally.y,
-            prevX: ally.x,
-            prevY: ally.y,
-            vx: Math.cos(ang) * 40,
-            vy: Math.sin(ang) * 40,
-            color: ally.color,
-            size: 1.8,
-            friendly: true,
-            trail: [],
-            _targetId: nearest.id,
-            _mult: 0.16,
-            _stagger: 2,
-            _life: 1.4,
           })
         }
       }
@@ -5118,9 +5590,9 @@ export class GameEngine {
     this.highestTowerFloor = Math.max(this.highestTowerFloor, this.towerFloor)
 
     const goldReward = Math.round(
-      (110 + this.towerFloor * 38) * (isBossFloor ? 1.8 : 1.0) * (isFirstClear ? 1.35 : 1.0)
+      (800 + this.towerFloor * 300) * (isBossFloor ? 1.8 : 1.0) * (isFirstClear ? 1.35 : 1.0)
     )
-    const crystalReward = Math.round((20 + this.towerFloor * 7) * (isBossFloor ? 1.7 : 1.0))
+    const crystalReward = Math.round((150 + this.towerFloor * 50) * (isBossFloor ? 1.7 : 1.0))
     const coreReward =
       (isBossFloor ? 1 : 0) +
       (isFirstClear && isBossFloor ? 1 : isFirstClear && this.towerFloor % 3 === 0 ? 1 : 0)
@@ -5174,6 +5646,13 @@ export class GameEngine {
             1.8
           )
         }
+      } else if (this.stageModeId === 'zone_boss') {
+        if (this._zoneBossFailPending || this.hero.isDead) {
+          this._zoneBossFailPending = false
+          this._failZoneBoss()
+        } else if (aliveCount === 0) {
+          this._triggerZoneBossCleared()
+        }
       } else if (this.stageModeId === 'tower') {
         if (aliveCount === 0) {
           if (this.wave < 2) {
@@ -5205,8 +5684,8 @@ export class GameEngine {
               this._spawnParticles(m.x, m.y, 10, '#6ceeff', 'spark', 18)
             }
           }
-          const bonusGold = Math.max(200, Math.round(this.stageKills * (18 + trialTier * 4)))
-          const bonusCrystals = Math.max(30, Math.round(this.stageKills * (3 + trialTier * 0.6)))
+          const bonusGold = Math.max(1500, Math.round(this.stageKills * (70 + trialTier * 16)))
+          const bonusCrystals = Math.max(200, Math.round(this.stageKills * (12 + trialTier * 2.4)))
           this.gold += bonusGold
           this.crystals += bonusCrystals
           this._spawnChest(this.hero.x + 8, this.hero.y, 'legendary')
@@ -5236,8 +5715,8 @@ export class GameEngine {
               this._spawnParticles(m.x, m.y, 10, '#ffd670', 'diamond', 16)
             }
           }
-          const bonusGold = 180 + this.stageKills * 28
-          const bonusCrystals = 30 + this.stageKills * 5
+          const bonusGold = 1500 + this.stageKills * 110
+          const bonusCrystals = 200 + this.stageKills * 20
           this.gold += bonusGold
           this.crystals += bonusCrystals
           this.waveState = 'cleared'
@@ -5259,8 +5738,8 @@ export class GameEngine {
         const bossAlive = aliveMobs.some((m) => m.kind === 'boss')
         if (!bossAlive && aliveCount === 0) {
           const trialTier = Math.max(1, this.highestTowerFloor + 1)
-          const bonusGold = 420 + trialTier * 65
-          const bonusCrystals = 70 + trialTier * 14
+          const bonusGold = 4000 + trialTier * 500
+          const bonusCrystals = 500 + trialTier * 100
           const coreReward = 2
           this.gold += bonusGold
           this.crystals += bonusCrystals
@@ -5419,8 +5898,9 @@ export class GameEngine {
       level: this.level,
       exp: this.exp,
       expMax: this.expMax,
-      auto: this.auto,
-      afk: this.afk,
+      auto: this._autoActive(),
+      autoPreference: this.auto,
+      autoAllowed: this.stageModeId === 'explore',
       gold: this.gold,
       crystals: this.crystals,
       cores: this.cores,
@@ -5436,6 +5916,9 @@ export class GameEngine {
       craftCosts: {
         standard: this.getCraftCost(false),
         mythic: this.getCraftCost(true),
+        sets: Object.fromEntries(
+          GEAR_SET_LIST.map((g) => [g.id, { standard: this.getCraftCost(false, g.id), mythic: this.getCraftCost(true, g.id) }])
+        ),
       },
       bossRosterCount: BOSS_ROSTER.length,
       hero: {
@@ -5524,6 +6007,38 @@ export class GameEngine {
       chat: [...this.chat],
       settings: { ...this.settings },
       notifications: this.notifications.map(({ id, text, color, time }) => ({ id, text, color, time })),
+      // v4
+      materials: { ...this.materials },
+      zoneProgress: Object.fromEntries(
+        EXPLORE_ZONES.map((z) => {
+          const p = this.zoneProgress[z.id] || {}
+          return [z.id, { unlocked: this._isZoneUnlocked(z.id), cleared: Boolean(p.cleared), clears: p.clears || 0 }]
+        })
+      ),
+      zoneBossInfo: Object.fromEntries(EXPLORE_ZONES.map((z) => [z.id, this.getZoneBossInfo(z.id)])),
+      farmSession: this._getFarmSessionSnapshot(),
+      pendingOfflineReward: this.pendingOfflineReward
+        ? {
+            source: this.pendingOfflineReward.source,
+            seconds: this.pendingOfflineReward.seconds,
+            effectiveSeconds: this.pendingOfflineReward.effectiveSeconds,
+            kills: this.pendingOfflineReward.kills,
+            exp: this.pendingOfflineReward.exp,
+            gold: this.pendingOfflineReward.gold,
+            crystals: this.pendingOfflineReward.crystals,
+            materials: { ...(this.pendingOfflineReward.materials || {}) },
+            items: (this.pendingOfflineReward.items || []).map(itemSummary),
+            itemsFound: this.pendingOfflineReward.itemsFound || 0,
+            soldCount: this.pendingOfflineReward.soldCount || 0,
+            soldGold: this.pendingOfflineReward.soldGold || 0,
+            salvagedCount: this.pendingOfflineReward.salvagedCount || 0,
+            salvagedCrystals: this.pendingOfflineReward.salvagedCrystals || 0,
+            zoneId: this.pendingOfflineReward.zoneId,
+            efficiency: this.pendingOfflineReward.efficiency,
+          }
+        : null,
+      canResumeAfk: this.scene === 'hub' && Boolean(this.afkZoneId) && this._isZoneUnlocked(this.afkZoneId),
+      afkZoneId: this.afkZoneId,
     }
   }
 }
