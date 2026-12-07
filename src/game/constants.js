@@ -293,8 +293,8 @@ export const GEAR_SETS = {
     short: '星雷',
     icon: '⚡',
     color: '#6ceeff',
-    twoPiece: '2件：暴擊率 +10%、技能傷害 +14%（代價：最大生命 -8%）',
-    fourPiece: '4件：暴擊釋放 3 目標連鎖閃電且移速 +15%（代價：防禦力 -15%）',
+    twoPiece: '2件：「感電」放電傷害 +40%、技能傷害 +10%（代價：最大生命 -8%）',
+    fourPiece: '4件：對「感電」目標暴擊時直接觸發「超載」（不需要灼燒）；移動速度 +15%（代價：防禦力 -15%）',
   },
   blood: {
     id: 'blood',
@@ -302,8 +302,8 @@ export const GEAR_SETS = {
     short: '血蝕',
     icon: '🩸',
     color: '#ff5e8e',
-    twoPiece: '2件：攻擊力 +18%、攻擊吸血 +5%（代價：護盾強度 -25%）',
-    fourPiece: '4件：生命低於 55% 時傷害 +32% 與暴傷 +30%（代價：受到傷害 +12%）',
+    twoPiece: '2件：「灼燒」層數上限 +2、攻擊吸血 +5%（代價：護盾強度 -25%）',
+    fourPiece: '4件：生命低於 55% 時，「引爆」與「融解」傷害 +60%（代價：受到傷害 +12%）',
   },
   bastion: {
     id: 'bastion',
@@ -312,7 +312,7 @@ export const GEAR_SETS = {
     icon: '🛡',
     color: '#71e0a0',
     twoPiece: '2件：最大生命 +22%、護盾強度 +30%（代價：移動速度 -8%）',
-    fourPiece: '4件：擁有護盾時破韌效率 +45%、反傷脈衝 +50%（代價：暴擊傷害 -18%）',
+    fourPiece: '4件：施放防禦技能時對周圍敵人施加 2 層「凍結」，破韌效率 +45%（代價：暴擊傷害 -18%）',
   },
   fleet: {
     id: 'fleet',
@@ -321,7 +321,7 @@ export const GEAR_SETS = {
     icon: '✹',
     color: '#ffc966',
     twoPiece: '2件：召喚哨兵與光劍威力 +32%、冷卻縮減 +12%（代價：本體普攻傷害 -15%）',
-    fourPiece: '4件：哨兵與光劍數量上限 +1、持續時間 +35%（代價：技能 1 斬擊威力 -15%）',
+    fourPiece: '4件：召喚物的攻擊會施加你最後施加的狀態；哨兵與光劍數量上限 +1（代價：斬擊技能威力 -15%）',
   },
 }
 
@@ -342,7 +342,7 @@ export const SKILLS = [
     range: 19,
     mult: 1.85,
     resonance: 10,
-    desc: '前方扇形星輝斬擊，附加 6 秒「星蝕印記」(承傷 +18%)。',
+    desc: '前方扇形星輝斬擊，對命中的敵人施加 6 秒「印記」（承受傷害 +18%）。',
   },
   {
     key: '2',
@@ -355,7 +355,7 @@ export const SKILLS = [
     range: 22,
     mult: 1.65,
     resonance: 14,
-    desc: '引爆重力裂界與破韌；命中星蝕印記目標觸發 +1.15x 碎裂暴傷！',
+    desc: '引爆重力裂界並累積破韌；命中帶「印記」的敵人會引爆印記，額外 +1.15x 傷害（裂界爆專屬效果，不算連鎖反應）。',
   },
   {
     key: '3',
@@ -405,7 +405,7 @@ export const SKILL_RUNES = {
       tag: '平衡',
       name: '星蝕印記',
       color: '#f4b860',
-      pro: '穩定近戰扇形斬擊＋附加承傷 +18% 星蝕印記。',
+      pro: '穩定近戰扇形斬擊，並施加 6 秒「印記」（承傷 +18%）。',
       con: '攻擊距離較短，需貼近敵群。',
       unlockCost: null,
     },
@@ -415,7 +415,7 @@ export const SKILL_RUNES = {
       name: '三連劍氣波',
       color: '#6ceeff',
       pro: '遠程連發 3 道穿透黃金劍氣，清怪範圍大幅延伸！',
-      con: '單道威力降為 0.72x、不再附加星蝕印記，冷卻 +0.8s。',
+      con: '單道威力降為 0.72x、不再施加「印記」，冷卻 +0.8s。',
       unlockCost: { sp: 1, gold: 2600, cores: 0 },
     },
     {
@@ -423,7 +423,7 @@ export const SKILL_RUNES = {
       tag: '高風險背刺',
       name: '幻影突刺',
       color: '#ff79b0',
-      pro: '瞬移至目標身後發動必暴 2.55x 單體處決與高破韌！',
+      pro: '瞬移至目標身後發動必暴 2.55x 單體處決、高破韌並施加「印記」！',
       con: '冷卻 +1.4s，且突進後 2 秒內自身承傷 +15%（易遭反打）。',
       unlockCost: { sp: 2, gold: 5200, cores: 1 },
     },
@@ -434,8 +434,8 @@ export const SKILL_RUNES = {
       tag: '印記爆破',
       name: '碎裂新星',
       color: '#b17bff',
-      pro: '瞬發重力爆發，引爆星蝕印記造成 +1.15x 額外碎裂傷。',
-      con: '無持續控場效果，需先掛印記才發揮全力。',
+      pro: '瞬發重力爆發；命中帶「印記」的敵人時引爆印記，造成 +1.15x 額外傷害。',
+      con: '無持續控場效果，需先掛「印記」才發揮全力。',
       unlockCost: null,
     },
     {
@@ -443,8 +443,8 @@ export const SKILL_RUNES = {
       tag: '聚怪控場',
       name: '黑洞奇點',
       color: '#9d66ff',
-      pro: '生成 3.6 秒旋轉紫黑洞強力拉扯聚怪並持續絞殺！',
-      con: '冷卻 +2.2s，無法瞬爆星蝕印記、單次瞬間傷害較低。',
+      pro: '生成 3.6 秒旋轉黑洞拉扯聚怪並持續絞殺，每秒對範圍內敵人施加 1 層「凍結」！',
+      con: '冷卻 +2.2s，無法引爆「印記」、單次瞬間傷害較低；體型龐大的頭目不吃拉扯。',
       unlockCost: { sp: 1, gold: 3200, cores: 0 },
     },
     {
@@ -452,7 +452,7 @@ export const SKILL_RUNES = {
       tag: '雷暴持續',
       name: '星淵雷暴場',
       color: '#66e4ff',
-      pro: '展開 4 秒落雷領域，隨機劈落高暴擊星霆天雷！',
+      pro: '展開 4 秒落雷領域，隨機劈落高暴擊星霆天雷，被劈中的敵人會附加「感電」！',
       con: '失去破韌爆發，且敵人移出法陣外即失去傷害。',
       unlockCost: { sp: 2, gold: 5800, cores: 1 },
     },
@@ -472,7 +472,7 @@ export const SKILL_RUNES = {
       tag: '站樁反傷',
       name: '星炎荊棘盾',
       color: '#ff8a5c',
-      pro: '護盾期間每秒灼燒周遭敵人，受擊自動反射追蹤火彈！',
+      pro: '護盾期間每秒對周遭敵人施加 1 層「灼燒」，受擊自動反射追蹤火彈！',
       con: '護盾期間移動速度 -12%，冷卻 +1.5s。',
       unlockCost: { sp: 1, gold: 3000, cores: 0 },
     },
@@ -586,14 +586,14 @@ export const ITEM_ASPECTS = {
     name: '雷霆連鎖',
     icon: '⚡',
     color: '#6ceeff',
-    desc: '暴擊時釋放電弧跳躍 3 名鄰近敵人，各造成 55% 攻擊力雷傷。',
+    desc: '「感電」放電額外跳 2 個目標。',
   },
   meteor_proc: {
     id: 'meteor_proc',
     name: '星墜天罰',
     icon: '☄',
     color: '#ff945e',
-    desc: '施放主動技能時 35% 機率召喚星隕轟擊目標，造成 1.3x 範圍爆發。',
+    desc: '施放主動技能時 35% 機率召喚星隕轟擊目標，造成 1.3x 範圍爆發並施加 2 層「灼燒」。',
   },
   lifesteal: {
     id: 'lifesteal',
@@ -607,14 +607,14 @@ export const ITEM_ASPECTS = {
     name: '終焉處決',
     icon: '☠',
     color: '#ffd066',
-    desc: '對生命低於 30% 的目標傷害 +38%，擊殺返還全技能 0.9 秒冷卻。',
+    desc: '對倒地或冰封的目標傷害 +38%，擊殺返還全技能 0.9 秒冷卻。',
   },
   nova_echo: {
     id: 'nova_echo',
     name: '裂界迴響',
     icon: '◈',
     color: '#c47dff',
-    desc: '施放「裂界爆」後 0.55 秒觸發一次 65% 威力的二次餘震。',
+    desc: '施放法術（範圍）技能後 0.55 秒觸發一次 65% 威力的二次餘震。',
   },
   sentinel_overdrive: {
     id: 'sentinel_overdrive',
@@ -628,14 +628,14 @@ export const ITEM_ASPECTS = {
     name: '閃現星雷',
     icon: '✦',
     color: '#72ebff',
-    desc: '「虛空閃現」在起點布設引力星雷，引爆造成 1.45x 範圍傷害與高破韌。',
+    desc: '「虛空閃現」在起點布設引力星雷，引爆造成 1.45x 範圍傷害與高破韌，並施加 3 層「凍結」。',
   },
   frost_shatter: {
     id: 'frost_shatter',
     name: '極霜碎裂',
     icon: '❄',
     color: '#88f0ff',
-    desc: '技能命中附加極霜緩速，擊殺凍結敵人引發 0.95x 冰晶碎裂波。',
+    desc: '「碎裂」反應傷害 +50%、範圍 +30%。',
   },
 }
 
@@ -707,7 +707,7 @@ export const SHOP_ITEMS = [
 // ============================================================================
 export const BLESSINGS = [
   { id: 'atk_surge', name: '星辰破軍', icon: '⚔', color: '#ffd275', desc: '本趟爬塔攻擊力 +14%' },
-  { id: 'crit_storm', name: '雷霆狂潮', icon: '⚡', color: '#6ceeff', desc: '暴擊率 +6%、爆傷 +18%，暴擊附帶電弧' },
+  { id: 'crit_storm', name: '雷霆狂潮', icon: '⚡', color: '#6ceeff', desc: '暴擊率 +6%、爆傷 +18%，暴擊時對目標施加 1 層「感電」' },
   { id: 'dash_master', name: '時空幻步', icon: '➤', color: '#84f3ff', desc: '閃現冷卻 -25%，閃現後 2 秒暴擊 +25%' },
   { id: 'sword_aura', name: '萬劍歸宗', icon: '✦', color: '#f4b860', desc: '每第 3 次普攻斬出穿透黃金星辰劍氣！' },
   { id: 'ult_overcharge', name: '星核共振', icon: '✴', color: '#ffe07d', desc: '共鳴獲取 +35%，終極技威力 +35%' },
@@ -718,6 +718,11 @@ export const BLESSINGS = [
   { id: 'shatter_breaker', name: '崩星破韌', icon: '⬡', color: '#ff9d5c', desc: '破韌效率 +35%，破韌期間增傷 +25%' },
   { id: 'vampiric_nova', name: '星血共鳴', icon: '✚', color: '#71e0a0', desc: '擊殺敵人回復 5% 生命並獲 +3 共鳴' },
   { id: 'meteor_rain', name: '群星隕落', icon: '☄', color: '#ff6e94', desc: '每 4 秒自動降下一顆星隕轟擊敵人' },
+  // v6 keyword blessings (status / reaction build-arounds)
+  { id: 'ember_core', name: '餘燼核心', icon: '🔥', color: '#ff8a5c', desc: '「灼燒」層數上限 +2' },
+  { id: 'storm_conduit', name: '導電迴路', icon: '⚡', color: '#6ceeff', desc: '「感電」放電必定暴擊' },
+  { id: 'deep_freeze', name: '永凍寒流', icon: '❄', color: '#88f0ff', desc: '每次施加「凍結」多 +1 層' },
+  { id: 'chain_catalyst', name: '連鎖催化', icon: '✺', color: '#d49cff', desc: '連鎖反應（碎裂、引爆、超載、融解）傷害 +25%' },
 ]
 
 export const RIFT_ANOMALIES = [
@@ -769,6 +774,68 @@ export function getBossConfig(index = 1, forcedId = null) {
     if (found) return found
   }
   return BOSS_ROSTER[(Math.max(1, index) - 1) % BOSS_ROSTER.length]
+}
+
+// ============================================================================
+// v6 STATUS KEYWORDS, REACTIONS AND BOSS AFFINITIES (skills v6 phase A)
+// Runtime: mob.markTimer (印記), mob.statuses = { burn?, shock?, chill?: { stacks, timer } },
+// mob.frozenTimer (冰封), mob.stagger / stunTimer / brokenTimer (破韌).
+// ============================================================================
+export const STATUS_DEFS = {
+  mark: { id: 'mark', name: '印記', icon: '✦', color: '#d49cff', desc: '承受傷害 +18%。', maxStacks: 1, duration: 6 },
+  burn: { id: 'burn', name: '灼燒', icon: '🔥', color: '#ff8a5c', desc: '每層每秒造成 12% 攻擊力的傷害。每次施加刷新持續時間。', maxStacks: 5, duration: 4 },
+  shock: { id: 'shock', name: '感電', icon: '⚡', color: '#6ceeff', desc: '被技能命中時，向附近敵人放電（35% 攻擊力，每 0.5 秒最多一次）；層數 = 放電目標數。', maxStacks: 3, duration: 5 },
+  chill: { id: 'chill', name: '凍結', icon: '❄', color: '#88f0ff', desc: '每層減速 12%。疊滿 5 層變為冰封：一般怪定身 1.5 秒、精英 0.75 秒；頭目不會冰封，改為破韌 +20。', maxStacks: 5, duration: 4 },
+  break: { id: 'break', name: '破韌', icon: '⬡', color: '#72ebff', desc: '多數技能都會累積破韌；打滿後敵人倒地（頭目倒地 4 秒、承傷 +50%）。對倒地或冰封的目標，命中必定暴擊（處刑）。', maxStacks: 1, duration: 0 },
+}
+
+export const REACTION_DEFS = {
+  shatter: { id: 'shatter', name: '碎裂', color: '#9fe8ff', requires: ['chill', 'shock'], desc: '對已有 3 層以上「凍結」的目標施加「感電」（或反之）：以目標為中心爆炸，造成 1.6× 攻擊力範圍傷害，破韌 +25。' },
+  detonate: { id: 'detonate', name: '引爆', color: '#ffb066', requires: ['mark', 'burn'], desc: '「印記」與「灼燒」同時存在：立刻結算剩餘灼燒傷害 ×1.5，並把 2 層灼燒擴散給 10 單位內的敵人。' },
+  overload: { id: 'overload', name: '超載', color: '#ffe36c', requires: ['burn', 'shock'], desc: '「灼燒」與「感電」同時存在：造成 0.9× 攻擊力小範圍爆炸並擊退敵人，回復 8 共鳴。' },
+  melt: { id: 'melt', name: '融解', color: '#ff9fd0', requires: ['chill', 'burn'], desc: '「凍結」與「灼燒」同時存在：造成 1.2× 攻擊力傷害，目標 3 秒內承受傷害 +15%（可與「印記」疊加）。' },
+}
+
+// Numbers behind STATUS_DEFS / REACTION_DEFS (the engine reads these; tests may tweak them)
+export const STATUS_RULES = {
+  markDmgTaken: 0.18,
+  burn: { dpsPct: 0.12, tick: 0.5 },
+  shock: { dischargeMult: 0.35, interval: 0.5, range: 22 },
+  chill: { slowPerStack: 0.12, freezeNormal: 1.5, freezeElite: 0.75, bossStagger: 20 },
+  reactionCooldown: 1.0,
+  shatter: { mult: 1.6, stagger: 25, radius: 12, minChill: 3 },
+  detonate: { burnMult: 1.5, spreadStacks: 2, spreadRadius: 10, radius: 7 },
+  overload: { mult: 0.9, radius: 9, knockback: 5, resonance: 8 },
+  melt: { mult: 1.2, dmgTaken: 0.15, duration: 3, radius: 7 },
+}
+
+// Zone-boss affinities (§7). `mods` is what the engine applies:
+//   burnDmg / shockDmg x per-tick or per-discharge damage, chillSlow x slow strength and the boss
+//   freeze stagger, chillStacks x stacks gained per application, markDmgTaken = mark damage taken,
+//   shockExtraTargets = extra discharge targets, noPull = black-hole pull has no effect.
+// 'flagship' is the zone 4 boss (an arbiter variant); other boss ids are shared with the tower and
+// trials. `status` is a STATUS_DEFS key, or 'pull' for the gravity-pull immunity.
+export const BOSS_AFFINITIES = {
+  forgelord: {
+    resist: [{ status: 'burn', label: '灼燒效果 -50%', desc: '「灼燒」每層造成的傷害減半。' }],
+    weak: [{ status: 'chill', label: '凍結 2 倍累積', desc: '每次施加「凍結」獲得雙倍層數，更快累積到破韌。' }],
+    mods: { burnDmg: 0.5, chillStacks: 2 },
+  },
+  arbiter: {
+    resist: [{ status: 'shock', label: '感電效果 -50%', desc: '「感電」放電傷害減半。' }],
+    weak: [{ status: 'burn', label: '灼燒傷害 +30%', desc: '「灼燒」每層造成的傷害增加 30%。' }],
+    mods: { shockDmg: 0.5, burnDmg: 1.3 },
+  },
+  devourer: {
+    resist: [{ status: 'pull', label: '不會被拉扯', desc: '重力井／黑洞對牠無效。' }],
+    weak: [{ status: 'mark', label: '印記承傷 +30%', desc: '「印記」的承傷加成由 +18% 提高到 +30%。' }],
+    mods: { noPull: true, markDmgTaken: 0.3 },
+  },
+  flagship: {
+    resist: [{ status: 'chill', label: '凍結效果 -50%', desc: '「凍結」的減速與破韌效果減半。' }],
+    weak: [{ status: 'shock', label: '感電放電 +2 目標', desc: '「感電」放電額外跳 2 個目標。' }],
+    mods: { chillSlow: 0.5, shockExtraTargets: 2 },
+  },
 }
 
 // ============================================================================
@@ -1274,7 +1341,7 @@ export const ZONE_BOSS_CONFIG = {
   frontier_obsidian: { hpMult: 32, atkMult: 6, nameSuffix: '', goldReward: 6000, crystalReward: 900, recBossCpMult: 1.3 },
   frontier_azure: { hpMult: 37, atkMult: 5.2, nameSuffix: '', goldReward: 13000, crystalReward: 1800, recBossCpMult: 1.3 },
   frontier_crimson: { hpMult: 41, atkMult: 9.5, nameSuffix: '', goldReward: 26000, crystalReward: 3400, recBossCpMult: 1.3 },
-  frontier_emerald: { hpMult: 44, atkMult: 10.4, nameSuffix: '·旗艦型', goldReward: 46000, crystalReward: 5600, recBossCpMult: 1.3 },
+  frontier_emerald: { hpMult: 44, atkMult: 10.4, nameSuffix: '·旗艦型', affinityId: 'flagship', goldReward: 46000, crystalReward: 5600, recBossCpMult: 1.3 },
 }
 
 export const OFFLINE_REWARD_RULES = {

@@ -26,6 +26,7 @@ import {
   mobShieldAmount,
   mobShieldSourceId,
 } from './render/mobState'
+import { drawReactionFx, drawStatusPips, readMobStatus, renderMobStatusFx, statusSpriteTint } from './render/statusFx'
 
 const SPRITE_CONFIG = {
   hero: { size: 106, anchorX: 0.5, anchorY: 0.85 },
@@ -1828,16 +1829,17 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     const isAttack = (mob.attackAnim || 0) > 0
     const isHit = (mob.hitFlash || 0) > 0
     const isStunned = (mob.stunTimer || 0) > 0 || mobIsStaggered(mob) || (isBoss && mobIsBroken(mob))
-    const isFrost = (mob.frostTimer || 0) > 0
+    const stt = readMobStatus(mob)
+    const isFrozen = stt.frozen
     const isPhase2 = isBoss && (mob.phase || 1) >= 2
     const bossId = isBoss ? getBossArchetype(mob) : null
     const speed = Math.hypot(mob.vx || 0, mob.vy || 0)
-    const isMoving = speed > 0.45 && !isWindup && !isStunned
+    const isMoving = speed > 0.45 && !isWindup && !isStunned && !isFrozen
 
     // Base art for the kind (borrowed + tinted for kinds without their own art), then the pose image if one exists.
     const kindTex = resolveKindTexture(textures, mob.kind)
     if (!kindTex) continue
-    const posePick = selectPoseTexture(textures, kindTex.key, kindTex.tex, getMobPose(mob), st, time)
+    const posePick = selectPoseTexture(textures, kindTex.key, kindTex.tex, isFrozen ? null : getMobPose(mob), st, time)
     const tex = posePick.tex
     const borrowedTint = kindTex.tint
     const isStaggered = mobIsStaggered(mob)
@@ -1865,7 +1867,9 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
       syMul *= 2 - impShimmer
     }
 
-    if (isStunned) {
+    if (isFrozen) {
+      // Iced over: held perfectly still (no bob, lean, wobble or knockback)
+    } else if (isStunned) {
       rot = Math.sin(time * 17) * 0.1
       oy = Math.sin(time * 6) * 1.5 * s
       sxMul *= 0.96
@@ -1976,7 +1980,9 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     // Renderer-tracked reactions: directional knockback + squash, crit punch, lean, spawn-in
     const hitAmt = st ? st.hit : isHit ? 1 : 0
     const critAmt = st ? st.crit : 0
-    if (st && hitAmt > 0) {
+    if (isFrozen) {
+      // no hit reaction motion while frozen (the white hit flash overlay below still plays)
+    } else if (st && hitAmt > 0) {
       const kb = hitAmt * hitAmt
       ox += st.hitDx * kb * (isBoss ? 4 : 9) * s
       oy += st.hitDy * kb * 3 * s
@@ -1992,7 +1998,7 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
       sxMul *= pop
       syMul *= pop
     }
-    if (st && isMoving && !isBoss) {
+    if (st && isMoving && !isBoss && !isFrozen) {
       rot += st.lean * 0.07
     }
     let spawnAlpha = 1
@@ -2023,17 +2029,18 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     }
 
     let tint = 0xffffff
-    if (isHit) tint = isImp ? 0xffffff : 0xffdde8
+    if (isFrozen) tint = 0xb8e6ff
+    else if (isHit) tint = isImp ? 0xffffff : 0xffdde8
     else if (isBroken) tint = 0x7d8aa6
     else if (isStaggered) tint = 0xc9b4ff
     else if (isStunned) tint = 0x99b8d9
-    else if (isFrost) tint = 0x90ebff
     else if (isImp) tint = 0xffe37a
     else if (isWindup) tint = isBoss ? (bossId === 'arbiter' ? 0xc4f2ff : 0xff9ec2) : 0xffe4a8
     else if (isPhase2) tint = bossId === 'arbiter' ? 0xb5eeff : bossId === 'devourer' ? 0xff7eb6 : 0xffb3c8
     else if (isBoss) tint = bossId === 'arbiter' ? 0x9ee8ff : bossId === 'devourer' ? 0xff9bc2 : 0xffffff
     else if (borrowedTint != null) tint = borrowedTint
     if (isEnraged && !isHit && !isBroken) tint = mixTint(tint, 0xff4a4a, 0.35 + Math.sin(time * 9) * 0.12)
+    if (!isFrozen && (stt.burn > 0 || stt.shock > 0 || stt.chill > 0)) tint = statusSpriteTint(tint, stt, time)
 
     // Pose change: brief pop, and the outgoing pose fades out on top
     if (posePick.pop > 0) {
@@ -2080,6 +2087,20 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
         cfg.anchorY,
         mob.y + 0.0005,
         { tint, alpha: posePick.fade * spawnAlpha, rotation: rot, skewX }
+      )
+    }
+    // Frozen: cold additive sheen over the held sprite (the ice shell is drawn in renderMobStatusFx)
+    if (isFrozen) {
+      spritePool.acquire(
+        tex,
+        mp.x + ox,
+        mp.y + oy,
+        baseScale * flip * sxMul * 1.03,
+        baseScale * syMul * 1.03,
+        cfg.anchorX,
+        cfg.anchorY,
+        mob.y + 0.0015,
+        { tint: 0x9fe0ff, alpha: 0.38 + Math.sin(time * 5 + i) * 0.06, rotation: rot, skewX, blendMode: 'add' }
       )
     }
     // Enrage: hot additive rim
@@ -2489,11 +2510,8 @@ function renderActors(g, w, h, engine, time, textures = {}) {
         drawSegmentedArc(g, p.x, p.y + 6 * s, rx, ry, time * 2.2, Math.PI * 2 + time * 2.2, mob.affix.color, 2.2 * s, 0.85, 16)
       }
 
-      // Frost chill crystal ring at feet when frostTimer > 0
-      if ((mob.frostTimer || 0) > 0) {
-        const fxR = (mob.kind === 'boss' ? 50 : 24) * s
-        drawSegmentedArc(g, p.x, p.y + 4 * s, fxR, fxR * 0.44, -time * 2.6, Math.PI * 2 - time * 2.6, '#90ebff', 2 * s, 0.85, 12)
-      }
+      // Chill/frozen visuals are drawn by renderMobStatusFx (render/statusFx.js);
+      // the engine's legacy frostTimer only mirrors the chill timer now.
 
       if (hasMobTex) {
         // Treasure Imp floating golden crown + sparkles over gold-tinted sprite
@@ -2967,6 +2985,8 @@ function renderVfx(g, w, h, engine, time) {
         drawSegmentedArc(g, p.x, p.y, crRx * 1.08, crRy * 1.08, blast * 2.5, blast * 2.5 + Math.PI * 2, '#ff5c38', 2.4 * scaleFactor, bFade * 0.8, 16)
         drawFourPointStar(g, p.x, p.y, 28 * scaleFactor * bFade, 6 * scaleFactor, blast * 2, '#fff5cc', bFade)
       }
+    } else if (kind === 'reaction') {
+      drawReactionFx(g, fx, p, w, h, scaleFactor, progress)
     } else if (kind === 'ult' || kind === 'ultCircle' || kind === 'magicCircle' || kind === 'judgment') {
       // Full-arena ultimate magic circle
       const rWorld = fx.radius || 38
@@ -3078,21 +3098,9 @@ function renderWorldUi(hpG, floatPool, labelPool, w, h, engine, time) {
       hpG.rect(bx, sy2, barW * stagRatio, sh2).fill({ color: (m.stunTimer || 0) > 0 ? 0xfff0a0 : 0xf4c556, alpha: 0.96 })
     }
 
-    // Purple Eclipse Mark diamond (markTimer > 0)
-    if ((m.markTimer || 0) > 0) {
-      const markY = uiTopY - 12 * scaleFactor
-      const pulse = 1 + Math.sin(time * 7) * 0.15
-      const r = 6.2 * scaleFactor * pulse
-      drawPolygon(
-        hpG,
-        [[mp.x, markY - r], [mp.x + r * 0.78, markY], [mp.x, markY + r], [mp.x - r * 0.78, markY]],
-        '#b96eff',
-        0.95,
-        '#f2dcff',
-        1.2
-      )
-      uiTopY = markY - 8 * scaleFactor
-    }
+    // Status pips (mark / burn / shock / chill / frozen) above the bars
+    const stt = readMobStatus(m)
+    if (stt.any) uiTopY = drawStatusPips(hpG, mp.x, uiTopY, scaleFactor, time, stt)
 
     if (isImp) {
       labelPool.acquire('★ 虛空星盜', mp.x, uiTopY - 10 * scaleFactor, {
@@ -4146,7 +4154,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       glowGraphics.blendMode = 'add'
       const spriteLayer = new Container()
       spriteLayer.sortableChildren = true
-      const spritePool = new SpritePool(spriteLayer, 180)
+      const spritePool = new SpritePool(spriteLayer, 200)
       const textures = {}
       const anim = new ActorAnimator()
       let lastSceneKey = ''
@@ -4260,6 +4268,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           renderSprites(spritePool, textures, width, height, eng, time, anim)
           renderShadows(shadowGraphics, width, height, eng, anim)
           renderActors(actorGraphics, width, height, eng, time, textures)
+          renderMobStatusFx(vfxGraphics, actorGraphics, width, height, eng, time)
           renderVfx(vfxGraphics, width, height, eng, time)
           renderSpawnPortals(vfxGraphics, width, height, eng, anim, time)
           renderDeathFx(vfxGraphics, width, height, eng, anim)

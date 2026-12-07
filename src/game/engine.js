@@ -27,9 +27,17 @@
 // Floating texts: cat 'dmg' | 'crit' | 'heal' | 'status'  (loot never floats; see lootFeed)
 //   status texts merge: count (n) and baseText.
 // lootFeed: [{ id, text, color, rarity, kind, time, ttl }] newest first, max 8, ttl 6 s.
+//
+// v6 phase A: statuses and reactions (constants.js STATUS_DEFS / REACTION_DEFS / BOSS_AFFINITIES)
+//   mob.markTimer (印記, s); mob.statuses = { burn?, shock?, chill?: { stacks, timer } } (a key is
+//   deleted when it expires); mob.frozenTimer (>0 = 冰封, s); mob.meltTimer (融解 +15% dmg taken, s);
+//   mob.affinityId (boss affinity key or null). Reactions push a vfx
+//   { type: 'reaction', reaction: 'shatter'|'detonate'|'overload'|'melt', x, y, radius, color, duration }
+//   and a status floating text. Shock discharges reuse the 'lightning' vfx type.
 // ============================================================================
 import {
   BLESSINGS,
+  BOSS_AFFINITIES,
   BOSS_ROSTER,
   ECONOMY,
   EXPLORE_DROPS,
@@ -49,12 +57,15 @@ import {
   MOB_TEMPLATES,
   OFFLINE_REWARD_RULES,
   RARITIES,
+  REACTION_DEFS,
   RIFT_ANOMALIES,
   SET_CRAFT_MATERIAL,
   SHOP_ITEMS,
   SKILLS,
   SKILL_RUNES,
   STAGE_MODES,
+  STATUS_DEFS,
+  STATUS_RULES,
   TRIAL_MODES,
   WORLD_BOUNDS,
   ZONE_BOSS_CONFIG,
@@ -88,6 +99,8 @@ import {
 } from './idle.js'
 import { applySaveData, buildSavePayload, clearSave, defaultZoneProgress, readSave, writeSave } from './save.js'
 
+const NO_MODS = Object.freeze({})
+const REACTION_ORDER = ['shatter', 'detonate', 'overload', 'melt']
 const MAX_PARTICLES = 300
 const MAX_FLOATING_TEXTS = 44
 const MAX_LOOT_FEED = 8
@@ -210,6 +223,7 @@ export class GameEngine {
     this._expertSkill = 0.8 // expert stand-in: chance to handle each telegraph correctly
     this._expertRolls = {}
     this._bossFightTime = 0
+    this._lastStatusId = null // last status the hero applied (Fleet 4pc summons copy it)
 
     // Run-scoped Tower blessings (reset when returning to Hub)
     this.blessings = {}
@@ -476,10 +490,6 @@ export class GameEngine {
         set.add(item.aspect)
       }
     }
-    const counts = this._getGearSetCounts()
-    if ((counts.storm || 0) >= 4 || this._getBlessingStacks('crit_storm') > 0) {
-      set.add('chain_lightning')
-    }
     return set
   }
 
@@ -592,7 +602,6 @@ export class GameEngine {
     // Multipliers & Trade-off Cons
     let atkMult = 1 + (this.guildBuffLevels.atkAura || 0) * 0.04
     atkMult *= 1 + this._getBlessingStacks('atk_surge') * 0.14
-    if (blood2) atkMult *= 1.18
     if (this._hasCombatElixir('elixir_fury')) atkMult *= 1.22
 
     let combatAtkBonus = 1.0
@@ -618,7 +627,7 @@ export class GameEngine {
     const critStormStacks = this._getBlessingStacks('crit_storm')
     const anomalyCrit = this.anomalyId === 'crit_festival' ? 12 : 0
     const staticCrit = clamp(
-      8 + eqCrit + critArrayLvl * 1.5 + critStormStacks * 6 + anomalyCrit + (storm2 ? 10 : 0),
+      8 + eqCrit + critArrayLvl * 1.5 + critStormStacks * 6 + anomalyCrit,
       5,
       75
     )
@@ -632,8 +641,7 @@ export class GameEngine {
       critStormStacks * 0.18 +
       anomalyCritMult +
       (this._hasCombatElixir('elixir_fury') ? 0.25 : 0) +
-      (this._bloodFuryTimer > 0 ? 0.35 : 0) +
-      (blood4 && isLowHp ? 0.3 : 0) -
+      (this._bloodFuryTimer > 0 ? 0.35 : 0) -
       (bastion4 ? 0.18 : 0) // Bastion 4pc Con: -18% critMult
     const critMult = Number(Math.max(1.2, rawCritMult).toFixed(2))
 
@@ -663,15 +671,25 @@ export class GameEngine {
     if (this._hasAspect('lifesteal')) lifestealPct += 0.05
     if (this._bloodFuryTimer > 0) lifestealPct += 0.09
 
-    const skillDmgMult = 1 + (storm2 ? 0.14 : 0)
+    const skillDmgMult = 1 + (storm2 ? 0.1 : 0)
     const basicDmgMult = fleet2 ? 0.85 : 1.0 // Fleet 2pc Con: -15% basic attack dmg
     const skill1DmgMult = fleet4 ? 0.85 : 1.0 // Fleet 4pc Con: -15% skill 1 dmg
     const summonDmgMult = (fleet2 ? 1.32 : 1.0) * (1 + this._getBlessingStacks('sentinel_fleet') * 0.22)
     const summonCapBonus = (fleet4 ? 1 : 0) + this._getBlessingStacks('sentinel_fleet')
-    const summonDurMult = fleet4 ? 1.35 : 1.0
-    const lowHpDmgMult = blood4 && isLowHp ? 1.32 : 1.0
-    const staggerMult = 1 + this._getBlessingStacks('shatter_breaker') * 0.35 + (bastion4 && isShielded ? 0.45 : 0)
-    const bastionThornsActive = bastion4 && isShielded
+    const summonDurMult = 1.0
+    const lowHpDmgMult = 1.0
+    const staggerMult = 1 + this._getBlessingStacks('shatter_breaker') * 0.35 + (bastion4 ? 0.45 : 0)
+    const bastionThornsActive = false // v6: Bastion 4pc no longer has a thorns pulse
+    // v6 status / reaction modifiers
+    const burnCapBonus = (blood2 ? 2 : 0) + this._getBlessingStacks('ember_core') * 2
+    const dischargeDmgMult = storm2 ? 1.4 : 1.0 // Storm 2pc: discharge +40%
+    const dischargeCrit = this._getBlessingStacks('storm_conduit') > 0
+    const chillStackBonus = this._getBlessingStacks('deep_freeze')
+    const reactionDmgMult = 1 + this._getBlessingStacks('chain_catalyst') * 0.25
+    const bloodReactionMult = blood4 && isLowHp ? 1.6 : 1.0 // Blood 4pc: detonate / melt +60% below 55% HP
+    const stormOverloadOnCrit = storm4
+    const bastionChillOnDefense = bastion4
+    const fleetStatusShare = fleet4
 
     const cp = Math.round(atk * 3.4 + maxHp * 0.42 + def * 3.0 + critChance * 14 + haste * 10 + (critMult - 1) * 120)
 
@@ -705,6 +723,15 @@ export class GameEngine {
       lowHpDmgMult,
       staggerMult,
       bastionThornsActive,
+      burnCapBonus,
+      dischargeDmgMult,
+      dischargeCrit,
+      chillStackBonus,
+      reactionDmgMult,
+      bloodReactionMult,
+      stormOverloadOnCrit,
+      bastionChillOnDefense,
+      fleetStatusShare,
       totalKills: this.statsTotals.totalKills,
       bossesSlain: this.statsTotals.bossesSlain,
       maxCombo: this.statsTotals.maxCombo,
@@ -1253,6 +1280,13 @@ export class GameEngine {
     return { stored: true, salvaged: true, crystals: c, removed }
   }
 
+  // { resist: [{status,label,desc}], weak: [{status,label,desc}] } for a boss affinity id (or empty lists)
+  getBossAffinity(affinityId) {
+    const a = BOSS_AFFINITIES[affinityId]
+    if (!a) return { resist: [], weak: [] }
+    return { resist: a.resist.map((r) => ({ ...r })), weak: a.weak.map((w) => ({ ...w })) }
+  }
+
   getZoneBossInfo(zoneId) {
     const zone = this._getZone(zoneId)
     if (!zone) return null
@@ -1272,6 +1306,7 @@ export class GameEngine {
       bossName: `${bossCfg.name}${cfg.nameSuffix || ''}`,
       trophyId: zone.trophyMaterial,
       recCp: Math.round(zone.recCp * (cfg.recBossCpMult || 1.3)),
+      affinity: this.getBossAffinity(cfg.affinityId || zone.bossId),
     }
   }
 
@@ -1321,6 +1356,7 @@ export class GameEngine {
     const boss = this._spawnMob('boss', bossX, bossY, {
       scaleMode: 'zone_boss',
       forcedBossId: zone.bossId,
+      affinityId: cfg.affinityId || zone.bossId,
       hpMult: cfg.hpMult,
       atkMult: cfg.atkMult,
     })
@@ -1735,9 +1771,19 @@ export class GameEngine {
       stagger: maxStagger,
       maxStagger,
       stunTimer: 0,
-      frostTimer: 0,
+      frostTimer: 0, // legacy mirror of the chill timer (renderer tint), see _tickMobStatuses
       phase: 1,
       markTimer: 0,
+      // v6 statuses
+      statuses: {},
+      frozenTimer: 0,
+      meltTimer: 0,
+      affinityId: kind === 'boss' && !opts.zoneElite ? opts.affinityId || bossId : null,
+      _reactCd: {},
+      _shockCd: 0,
+      _burnTick: 0,
+      _dotText: 0,
+      _dotTextTimer: 0,
       hitFlash: 0,
       radius: tpl.radius * (opts.scale || 1.0),
       attackAnim: 0,
@@ -2353,7 +2399,7 @@ export class GameEngine {
 
   // ==================== DAMAGE & COMBAT ====================
 
-  _dropMeteorAt(x, y, mult = 1.3, color = '#ff945e', radius = 12) {
+  _dropMeteorAt(x, y, mult = 1.3, color = '#ff945e', radius = 12, burnStacks = 0) {
     this._spawnVfx({
       type: 'meteor',
       x,
@@ -2367,42 +2413,14 @@ export class GameEngine {
     soundEngine.playNova()
     for (const mob of this.mobs) {
       if (mob.alive && dist(x, y, mob.x, mob.y) <= radius + mob.radius) {
-        this._damageMob(mob, mult, { isSkill: true, isProc: true, staggerDmg: 16, color })
+        this._damageMob(mob, mult, {
+          isSkill: true,
+          isProc: true,
+          staggerDmg: 16,
+          color,
+          statuses: burnStacks > 0 ? { burn: burnStacks } : null,
+        })
       }
-    }
-  }
-
-  _triggerChainLightning(sourceMob) {
-    const candidates = this.mobs
-      .filter((m) => m.alive && m.id !== sourceMob.id && dist(sourceMob.x, sourceMob.y, m.x, m.y) <= 21)
-      .sort((a, b) => dist(sourceMob.x, sourceMob.y, a.x, a.y) - dist(sourceMob.x, sourceMob.y, b.x, b.y))
-      .slice(0, 3)
-
-    if (candidates.length === 0) return
-
-    soundEngine.playLightning()
-    let prevX = sourceMob.x
-    let prevY = sourceMob.y
-    for (const target of candidates) {
-      const pts = this._buildLightningPoints(prevX, prevY, target.x, target.y, 6, 2.0)
-      this._spawnVfx({
-        type: 'lightning',
-        x: prevX,
-        y: prevY,
-        x2: target.x,
-        y2: target.y,
-        points: pts,
-        color: '#6ceeff',
-        duration: 0.28,
-      })
-      this._damageMob(target, 0.55, {
-        isSkill: true,
-        isProc: true,
-        staggerDmg: 4,
-        color: '#6ceeff',
-      })
-      prevX = target.x
-      prevY = target.y
     }
   }
 
@@ -2424,6 +2442,9 @@ export class GameEngine {
       isUlt = false,
       srcX = null,
       srcY = null,
+      statuses: applyStatuses = null, // { burn: 1, shock: 1, chill: 2, mark: 1 } applied after the hit
+      isReaction = false, // reaction explosion: never discharges / applies statuses / chains
+      isDischarge = false, // shock discharge: never discharges / applies statuses / chains
     } = {}
   ) {
     if (!mob || !mob.alive || this.scene !== 'combat') return 0
@@ -2434,13 +2455,17 @@ export class GameEngine {
     const stats = this._computeStats()
     const rankInfo = getComboRank(this.combo)
     const comboMult = 1 + rankInfo.bonusPct / 100
-    const markMult = mob.markTimer > 0 ? 1.18 : 1.0
+    const mods = this._getAffinityMods(mob)
+    const markMult = mob.markTimer > 0 ? 1 + (mods.markDmgTaken ?? STATUS_RULES.markDmgTaken) : 1.0
+    const meltMult = mob.meltTimer > 0 ? 1 + STATUS_RULES.melt.dmgTaken : 1.0
+    const downed = this._isDowned(mob) // 處刑: broken / stunned / frozen targets always crit
+    const hadShock = Boolean(mob.statuses && mob.statuses.shock)
     const shatterStacks = this._getBlessingStacks('shatter_breaker')
     const BA = MOB_ATTACKS.boss
     const stunMult = mob.brokenTimer > 0
       ? BA.brokenDmgTaken + shatterStacks * 0.25
       : mob.stunTimer > 0 ? 1.45 + shatterStacks * 0.25 : 1.0
-    const executeMult = this._hasAspect('execute') && mob.hp < mob.maxHp * 0.3 ? 1.38 : 1.0
+    const executeMult = this._hasAspect('execute') && downed ? 1.38 : 1.0
     const staggeredMult = mob.staggeredTimer > 0 ? MOB_ATTACKS.hound.staggerDmgTaken : 1.0
     const ultBrokenMult = isUlt && mob.brokenTimer > 0 ? BA.brokenUltBonus : 1.0
     // Guardian frontal guard (dropped while stunned): hits from the guarded side are reduced
@@ -2463,14 +2488,14 @@ export class GameEngine {
     if (isSkill1) sourceMult *= stats.skill1DmgMult
 
     const effectiveCritChance = clamp(stats.critChance + bonusCritChance, 0, 100)
-    const isCrit = guaranteedCrit || isCounter || Math.random() * 100 < effectiveCritChance
+    const isCrit = guaranteedCrit || isCounter || downed || Math.random() * 100 < effectiveCritChance
     const critFactor = isCrit ? stats.critMult : 1.0
     const variance = 0.94 + Math.random() * 0.12
 
     const dmg = Math.max(
       1,
       Math.round(
-        stats.atk * mult * sourceMult * comboMult * markMult * stunMult * executeMult * critFactor * variance *
+        stats.atk * mult * sourceMult * comboMult * markMult * meltMult * stunMult * executeMult * critFactor * variance *
           staggeredMult * ultBrokenMult * guardMult
       )
     )
@@ -2491,14 +2516,6 @@ export class GameEngine {
     mob.hurtTimer = 0.18
     if (isCrit && mob.kind === 'boss' && !isProc) this._hitStop()
 
-    if (applyMark) {
-      mob.markTimer = Math.max(mob.markTimer, 6.0)
-    }
-
-    if (isSkill && !isProc && this._hasAspect('frost_shatter')) {
-      mob.frostTimer = Math.max(mob.frostTimer || 0, 2.5)
-    }
-
     // Lifesteal (Blood 2pc +5%, Lifesteal Aspect +5% with shield overflow, Blood Fury +9%)
     if (stats.lifestealRate > 0 && !this.hero.isDead) {
       const healRaw = Math.max(1, Math.round(dmg * stats.lifestealRate))
@@ -2517,27 +2534,7 @@ export class GameEngine {
     }
 
     // Stagger mechanic (boosted by Shatter Breaker blessing & Bastion 4pc while shielded)
-    const finalStagger = staggerDmg * stats.staggerMult
-    if (mob.stunTimer <= 0 && mob.maxStagger > 0 && finalStagger > 0) {
-      mob.stagger = Math.max(0, mob.stagger - finalStagger)
-      if (mob.stagger <= 0) {
-        if (mob.kind === 'boss') {
-          // Boss break window: stunned, takes extra damage; an ultimate now hits even harder
-          mob.stunTimer = BA.brokenDuration
-          mob.brokenTimer = BA.brokenDuration
-          mob.windupTimer = 0
-          this.telegraphs = this.telegraphs.filter((t) => t.ownerId !== mob.id)
-          this._spawnFloatingText('⚡ 破韌！頭目倒地', mob.x, mob.y - mob.radius - 3.5, '#72ebff', 18, true, true, 'status')
-          this._notify('頭目破韌！4 秒內承受傷害 +50%，此時施放終極技威力 +50%！', '#72ebff')
-        } else {
-          mob.stunTimer = 2.1
-          this._spawnFloatingText('⚡ 護韌擊破！', mob.x, mob.y - mob.radius - 3.5, '#72ebff', 17, true, true, 'status')
-        }
-        this._spawnParticles(mob.x, mob.y, 18, '#72ebff', 'diamond', 24)
-        this._addShake(0.45)
-        this._hitStop(MOB_ATTACKS.hitStop * 1.2)
-      }
-    }
+    this._applyStaggerDamage(mob, staggerDmg * stats.staggerMult)
 
     // Boss Phase 2 transition at <= 50% HP
     if (mob.kind === 'boss' && mob.phase === 1 && mob.hp > 0 && mob.hp <= mob.maxHp * 0.5) {
@@ -2589,14 +2586,337 @@ export class GameEngine {
     this._spawnParticles(mob.x, mob.y, isCrit ? 8 : 4, textColor, isCrit ? 'spark' : 'dot', isCrit ? 19 : 13)
     soundEngine.playHit(isCrit)
 
-    if (isCrit && !isProc && this._hasAspect('chain_lightning')) {
-      this._triggerChainLightning(mob)
+    if (mob.hp > 0 && !isReaction && !isDischarge) {
+      // 1) 感電 discharge: a skill hit on a target that was shocked before the hit
+      if (isSkill && hadShock) this._dischargeShock(mob)
+      // 2) statuses applied by this hit (can trigger reactions)
+      if (applyMark) this._applyStatus(mob, 'mark', 1, { record: !isSummon })
+      if (applyStatuses) {
+        for (const sid of Object.keys(applyStatuses)) {
+          if (mob.alive) this._applyStatus(mob, sid, applyStatuses[sid], { record: !isSummon })
+        }
+      }
+      if (isCrit && !isProc && mob.alive && this._getBlessingStacks('crit_storm') > 0) {
+        this._applyStatus(mob, 'shock', 1, { record: !isSummon })
+      }
+      // Fleet 4pc: summon attacks carry the last status the hero applied
+      if (isSummon && mob.alive && stats.fleetStatusShare && this._lastStatusId) {
+        this._applyStatus(mob, this._lastStatusId, 1, { record: false })
+      }
+      // Storm 4pc: crit on a shocked target triggers Overload even without burn
+      if (isCrit && mob.alive && stats.stormOverloadOnCrit && mob.statuses.shock) {
+        this._triggerReaction(mob, 'overload', { forced: true })
+      }
     }
 
     if (mob.hp <= 0) {
       this._handleMobDeath(mob)
     }
     return dmg
+  }
+
+  // ==================== v6 STATUSES, REACTIONS ====================
+
+  // HUD copy of a mob's statuses: { burn?: { stacks, timer }, shock?, chill? } (timer in seconds, 1 decimal)
+  _statusSnapshot(mob) {
+    const out = {}
+    for (const id of Object.keys(mob.statuses || {})) {
+      const st = mob.statuses[id]
+      if (st) out[id] = { stacks: st.stacks, timer: Number(st.timer.toFixed(1)) }
+    }
+    return out
+  }
+
+  _getAffinityMods(mob) {
+    return (mob && mob.affinityId && BOSS_AFFINITIES[mob.affinityId]?.mods) || NO_MODS
+  }
+
+  // 倒地 / 冰封: stagger-break stun, boss broken window, hound miss stagger, frozen
+  _isDowned(mob) {
+    return mob.stunTimer > 0 || mob.brokenTimer > 0 || mob.frozenTimer > 0 || mob.staggeredTimer > 0
+  }
+
+  // Shared stagger-bar damage (damage hits, reactions, boss freeze). amount is already scaled.
+  _applyStaggerDamage(mob, finalStagger) {
+    const BA = MOB_ATTACKS.boss
+    if (mob.stunTimer <= 0 && mob.maxStagger > 0 && finalStagger > 0) {
+      mob.stagger = Math.max(0, mob.stagger - finalStagger)
+      if (mob.stagger <= 0) {
+        if (mob.kind === 'boss') {
+          // Boss break window: stunned, takes extra damage; an ultimate now hits even harder
+          mob.stunTimer = BA.brokenDuration
+          mob.brokenTimer = BA.brokenDuration
+          mob.windupTimer = 0
+          this.telegraphs = this.telegraphs.filter((t) => t.ownerId !== mob.id)
+          this._spawnFloatingText('⚡ 破韌！頭目倒地', mob.x, mob.y - mob.radius - 3.5, '#72ebff', 18, true, true, 'status')
+          this._notify('頭目破韌！4 秒內承受傷害 +50%，此時施放終極技威力 +50%！', '#72ebff')
+        } else {
+          mob.stunTimer = 2.1
+          this._spawnFloatingText('⚡ 護韌擊破！', mob.x, mob.y - mob.radius - 3.5, '#72ebff', 17, true, true, 'status')
+        }
+        this._spawnParticles(mob.x, mob.y, 18, '#72ebff', 'diamond', 24)
+        this._addShake(0.45)
+        this._hitStop(MOB_ATTACKS.hitStop * 1.2)
+      }
+    }
+  }
+
+  // Applies a status (mark | burn | shock | chill) and resolves any reaction it completes.
+  // opts.noReact: skip reactions (burn spread); opts.record: remember it as "last status applied".
+  _applyStatus(mob, id, stacks = 1, { noReact = false, record = true } = {}) {
+    if (!mob || !mob.alive || !(stacks > 0) || mob.invulnTimer > 0) return false
+    if (!mob.statuses) mob.statuses = {}
+    const stats = this._computeStats()
+    const mods = this._getAffinityMods(mob)
+    const SR = STATUS_RULES
+    if (id === 'mark') {
+      mob.markTimer = Math.max(mob.markTimer, STATUS_DEFS.mark.duration)
+    } else if (id === 'burn') {
+      const cap = STATUS_DEFS.burn.maxStacks + stats.burnCapBonus
+      const cur = mob.statuses.burn
+      mob.statuses.burn = { stacks: Math.min(cap, (cur ? cur.stacks : 0) + stacks), timer: STATUS_DEFS.burn.duration }
+      if (!cur) mob._burnTick = SR.burn.tick
+    } else if (id === 'shock') {
+      const cur = mob.statuses.shock
+      mob.statuses.shock = {
+        stacks: Math.min(STATUS_DEFS.shock.maxStacks, (cur ? cur.stacks : 0) + stacks),
+        timer: STATUS_DEFS.shock.duration,
+      }
+    } else if (id === 'chill') {
+      if (mob.frozenTimer > 0) return false // already frozen: no further chill
+      const add = Math.round((stacks + stats.chillStackBonus) * (mods.chillStacks || 1))
+      const cur = mob.statuses.chill
+      mob.statuses.chill = {
+        stacks: Math.min(STATUS_DEFS.chill.maxStacks, (cur ? cur.stacks : 0) + add),
+        timer: STATUS_DEFS.chill.duration,
+      }
+    } else {
+      return false
+    }
+    if (record) this._lastStatusId = id
+    if (!noReact) this._checkReactions(mob, id)
+    if (id === 'chill' && mob.alive && mob.statuses.chill && mob.statuses.chill.stacks >= STATUS_DEFS.chill.maxStacks) {
+      this._applyFreeze(mob)
+    }
+    return true
+  }
+
+  // Reaction priority when one application completes several: shatter > detonate > overload > melt
+  _checkReactions(mob, appliedId) {
+    const st = mob.statuses
+    const has = { mark: mob.markTimer > 0, burn: Boolean(st.burn), shock: Boolean(st.shock), chill: Boolean(st.chill) }
+    for (const rid of REACTION_ORDER) {
+      const req = REACTION_DEFS[rid].requires
+      if (!req.includes(appliedId)) continue
+      if (!req.every((k) => has[k])) continue
+      if (rid === 'shatter' && st.chill.stacks < STATUS_RULES.shatter.minChill) continue
+      if ((mob._reactCd[rid] || 0) > 0) continue
+      this._triggerReaction(mob, rid)
+      return true
+    }
+    return false
+  }
+
+  // forced: Storm 4pc overload (needs only 感電). Consumes both statuses and starts the 1 s cooldown.
+  _triggerReaction(mob, rid, { forced = false } = {}) {
+    if (!mob.alive || (mob._reactCd[rid] || 0) > 0) return false
+    const R = STATUS_RULES
+    const def = REACTION_DEFS[rid]
+    const stats = this._computeStats()
+    const st = mob.statuses
+    mob._reactCd[rid] = R.reactionCooldown
+    let rMult = stats.reactionDmgMult
+    if (rid === 'detonate' || rid === 'melt') rMult *= stats.bloodReactionMult
+    const x = mob.x
+    const y = mob.y
+    const common = { isSkill: true, isProc: true, isReaction: true, color: def.color }
+    let radius = 8
+
+    if (rid === 'shatter') {
+      const aspect = this._hasAspect('frost_shatter')
+      radius = R.shatter.radius * (aspect ? 1.3 : 1)
+      delete st.chill
+      delete st.shock
+      const mult = R.shatter.mult * (aspect ? 1.5 : 1) * rMult
+      for (const other of this.mobs.slice()) {
+        if (other.alive && dist(x, y, other.x, other.y) <= radius + other.radius) {
+          this._damageMob(other, mult, { ...common, staggerDmg: R.shatter.stagger })
+        }
+      }
+    } else if (rid === 'detonate') {
+      radius = R.detonate.radius
+      const burn = st.burn
+      const remaining = burn ? R.burn.dpsPct * burn.stacks * burn.timer : 0
+      const burnMod = this._getAffinityMods(mob).burnDmg ?? 1
+      mob.markTimer = 0
+      delete st.burn
+      this._damageMob(mob, Math.max(0.2, remaining * R.detonate.burnMult * burnMod) * rMult, { ...common, staggerDmg: 6 })
+      for (const other of this.mobs) {
+        if (other.alive && other.id !== mob.id && dist(x, y, other.x, other.y) <= R.detonate.spreadRadius + other.radius) {
+          this._applyStatus(other, 'burn', R.detonate.spreadStacks, { noReact: true, record: false })
+        }
+      }
+      radius = R.detonate.spreadRadius
+    } else if (rid === 'overload') {
+      radius = R.overload.radius
+      delete st.shock
+      if (!forced || st.burn) delete st.burn
+      this._gainResonance(R.overload.resonance)
+      for (const other of this.mobs.slice()) {
+        if (other.alive && dist(x, y, other.x, other.y) <= radius + other.radius) {
+          this._damageMob(other, R.overload.mult * rMult, { ...common, staggerDmg: 8 })
+          if (other.alive && other.kind !== 'boss') {
+            const ang = Math.atan2(other.y - y, other.x - x)
+            other.x = clamp(other.x + Math.cos(ang) * R.overload.knockback, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
+            other.y = clamp(other.y + Math.sin(ang) * R.overload.knockback, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
+          }
+        }
+      }
+    } else if (rid === 'melt') {
+      radius = R.melt.radius
+      delete st.chill
+      delete st.burn
+      this._damageMob(mob, R.melt.mult * rMult, { ...common, staggerDmg: 8 })
+      if (mob.alive) mob.meltTimer = R.melt.duration
+    }
+
+    soundEngine.playNova()
+    this._addShake(0.3)
+    this._spawnVfx({ type: 'reaction', reaction: rid, x, y, radius, color: def.color, duration: 0.55 })
+    this._spawnParticles(x, y, 14, def.color, 'diamond', 22)
+    this._spawnFloatingText(`${def.name}！`, x, y - mob.radius - 4, def.color, 16, true, false, 'status')
+    return true
+  }
+
+  _applyFreeze(mob) {
+    const mods = this._getAffinityMods(mob)
+    delete mob.statuses.chill
+    if (mob.kind === 'boss') {
+      // Bosses never freeze: the cold shock breaks their poise instead
+      const stats = this._computeStats()
+      this._applyStaggerDamage(mob, STATUS_RULES.chill.bossStagger * (mods.chillSlow ?? 1) * stats.staggerMult)
+      this._spawnFloatingText('❄ 寒潮衝擊！', mob.x, mob.y - mob.radius - 4, '#88f0ff', 15, true, false, 'status')
+    } else {
+      mob.frozenTimer = mob.affix ? STATUS_RULES.chill.freezeElite : STATUS_RULES.chill.freezeNormal
+      mob.windupTimer = 0
+      this.telegraphs = this.telegraphs.filter((t) => t.ownerId !== mob.id)
+      mob.vx = 0
+      mob.vy = 0
+      this._spawnFloatingText('❄ 冰封！', mob.x, mob.y - mob.radius - 4, '#88f0ff', 15, true, false, 'status')
+    }
+    this._spawnParticles(mob.x, mob.y, 12, '#88f0ff', 'diamond', 18)
+  }
+
+  // 感電: a skill hit on a shocked target discharges to nearby enemies (1 per stack).
+  _dischargeShock(source) {
+    const sh = source.statuses && source.statuses.shock
+    if (!sh || source._shockCd > 0) return
+    const R = STATUS_RULES
+    const mods = this._getAffinityMods(source)
+    const stats = this._computeStats()
+    const extra = (this._hasAspect('chain_lightning') ? 2 : 0) + (mods.shockExtraTargets || 0)
+    const targets = this.mobs
+      .filter((m) => m.alive && m.id !== source.id && dist(source.x, source.y, m.x, m.y) <= R.shock.range)
+      .sort((a, b) => dist(source.x, source.y, a.x, a.y) - dist(source.x, source.y, b.x, b.y))
+      .slice(0, sh.stacks + extra)
+    if (targets.length === 0) return
+    source._shockCd = R.shock.interval
+    soundEngine.playLightning()
+    const mult = R.shock.dischargeMult * stats.dischargeDmgMult * (mods.shockDmg ?? 1)
+    for (const t of targets) {
+      this._spawnVfx({
+        type: 'lightning',
+        x: source.x,
+        y: source.y,
+        x2: t.x,
+        y2: t.y,
+        points: this._buildLightningPoints(source.x, source.y, t.x, t.y, 6, 2.0),
+        color: '#6ceeff',
+        duration: 0.28,
+      })
+      this._damageMob(t, mult, {
+        isSkill: true,
+        isProc: true,
+        isDischarge: true,
+        staggerDmg: 3,
+        color: '#6ceeff',
+        guaranteedCrit: stats.dischargeCrit,
+      })
+    }
+  }
+
+  // Damage over time (burn): no crit, no combo, no hit flash. Returns the damage dealt.
+  _dealDot(mob, mult, color = '#ff8a5c') {
+    if (!mob.alive || this.scene !== 'combat' || mob.invulnTimer > 0) return 0
+    const stats = this._computeStats()
+    const BA = MOB_ATTACKS.boss
+    const mods = this._getAffinityMods(mob)
+    const markMult = mob.markTimer > 0 ? 1 + (mods.markDmgTaken ?? STATUS_RULES.markDmgTaken) : 1.0
+    const meltMult = mob.meltTimer > 0 ? 1 + STATUS_RULES.melt.dmgTaken : 1.0
+    const shatterStacks = this._getBlessingStacks('shatter_breaker')
+    const stunMult = mob.brokenTimer > 0
+      ? BA.brokenDmgTaken + shatterStacks * 0.25
+      : mob.stunTimer > 0 ? 1.45 + shatterStacks * 0.25 : 1.0
+    const staggeredMult = mob.staggeredTimer > 0 ? MOB_ATTACKS.hound.staggerDmgTaken : 1.0
+    let dmg = Math.max(1, Math.round(stats.atk * mult * markMult * meltMult * stunMult * staggeredMult))
+    if (mob.wardShield > 0) {
+      const soak = Math.min(mob.wardShield, dmg)
+      mob.wardShield -= soak
+      dmg -= soak
+      if (mob.wardShield <= 0) {
+        mob.wardShield = 0
+        mob.wardShieldTimer = 0
+      }
+    }
+    mob.hp = Math.max(0, mob.hp - dmg)
+    this._dpsSamples.push({ t: this.time, dmg })
+    mob._dotText += dmg
+    if (mob.hp <= 0) {
+      this._handleMobDeath(mob)
+    }
+    return dmg
+  }
+
+  // Per-frame status upkeep for a living mob: timers, burn DoT, cooldowns.
+  _tickMobStatuses(mob, dt) {
+    const st = mob.statuses
+    if (mob._shockCd > 0) mob._shockCd = Math.max(0, mob._shockCd - dt)
+    if (mob.meltTimer > 0) mob.meltTimer = Math.max(0, mob.meltTimer - dt)
+    if (mob.frozenTimer > 0) mob.frozenTimer = Math.max(0, mob.frozenTimer - dt)
+    for (const rid of REACTION_ORDER) {
+      if (mob._reactCd[rid] > 0) mob._reactCd[rid] = Math.max(0, mob._reactCd[rid] - dt)
+    }
+    if (st.shock) {
+      st.shock.timer -= dt
+      if (st.shock.timer <= 0) delete st.shock
+    }
+    if (st.chill) {
+      st.chill.timer -= dt
+      if (st.chill.timer <= 0) delete st.chill
+    }
+    mob.frostTimer = st.chill ? st.chill.timer : 0
+    if (st.burn) {
+      const tick = STATUS_RULES.burn.tick
+      mob._burnTick -= dt
+      while (mob._burnTick <= 0 && mob.alive && st.burn) {
+        mob._burnTick += tick
+        const burnMod = this._getAffinityMods(mob).burnDmg ?? 1
+        this._dealDot(mob, STATUS_RULES.burn.dpsPct * st.burn.stacks * tick * burnMod)
+      }
+      if (mob.alive && st.burn) {
+        st.burn.timer -= dt
+        if (st.burn.timer <= 0) delete st.burn
+      }
+    }
+    if (!mob.alive) return
+    if (mob._dotText > 0) {
+      mob._dotTextTimer -= dt
+      if (mob._dotTextTimer <= 0) {
+        mob._dotTextTimer = 1.0
+        this._spawnFloatingText(String(Math.round(mob._dotText)), mob.x, mob.y - mob.radius - 1, '#ff8a5c', 11, false, false, 'dmg')
+        mob._dotText = 0
+      }
+    }
   }
 
   _handleMobDeath(mob) {
@@ -2619,18 +2939,6 @@ export class GameEngine {
       const healAmt = Math.round(this.hero.maxHp * 0.05 * vampStacks)
       this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + healAmt)
       this._gainResonance(3 * vampStacks)
-    }
-
-    // Frost Shatter Aspect: 0.95x ice shatter wave
-    if (this._hasAspect('frost_shatter') && (mob.frostTimer || 0) > 0) {
-      this._spawnVfx({ type: 'nova', x: mob.x, y: mob.y, radius: 14, color: '#88f0ff', duration: 0.42 })
-      this._spawnParticles(mob.x, mob.y, 16, '#88f0ff', 'diamond', 22)
-      this._spawnFloatingText('❄ 極霜碎裂！', mob.x, mob.y - 4, '#88f0ff', 14, true, false)
-      for (const other of this.mobs) {
-        if (other.alive && other.id !== mob.id && dist(mob.x, mob.y, other.x, other.y) <= 14 + other.radius) {
-          this._damageMob(other, 0.95, { isSkill: true, isProc: true, staggerDmg: 14, color: '#88f0ff' })
-        }
-      }
     }
 
     // Crawler death burst: a small telegraphed blast where it died (punishes standing in the pile)
@@ -2853,21 +3161,10 @@ export class GameEngine {
       }
     }
 
-    // Bastion 4pc Thorns Pulse while shielded!
-    if (wasShielded && stats.bastionThornsActive) {
-      this._spawnVfx({ type: 'ring', x: this.hero.x, y: this.hero.y, radius: 13, color: '#71e0a0', duration: 0.3 })
-      for (const mob of this.mobs) {
-        if (mob.alive && dist(this.hero.x, this.hero.y, mob.x, mob.y) <= 13 + mob.radius) {
-          this._damageMob(mob, 0.5, { isSkill: true, isProc: true, staggerDmg: 10, color: '#71e0a0' })
-        }
-      }
-    }
-
     // Flame Thorns Rune counter-bolts whenever hit!
     if (this._flameThornsTimer > 0 && wasShielded) {
       const lvl = this.skillLevels['3'] || 1
       const levelMult = 1 + (lvl - 1) * 0.14
-      const bastionBoost = stats.bastionThornsActive ? 1.5 : 1.0
       const nearby = this.mobs
         .filter((m) => m.alive)
         .sort((a, b) => dist(this.hero.x, this.hero.y, a.x, a.y) - dist(this.hero.x, this.hero.y, b.x, b.y))
@@ -2887,7 +3184,7 @@ export class GameEngine {
           friendly: true,
           trail: [],
           _targetId: target.id,
-          _mult: 0.72 * levelMult * bastionBoost,
+          _mult: 0.72 * levelMult,
           _stagger: 9,
           _life: 1.5,
         })
@@ -4304,6 +4601,7 @@ export class GameEngine {
       if (rune === 'flame_thorns') {
         this._flameThornsTimer = 6.5
         this._flameThornsTick = 0.35
+        this._flameThornsBurn = 0.5
         this._spawnFloatingText(`星炎荊棘盾 +${shieldAmt}`, this.hero.x, this.hero.y - 5, '#ff8a5c', 14, true, false)
       } else if (rune === 'chrono_haste') {
         this._chronoTimer = 6.0
@@ -4319,7 +4617,12 @@ export class GameEngine {
           const pushAng = Math.atan2(mob.y - this.hero.y, mob.x - this.hero.x)
           mob.x = clamp(mob.x + Math.cos(pushAng) * 4.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
           mob.y = clamp(mob.y + Math.sin(pushAng) * 4.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
-          this._damageMob(mob, 0.7 * levelMult, { isSkill: true, staggerDmg: 14, color: vfxColor })
+          this._damageMob(mob, 0.7 * levelMult, {
+            isSkill: true,
+            staggerDmg: 14,
+            color: vfxColor,
+            statuses: stats.bastionChillOnDefense ? { chill: 2 } : null, // Bastion 4pc
+          })
         }
       }
     } else if (k === '4') {
@@ -4448,7 +4751,7 @@ export class GameEngine {
     if (this._hasAspect('meteor_proc') && Math.random() < 0.35) {
       const mTarget = target && target.alive ? target : this._findNearestMob(this.hero.x, this.hero.y, 45)
       if (mTarget) {
-        this._dropMeteorAt(mTarget.x, mTarget.y, 1.3, '#ff945e', 12)
+        this._dropMeteorAt(mTarget.x, mTarget.y, 1.3, '#ff945e', 12, 2)
       }
     }
 
@@ -4713,21 +5016,30 @@ export class GameEngine {
         this._flameThornsTimer = 0
       } else {
         this._flameThornsTick -= dt
+        this._flameThornsBurn = (this._flameThornsBurn ?? 1.0) - dt
+        const burnNow = this._flameThornsBurn <= 0
+        if (burnNow) this._flameThornsBurn += 1.0
         if (this._flameThornsTick <= 0 && !this.hero.isDead) {
           this._flameThornsTick = 0.7
           const lvl = this.skillLevels['3'] || 1
           const levelMult = 1 + (lvl - 1) * 0.14
-          const stats = this._computeStats()
-          const bastionBoost = stats.bastionThornsActive ? 1.5 : 1.0
           this._spawnVfx({ type: 'ring', x: this.hero.x, y: this.hero.y, radius: 13.5, color: '#ff8a5c', duration: 0.34 })
-          for (const mob of this.mobs) {
+          for (const mob of this.mobs.slice()) {
             if (mob.alive && dist(this.hero.x, this.hero.y, mob.x, mob.y) <= 13.5 + mob.radius) {
-              this._damageMob(mob, 0.58 * levelMult * bastionBoost, {
+              this._damageMob(mob, 0.58 * levelMult, {
                 isSkill: true,
                 isProc: true,
                 staggerDmg: 6,
                 color: '#ff8a5c',
               })
+            }
+          }
+        }
+        // 星炎荊棘盾: 1 層「灼燒」 per second to nearby enemies
+        if (burnNow && !this.hero.isDead) {
+          for (const mob of this.mobs.slice()) {
+            if (mob.alive && dist(this.hero.x, this.hero.y, mob.x, mob.y) <= 13.5 + mob.radius) {
+              this._applyStatus(mob, 'burn', 1)
             }
           }
         }
@@ -4890,6 +5202,7 @@ export class GameEngine {
       if (z.kind === 'black_hole') {
         for (const mob of this.mobs) {
           if (!mob.alive) continue
+          if (this._getAffinityMods(mob).noPull) continue
           const d = dist(z.x, z.y, mob.x, mob.y)
           if (d <= z.radius + mob.radius && d > 1.8) {
             const pullStrength = mob.kind === 'boss' ? 4.5 : 13.5
@@ -4899,12 +5212,23 @@ export class GameEngine {
           }
         }
         z._tickTimer -= dt
+        z._chillTimer = (z._chillTimer ?? 1.0) - dt
+        const chillNow = z._chillTimer <= 0
+        if (chillNow) z._chillTimer += 1.0
         if (z._tickTimer <= 0) {
           z._tickTimer = 0.5
           this._spawnVfx({ type: 'ring', x: z.x, y: z.y, radius: z.radius * 0.7, color: '#9d66ff', duration: 0.3 })
-          for (const mob of this.mobs) {
+          for (const mob of this.mobs.slice()) {
             if (mob.alive && dist(z.x, z.y, mob.x, mob.y) <= z.radius + mob.radius) {
               this._damageMob(mob, z._dmgMult || 0.62, { isSkill: true, isProc: true, staggerDmg: 8, color: '#9d66ff' })
+            }
+          }
+        }
+        // 黑洞奇點: 1 層「凍結」 per second to everything inside
+        if (chillNow) {
+          for (const mob of this.mobs.slice()) {
+            if (mob.alive && dist(z.x, z.y, mob.x, mob.y) <= z.radius + mob.radius) {
+              this._applyStatus(mob, 'chill', 1)
             }
           }
         }
@@ -4936,6 +5260,7 @@ export class GameEngine {
                 staggerDmg: 0, // Trade-off: Thunder Field has no stagger burst
                 color: '#66e4ff',
                 bonusCritChance: 22,
+                statuses: { shock: 1 },
               })
             }
           }
@@ -4963,7 +5288,13 @@ export class GameEngine {
           this._spawnParticles(z.x, z.y, 18, '#72ebff', 'diamond', 22)
           for (const mob of this.mobs) {
             if (mob.alive && dist(z.x, z.y, mob.x, mob.y) <= z.radius + mob.radius) {
-              this._damageMob(mob, 1.45, { isSkill: true, isProc: true, staggerDmg: 28, color: '#72ebff' })
+              this._damageMob(mob, 1.45, {
+                isSkill: true,
+                isProc: true,
+                staggerDmg: 28,
+                color: '#72ebff',
+                statuses: { chill: 3 },
+              })
             }
           }
         }
@@ -5342,7 +5673,8 @@ export class GameEngine {
       if (!mob.alive) continue
       if (mob.hitFlash > 0) mob.hitFlash = Math.max(0, mob.hitFlash - dt)
       if (mob.markTimer > 0) mob.markTimer = Math.max(0, mob.markTimer - dt)
-      if (mob.frostTimer > 0) mob.frostTimer = Math.max(0, mob.frostTimer - dt)
+      this._tickMobStatuses(mob, dt)
+      if (!mob.alive) continue
       if (mob.attackAnim > 0) mob.attackAnim = Math.max(0, mob.attackAnim - dt)
       if (mob.windupTimer > 0) mob.windupTimer = Math.max(0, mob.windupTimer - dt)
       if (mob.hurtTimer > 0) mob.hurtTimer = Math.max(0, mob.hurtTimer - dt)
@@ -5378,6 +5710,14 @@ export class GameEngine {
         continue
       }
 
+      // 冰封: frozen solid (frozenTimer ticks down in _tickMobStatuses)
+      if (mob.frozenTimer > 0) {
+        mob.vx = 0
+        mob.vy = 0
+        mob.animState = 'stunned'
+        continue
+      }
+
       if (this.hero.isDead) {
         mob.vx = 0
         mob.vy = 0
@@ -5385,7 +5725,11 @@ export class GameEngine {
         continue
       }
 
-      const frostMult = mob.frostTimer > 0 ? 0.6 : 1.0
+      // 凍結: -12% move speed per stack (scaled by boss chill resistance)
+      const chillStacks = mob.statuses.chill ? mob.statuses.chill.stacks : 0
+      const frostMult = chillStacks > 0
+        ? Math.max(0.1, 1 - chillStacks * STATUS_RULES.chill.slowPerStack * (this._getAffinityMods(mob).chillSlow ?? 1))
+        : 1.0
 
       if (mob.kind === 'treasure_imp') {
         let fx = mob.x - this.hero.x
@@ -6657,6 +7001,10 @@ export class GameEngine {
             stunTimer: Number(target.stunTimer.toFixed(1)),
             markTimer: Number(target.markTimer.toFixed(1)),
             frostTimer: Number((target.frostTimer || 0).toFixed(1)),
+            statuses: this._statusSnapshot(target),
+            frozenTimer: Number((target.frozenTimer || 0).toFixed(1)),
+            meltTimer: Number((target.meltTimer || 0).toFixed(1)),
+            affinity: target.affinityId ? this.getBossAffinity(target.affinityId) : null,
             affix: target.affix,
             affixLabel: target.affixLabel,
             affixColor: target.affixColor,
@@ -6683,6 +7031,10 @@ export class GameEngine {
             stunTimer: Number(boss.stunTimer.toFixed(1)),
             phase: boss.phase,
             markTimer: Number(boss.markTimer.toFixed(1)),
+            statuses: this._statusSnapshot(boss),
+            frozenTimer: Number((boss.frozenTimer || 0).toFixed(1)),
+            meltTimer: Number((boss.meltTimer || 0).toFixed(1)),
+            affinity: boss.affinityId ? this.getBossAffinity(boss.affinityId) : null,
             color: boss.color,
             brokenTimer: Number((boss.brokenTimer || 0).toFixed(1)),
             brokenDuration: boss.brokenDuration || MOB_ATTACKS.boss.brokenDuration,

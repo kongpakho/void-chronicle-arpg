@@ -27,6 +27,7 @@ import {
   isZoneUnlocked,
 } from './components/AfkUI.jsx'
 import { CollapsedLeftRail, LootFeed, NextGoalBar } from './components/CombatUI.jsx'
+import { BossAffinityChips, StatusChips, StatusGlossary, getBossAffinity } from './components/StatusUI.jsx'
 
 const MOVEMENT_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
 
@@ -1061,7 +1062,8 @@ export default function App() {
               </div>
 
               {/* Next goal (explore) + loot feed */}
-              {isExplore && nextGoal && (
+              {/* Hidden while a boss/elite HP bar is up, which occupies the same top strip */}
+              {isExplore && nextGoal && !hud.bossMob && (
                 <div className="arena-goal-slot">
                   <NextGoalBar goal={nextGoal} compact onOpen={() => setActivePanel('傳送門')} />
                 </div>
@@ -1105,6 +1107,7 @@ export default function App() {
                       }}
                     />
                   </div>
+                  <StatusChips mob={hud.bossMob} className="boss-status-chips" />
                 </div>
               )}
 
@@ -1296,6 +1299,10 @@ export default function App() {
                         ? '首次討伐！已解鎖下一個探索區，頭目戰利品與保底傳說裝備已入庫。'
                         : '頭目戰利品與保底傳說裝備已收入素材庫與背包。'}
                   </p>
+                  <BossAffinityChips
+                    className="result-affinity"
+                    affinity={getBossAffinity(activeZoneBossInfo, activeZoneBoss, activeExploreZone)}
+                  />
                   {!zoneBossFailed && clearSummary && (
                     <div className="result-stats-row">
                       {clearSummary.gold > 0 && (
@@ -1463,9 +1470,7 @@ export default function App() {
                         </small>
                       </div>
                     </div>
-                    {hud.targetMob.markTimer > 0 && (
-                      <span className="eclipse-badge">星蝕印記 {hud.targetMob.markTimer}s</span>
-                    )}
+                    <StatusChips mob={hud.targetMob} align="end" />
                     <div className="target-meter">
                       <i
                         style={{
@@ -1975,6 +1980,9 @@ export default function App() {
                     <kbd>Esc</kbd>關閉視窗或取消焦點
                   </div>
                 </div>
+              </div>
+              <div className="controls-ref-box">
+                <StatusGlossary defaultOpen />
               </div>
               <div className="controls-ref-box">
                 <h4>核心循環：掛機刷素材 × 親手討伐</h4>

@@ -9,6 +9,7 @@ import {
   getZoneMaterials,
   isZoneUnlocked,
 } from './AfkUI.jsx'
+import { BossAffinityChips, StatusGlossary, getBossAffinity } from './StatusUI.jsx'
 import {
   BLESSINGS,
   EQUIP_SLOTS,
@@ -647,6 +648,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                                   {bossCleared ? `✓ 已討伐 ×${bossClears}` : '未討伐'}
                                 </span>
                               </div>
+                              <BossAffinityChips affinity={getBossAffinity(bossInfo, boss, zone)} />
                               <div className="cost-strip zone-boss-cost">
                                 <span className="cost-label">討伐印記：</span>
                                 {sigilCost ? (
@@ -1948,6 +1950,8 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   🔄 重置技能點 (🪙 200 星幣)
                 </button>
               </div>
+
+              <StatusGlossary />
 
               {SKILLS.map((skill) => {
                 const lvl = hud.skillLevels?.[skill.key] || 1
