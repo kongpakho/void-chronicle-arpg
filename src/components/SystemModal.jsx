@@ -28,7 +28,18 @@ import {
   getItemPower,
 } from '../game/constants.js'
 
-const MODAL_TABS = ['傳送門', '角色', '背包', '素材', '鍛造', '商店', '技能', '懸賞', '研究', '設定']
+
+// 4 tab groups with sub-tabs (設定 lives on its own gear icon)
+const MODAL_GROUPS = [
+  { id: 'sortie', label: '出擊', icon: '🌀', tabs: ['傳送門'] },
+  { id: 'hero', label: '角色', icon: '♙', tabs: ['角色', '技能'] },
+  { id: 'gear', label: '裝備', icon: '▦', tabs: ['背包', '素材', '鍛造'] },
+  { id: 'base', label: '據點', icon: '⚖', tabs: ['商店', '研究', '懸賞'] },
+]
+
+function findModalGroup(tab) {
+  return MODAL_GROUPS.find((g) => g.tabs.includes(tab)) || null
+}
 
 const SETTING_ITEMS = [
   { key: 'effects', label: '畫面特效' },
@@ -448,18 +459,48 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
             <h2>{activePanel}</h2>
           </div>
 
-          <div className="modal-nav-pills">
-            {MODAL_TABS.map((tab) => (
+          <nav className="modal-nav-groups" aria-label="系統分頁">
+            <div className="modal-nav-pills modal-group-pills">
+              {MODAL_GROUPS.map((group) => {
+                const isActiveGroup = findModalGroup(activePanel)?.id === group.id
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    className={isActiveGroup ? 'active' : ''}
+                    onClick={() => {
+                      if (!isActiveGroup) setActivePanel(group.tabs[0])
+                    }}
+                  >
+                    <span aria-hidden="true">{group.icon}</span> {group.label}
+                  </button>
+                )
+              })}
               <button
-                key={tab}
                 type="button"
-                className={activePanel === tab ? 'active' : ''}
-                onClick={() => setActivePanel(tab)}
+                className={`modal-settings-pill ${activePanel === '設定' ? 'active' : ''}`}
+                title="系統設定"
+                aria-label="系統設定"
+                onClick={() => setActivePanel('設定')}
               >
-                {tab}
+                ⚙
               </button>
-            ))}
-          </div>
+            </div>
+            {(findModalGroup(activePanel)?.tabs.length || 0) > 1 && (
+              <div className="modal-sub-tabs">
+                {findModalGroup(activePanel).tabs.map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    className={activePanel === tab ? 'active' : ''}
+                    onClick={() => setActivePanel(tab)}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+            )}
+          </nav>
 
           <button
             type="button"
@@ -1148,6 +1189,13 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           selectedBagItem?.id === item.id ? 'selected' : ''
                         }`}
                         onClick={() => setSelectedBagId(item.id)}
+                        title={
+                          equipment[item.slot]
+                            ? `${item.name}（CP ${itemCp}）
+已裝備：${equipment[item.slot].name}（CP ${eqCp}）
+差值 ${itemCp - eqCp >= 0 ? '+' : ''}${itemCp - eqCp}`
+                            : `${item.name}（CP ${itemCp}）· 此部位尚未裝備`
+                        }
                       >
                         {item.locked && <span className="lock-badge" title="已上鎖保護">🔒</span>}
                         {item.enhance > 0 && <span className="enhance-badge">+{item.enhance}</span>}
@@ -1175,8 +1223,15 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                         <span className="inv-item-name" style={{ color: rarityInfo.color }}>
                           {item.name}
                         </span>
-                        <span className={`inv-item-cp ${isUpgrade ? 'up' : ''}`}>
-                          CP {itemCp} {isUpgrade ? '▲' : ''}
+                        <span className={`inv-item-cp ${isUpgrade ? 'up' : itemCp < eqCp ? 'down' : ''}`}>
+                          CP {itemCp}{' '}
+                          {equipment[item.slot]
+                            ? itemCp > eqCp
+                              ? `▲${itemCp - eqCp}`
+                              : itemCp < eqCp
+                                ? `▼${eqCp - itemCp}`
+                                : '='
+                            : '▲'}
                         </span>
                       </button>
                     )

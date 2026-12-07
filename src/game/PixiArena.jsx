@@ -14,16 +14,18 @@ import {
   parseColor,
 } from './render/draw'
 import { renderArenaOverlay, renderDeathFx, renderShadows, renderSpawnPortals, renderZoneBossFloor } from './render/arenaFx'
-
-const SPRITE_PATHS = {
-  hero: '/sprites/hero.png',
-  crawler: '/sprites/crawler.png',
-  hound: '/sprites/hound.png',
-  guardian: '/sprites/guardian.png',
-  guardian_cast: '/sprites/guardian_cast.png',
-  boss: '/sprites/boss.png',
-  sentinel: '/sprites/sentinel.png',
-}
+import { getHeroPose, getMobPose, loadSpriteTextures, resolveKindTexture, selectPoseTexture } from './render/poses'
+import {
+  mixTint,
+  mobBrokenProgress,
+  mobGuardAngle,
+  mobGuardArc,
+  mobIsBroken,
+  mobIsEnraged,
+  mobIsStaggered,
+  mobShieldAmount,
+  mobShieldSourceId,
+} from './render/mobState'
 
 const SPRITE_CONFIG = {
   hero: { size: 106, anchorX: 0.5, anchorY: 0.85 },
@@ -33,6 +35,9 @@ const SPRITE_CONFIG = {
   boss: { size: 170, anchorX: 0.5, anchorY: 0.86 },
   sentinel: { size: 58, anchorX: 0.5, anchorY: 0.5 },
   treasure_imp: { size: 76, anchorX: 0.5, anchorY: 0.84 },
+  archer: { size: 80, anchorX: 0.5, anchorY: 0.84 },
+  warden: { size: 96, anchorX: 0.5, anchorY: 0.78 },
+  turret: { size: 70, anchorX: 0.5, anchorY: 0.6 },
 }
 
 const SHRINE_DEFAULTS = {
@@ -459,6 +464,82 @@ function renderBackground(g, w, h, engine, time) {
 // ============================================================================
 // LAYER 2: TELEGRAPHS, ZONES BASE, SHRINE RINGS, WAYPOINTS & TARGET LOCK
 // ============================================================================
+// Ground marks for combat-v5 mob mechanics: guardian frontal guard arc and
+// warden → shielded-ally links (drawn under the sprites).
+function renderMobGroundMarks(g, w, h, engine, time, camera, scaleFactor) {
+  const mobs = engine.mobs || []
+  if (!mobs.length) return
+  for (let i = 0; i < mobs.length; i += 1) {
+    const m = mobs[i]
+    if (!isMobRenderable(m)) continue
+    const guardA = mobGuardAngle(m)
+    if (guardA != null) {
+      const arc = mobGuardArc(m)
+      const p = worldToScreen(m.x, m.y, w, h, camera)
+      const rx = 34 * scaleFactor
+      const ry = 15 * scaleFactor
+      // Screen-space angle (world y is squashed into the ground ellipse)
+      const sa = Math.atan2(Math.sin(guardA) * ry, Math.cos(guardA) * rx)
+      drawSegmentedArc(g, p.x, p.y + 2 * scaleFactor, rx, ry, sa - arc / 2, sa + arc / 2, '#ffd27a', 4 * scaleFactor, 0.85, 6)
+      drawSegmentedArc(g, p.x, p.y + 2 * scaleFactor, rx * 1.12, ry * 1.12, sa - arc / 2, sa + arc / 2, '#fff3cf', 1.6 * scaleFactor, 0.55, 6)
+    }
+  }
+  // Warden links
+  for (let i = 0; i < mobs.length; i += 1) {
+    const m = mobs[i]
+    if (!isMobRenderable(m) || m.kind === 'warden' || mobShieldAmount(m) <= 0) continue
+    const srcId = mobShieldSourceId(m)
+    let src = null
+    for (let j = 0; j < mobs.length; j += 1) {
+      const c = mobs[j]
+      if (c.kind !== 'warden' || !isMobRenderable(c)) continue
+      if (srcId != null ? c.id === srcId : Math.hypot(c.x - m.x, c.y - m.y) <= 20) {
+        src = c
+        break
+      }
+    }
+    if (!src) continue
+    const a = worldToScreen(src.x, src.y, w, h, camera)
+    const b = worldToScreen(m.x, m.y, w, h, camera)
+    const flow = (time * 1.6 + i * 0.37) % 1
+    drawPolyline(g, [[a.x, a.y - 30 * scaleFactor], [b.x, b.y - 20 * scaleFactor]], '#c48bff', 2 * scaleFactor, 0.45)
+    const fx = a.x + (b.x - a.x) * flow
+    const fy = a.y - 30 * scaleFactor + (b.y - a.y + 10 * scaleFactor) * flow
+    g.circle(fx, fy, 3 * scaleFactor).fill({ color: 0xf0dcff, alpha: 0.9 })
+  }
+}
+
+// Cone telegraph: { x, y, angle, radius, arc } in world units; arc is the full opening angle.
+// The fill sweeps outward from the apex as the windup progresses.
+function drawConeTelegraph(g, t, w, h, camera, progress, color, accent, imminent) {
+  const r = t.radius || t.range || 12
+  const arc = t.arc ?? (typeof t.halfArc === 'number' ? t.halfArc * 2 : typeof t.spread === 'number' ? t.spread : Math.PI / 2)
+  const angle = typeof t.angle === 'number' ? t.angle : 0
+  const a0 = angle - arc / 2
+  const segs = Math.max(6, Math.ceil(arc / 0.16))
+  const apex = worldToScreen(t.x, t.y, w, h, camera)
+  const sector = (radius) => {
+    const pts = [[apex.x, apex.y]]
+    for (let k = 0; k <= segs; k += 1) {
+      const a = a0 + (arc * k) / segs
+      const sp = worldToScreen(t.x + Math.cos(a) * radius, t.y + Math.sin(a) * radius, w, h, camera)
+      pts.push([sp.x, sp.y])
+    }
+    return pts
+  }
+  const outer = sector(r)
+  drawPolygon(g, outer, color, 0.12)
+  if (progress > 0.02) drawPolygon(g, sector(r * progress), color, 0.2 + progress * 0.14)
+  const edgeCol = imminent > 0.5 ? '#ffffff' : color
+  drawPolyline(g, [outer[0], outer[1]], edgeCol, 2 + imminent, 0.85)
+  drawPolyline(g, [outer[0], outer[outer.length - 1]], edgeCol, 2 + imminent, 0.85)
+  drawPolyline(g, outer.slice(1), accent || edgeCol, accent ? 2 : 2 + imminent, accent ? 0.75 : 0.85)
+  // Sweep line marking the current fill front
+  const front = sector(r * Math.max(0.05, progress)).slice(1)
+  drawPolyline(g, front, '#ffd6df', 1.4, 0.4 + progress * 0.5)
+  if (imminent > 0) drawPolygon(g, outer, '#ffffff', imminent * 0.12)
+}
+
 function renderTelegraphs(g, w, h, engine, time) {
   const camera = engine.camera || { x: 50, y: 50 }
   const scaleFactor = clamp(Math.min(w, h) / 760, 0.72, 1.35)
@@ -518,13 +599,19 @@ function renderTelegraphs(g, w, h, engine, time) {
     drawSegmentedArc(g, sp.x, sp.y, rx * 0.68, ry * 0.68, -time * 1.8 - i, Math.PI * 2 - time * 1.8 - i, '#ffffff', 1.3 * scaleFactor, 0.52, 14)
   }
 
+  renderMobGroundMarks(g, w, h, engine, time, camera, scaleFactor)
+
   const telegraphs = engine.telegraphs || []
   for (let i = 0; i < telegraphs.length; i += 1) {
     const t = telegraphs[i]
     const shape = t.shape || t.type || 'circle'
     const progress = getProgressFromTimed(t)
-    const color = t.color || (highContrast ? '#ff4060' : '#ff4d6d')
+    // Enemy damage always reads as the red family; the source's own color survives as a thin accent rim.
+    const isFriendly = t.friendly === true || t.ally === true
+    const accent = t.color || null
+    const color = isFriendly ? (t.color || '#5ee0ff') : highContrast ? '#ff3050' : '#ff4d6d'
     const hexColor = parseColor(color)
+    const imminent = progress > 0.82 ? (progress - 0.82) / 0.18 : 0
     const p = worldToScreen(t.x, t.y, w, h, camera)
 
     if (shape === 'safezone') {
@@ -607,6 +694,10 @@ function renderTelegraphs(g, w, h, engine, time) {
       g.ellipse(p.x, p.y, rx * progress, ry * progress).fill({ color: hexColor, alpha: 0.22 + progress * 0.12 })
       drawEllipseOutline(g, p.x, p.y, rx * progress, ry * progress, '#ffd2dc', 1.4, 0.5 + progress * 0.4)
       drawSegmentedArc(g, p.x, p.y, rx, ry, time * 0.6, Math.PI * 2 + time * 0.6, color, 2.2, 0.85, 28)
+      if (accent && !isFriendly) drawEllipseOutline(g, p.x, p.y, rx * 1.04, ry * 1.04, accent, 1.2, 0.55)
+      if (imminent > 0) drawEllipseOutline(g, p.x, p.y, rx, ry, '#ffffff', 2.4, imminent * 0.9)
+    } else if (shape === 'cone') {
+      drawConeTelegraph(g, t, w, h, camera, progress, color, accent && !isFriendly ? accent : null, imminent)
     } else if (shape === 'ring') {
       const rOut = t.radius || 18
       const rIn = t.innerRadius ?? rOut * 0.46
@@ -655,9 +746,11 @@ function renderTelegraphs(g, w, h, engine, time) {
       const f3 = worldToScreen(curEndWx - nx, curEndWy - ny, w, h, camera)
       drawPolygon(g, [[c1.x, c1.y], [f2.x, f2.y], [f3.x, f3.y], [c4.x, c4.y]], color, 0.24)
 
-      // Side rails
-      drawPolyline(g, [[c1.x, c1.y], [c2.x, c2.y]], color, 2, 0.85)
-      drawPolyline(g, [[c4.x, c4.y], [c3.x, c3.y]], color, 2, 0.85)
+      // Side rails (white-hot just before the hit lands)
+      const railCol = imminent > 0.5 ? '#ffffff' : color
+      drawPolyline(g, [[c1.x, c1.y], [c2.x, c2.y]], railCol, 2 + imminent * 1.2, 0.85)
+      drawPolyline(g, [[c4.x, c4.y], [c3.x, c3.y]], railCol, 2 + imminent * 1.2, 0.85)
+      if (accent && !isFriendly) drawPolyline(g, [[c2.x, c2.y], [c3.x, c3.y]], accent, 2, 0.7)
 
       // Directional chevrons
       const chevCount = 4
@@ -1657,14 +1750,15 @@ function renderDeathSprites(spritePool, textures, w, h, engine, anim, depthScale
   for (let i = 0; i < anim.deaths.length; i += 1) {
     const d = anim.deaths[i]
     if (!d.active) continue
-    const tex = textures[DEATH_TEXTURE_KEY[d.kind] || d.kind] || textures.crawler
+    const kindTex = resolveKindTexture(textures, DEATH_TEXTURE_KEY[d.kind] || d.kind)
+    const tex = kindTex ? kindTex.tex : textures.crawler
     if (!tex) continue
     const cfg = SPRITE_CONFIG[d.kind] || SPRITE_CONFIG.crawler
     const t = clamp(d.t / d.dur)
     const fade = Math.pow(1 - t, 1.4)
     const p = worldToScreen(d.x, d.y, w, h, camera)
     const s = depthScale(p.y)
-    const baseScale = (cfg.size * s) / Math.max(1, tex.width || 512)
+    const baseScale = ((cfg.size * s) / Math.max(1, tex.width || 512)) * (kindTex?.scale || 1)
     const sx = baseScale * d.flip * (1 + t * 0.28)
     const sy = baseScale * (1 - t * 0.5)
     const skew = hashNoise(d.seed) * 0.25 * t
@@ -1733,27 +1827,28 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     const isWindup = (mob.windupTimer || 0) > 0
     const isAttack = (mob.attackAnim || 0) > 0
     const isHit = (mob.hitFlash || 0) > 0
-    const isStunned = (mob.stunTimer || 0) > 0
+    const isStunned = (mob.stunTimer || 0) > 0 || mobIsStaggered(mob) || (isBoss && mobIsBroken(mob))
     const isFrost = (mob.frostTimer || 0) > 0
     const isPhase2 = isBoss && (mob.phase || 1) >= 2
     const bossId = isBoss ? getBossArchetype(mob) : null
     const speed = Math.hypot(mob.vx || 0, mob.vy || 0)
     const isMoving = speed > 0.45 && !isWindup && !isStunned
 
-    // Use custom guardian_cast sprite during windup/slam; treasure_imp uses crawler/hound sprite tinted radiant gold!
-    const useGuardianCast = isGuardian && (isWindup || isAttack) && textures.guardian_cast
-    const tex = isImp
-      ? (textures.crawler || textures.hound)
-      : useGuardianCast
-        ? textures.guardian_cast
-        : textures[mob.kind]
-    if (!tex) continue
+    // Base art for the kind (borrowed + tinted for kinds without their own art), then the pose image if one exists.
+    const kindTex = resolveKindTexture(textures, mob.kind)
+    if (!kindTex) continue
+    const posePick = selectPoseTexture(textures, kindTex.key, kindTex.tex, getMobPose(mob), st, time)
+    const tex = posePick.tex
+    const borrowedTint = kindTex.tint
+    const isStaggered = mobIsStaggered(mob)
+    const isBroken = isBoss && mobIsBroken(mob)
+    const isEnraged = mobIsEnraged(mob, engine)
 
     const cfg = SPRITE_CONFIG[mob.kind] || SPRITE_CONFIG.crawler
     const mp = worldToScreen(mob.x, mob.y, w, h, camera)
     const s = depthScale(mp.y)
     const flip = getFacingSign(mob)
-    const baseScale = (cfg.size * s) / Math.max(1, tex.width || 512)
+    const baseScale = ((cfg.size * s) / Math.max(1, tex.width || 512)) * (kindTex.scale || 1)
     const stride = mob.stridePhase || time * 4 + i * 1.7
 
     let ox = 0
@@ -1929,12 +2024,23 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
 
     let tint = 0xffffff
     if (isHit) tint = isImp ? 0xffffff : 0xffdde8
+    else if (isBroken) tint = 0x7d8aa6
+    else if (isStaggered) tint = 0xc9b4ff
     else if (isStunned) tint = 0x99b8d9
     else if (isFrost) tint = 0x90ebff
     else if (isImp) tint = 0xffe37a
     else if (isWindup) tint = isBoss ? (bossId === 'arbiter' ? 0xc4f2ff : 0xff9ec2) : 0xffe4a8
     else if (isPhase2) tint = bossId === 'arbiter' ? 0xb5eeff : bossId === 'devourer' ? 0xff7eb6 : 0xffb3c8
     else if (isBoss) tint = bossId === 'arbiter' ? 0x9ee8ff : bossId === 'devourer' ? 0xff9bc2 : 0xffffff
+    else if (borrowedTint != null) tint = borrowedTint
+    if (isEnraged && !isHit && !isBroken) tint = mixTint(tint, 0xff4a4a, 0.35 + Math.sin(time * 9) * 0.12)
+
+    // Pose change: brief pop, and the outgoing pose fades out on top
+    if (posePick.pop > 0) {
+      const pp = 1 + posePick.pop * 0.07
+      sxMul *= pp
+      syMul *= pp
+    }
 
     // Shimmering additive golden aura duplicate behind Treasure Imp
     if (isImp) {
@@ -1963,6 +2069,33 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
       mob.y,
       { tint, alpha: (isStunned ? 0.88 : 1) * spawnAlpha, rotation: rot, skewX }
     )
+    if (posePick.prevTex && posePick.fade > 0) {
+      spritePool.acquire(
+        posePick.prevTex,
+        mp.x + ox,
+        mp.y + oy,
+        baseScale * flip * sxMul,
+        baseScale * syMul,
+        cfg.anchorX,
+        cfg.anchorY,
+        mob.y + 0.0005,
+        { tint, alpha: posePick.fade * spawnAlpha, rotation: rot, skewX }
+      )
+    }
+    // Enrage: hot additive rim
+    if (isEnraged) {
+      spritePool.acquire(
+        tex,
+        mp.x + ox,
+        mp.y + oy,
+        baseScale * flip * sxMul * 1.05,
+        baseScale * syMul * 1.05,
+        cfg.anchorX,
+        cfg.anchorY,
+        mob.y - 0.04,
+        { tint: 0xff3a30, alpha: 0.22 + Math.sin(time * 9) * 0.08, rotation: rot, skewX, blendMode: 'add' }
+      )
+    }
 
     // White hit flash / golden crit flash overlays
     if (hitAmt > 0.04) {
@@ -2176,8 +2309,15 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     }
     hs.lift = Math.max(0, -oy)
 
+    const heroPose = selectPoseTexture(textures, 'hero', textures.hero, getHeroPose(hero, phase), hs, time)
+    const heroTex = heroPose.tex
+    if (heroPose.pop > 0) {
+      sxMul *= 1 + heroPose.pop * 0.05
+      syMul *= 1 + heroPose.pop * 0.05
+    }
+    const heroAlpha = ((hero.iFrames || 0) > 0 ? 0.86 : 1) * spawnAlpha
     spritePool.acquire(
-      textures.hero,
+      heroTex,
       hp.x + ox,
       hp.y + oy,
       baseScale * flip * sxMul,
@@ -2185,11 +2325,24 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
       cfg.anchorX,
       cfg.anchorY,
       hero.y,
-      { tint, alpha: ((hero.iFrames || 0) > 0 ? 0.86 : 1) * spawnAlpha, rotation: rot, skewX }
+      { tint, alpha: heroAlpha, rotation: rot, skewX }
     )
+    if (heroPose.prevTex && heroPose.fade > 0) {
+      spritePool.acquire(
+        heroPose.prevTex,
+        hp.x + ox,
+        hp.y + oy,
+        baseScale * flip * sxMul,
+        baseScale * syMul,
+        cfg.anchorX,
+        cfg.anchorY,
+        hero.y + 0.0005,
+        { tint, alpha: heroPose.fade * heroAlpha, rotation: rot, skewX }
+      )
+    }
     if (heroHit > 0.04) {
       spritePool.acquire(
-        textures.hero,
+        heroTex,
         hp.x + ox,
         hp.y + oy,
         baseScale * flip * sxMul,
@@ -2200,6 +2353,57 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
         { tint: 0xffffff, alpha: heroHit * 0.6, rotation: rot, skewX, blendMode: 'add' }
       )
     }
+  }
+}
+
+// Combat-v5 per-mob state overlays (actor layer, above the sprite):
+// warden shield bubble, hound miss-stagger swirl, boss BREAK cracks + countdown.
+function drawMobCombatState(g, mob, px, py, s, time) {
+  const isBoss = mob.kind === 'boss'
+  const bodyH = isBoss ? 120 : mob.kind === 'guardian' || mob.kind === 'warden' ? 62 : 42
+  const cy = py - bodyH * 0.5 * s
+
+  const shield = mobShieldAmount(mob)
+  if (shield > 0) {
+    const r = (isBoss ? 82 : mob.kind === 'guardian' ? 46 : 36) * s
+    const pulse = 1 + Math.sin(time * 5 + (mob.x || 0)) * 0.035
+    const frac = mob.maxHp > 0 ? clamp(shield / (mob.maxHp * 0.25)) : 1
+    g.ellipse(px, cy, r * pulse, r * 0.92 * pulse).fill({ color: 0xc48bff, alpha: 0.08 + frac * 0.08 })
+    drawEllipseOutline(g, px, cy, r * pulse, r * 0.92 * pulse, '#e2c2ff', 1.6 * s, 0.45 + frac * 0.4)
+    drawSegmentedArc(g, px, cy, r * 1.04, r * 0.96, time * 1.8, time * 1.8 + Math.PI * 2 * frac, '#f3e4ff', 2 * s, 0.75, 10)
+  }
+
+  if (!isBoss && mobIsStaggered(mob)) {
+    // Dizzy swirl + small purple stars: this is the punish window
+    const hy = py - (bodyH + 14) * s
+    drawSegmentedArc(g, px, hy, 16 * s, 6 * s, time * 6, time * 6 + Math.PI * 1.6, '#c9a2ff', 2 * s, 0.9, 8)
+    for (let k = 0; k < 3; k += 1) {
+      const a = time * 5 + (k * Math.PI * 2) / 3
+      drawFourPointStar(g, px + Math.cos(a) * 18 * s, hy + Math.sin(a) * 6 * s, 5 * s, 2 * s, time * 3, '#e7d3ff', 0.95)
+    }
+  }
+
+  if (isBoss && mobIsBroken(mob)) {
+    const prog = mobBrokenProgress(mob)
+    // Jagged cracks across the body
+    for (let k = 0; k < 5; k += 1) {
+      const seed = (mob.id ? String(mob.id).length : 3) * 13 + k * 7
+      const a0 = hashNoise(seed) * Math.PI * 2
+      const pts = [[px, cy]]
+      let x = px
+      let y = cy
+      for (let j = 0; j < 4; j += 1) {
+        const a = a0 + (hashNoise(seed + j * 3) - 0.5) * 1.1
+        x += Math.cos(a) * 16 * s
+        y += Math.sin(a) * 14 * s
+        pts.push([x, y])
+      }
+      drawPolyline(g, pts, '#fff4d6', 2.2 * s, 0.85)
+      drawPolyline(g, pts, '#ffb347', 4.5 * s, 0.25)
+    }
+    // Countdown ring at the feet
+    drawEllipseOutline(g, px, py + 4 * s, 70 * s, 26 * s, '#5c6680', 3 * s, 0.6)
+    drawSegmentedArc(g, px, py + 4 * s, 70 * s, 26 * s, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, '#ffd34d', 3.4 * s, 0.95, 24)
   }
 }
 
@@ -2276,7 +2480,7 @@ function renderActors(g, w, h, engine, time, textures = {}) {
     } else if (entry.type === 'mob') {
       const mob = entry.data
       const isImp = mob.kind === 'treasure_imp'
-      const hasMobTex = isImp ? Boolean(textures.crawler || textures.hound) : Boolean(textures[mob.kind])
+      const hasMobTex = Boolean(resolveKindTexture(textures, mob.kind))
 
       // Elite affix colored ring at feet
       if (mob.affix?.color) {
@@ -2341,6 +2545,7 @@ function renderActors(g, w, h, engine, time, textures = {}) {
       } else {
         drawMob(g, mob, p.x, p.y, s, time)
       }
+      drawMobCombatState(g, mob, p.x, p.y, s, time)
     } else if (entry.type === 'hero') {
       const hero = entry.data
       if (textures.hero) {
@@ -2797,6 +3002,40 @@ function renderVfx(g, w, h, engine, time) {
 // ============================================================================
 // LAYER 6: WORLD UI (HP/STAGGER/ECLIPSE BARS + POOLED TEXT)
 // ============================================================================
+// Floating text style by category (docs/COMBAT_V5.md §2). 'loot' is never drawn
+// (it goes to the HUD loot feed). Texts without `cat` keep the pre-v5 look.
+function floatTextStyle(ft, defaultFill = '#ffffff') {
+  const lifeRatio = ft.maxLife ? clamp((ft.life || 0) / ft.maxLife) : (ft.alpha ?? 1)
+  const age = clamp(1 - lifeRatio)
+  const cat = ft.cat
+  if (cat === 'loot') return null
+  if (cat === 'dmg') {
+    return { fill: ft.color || '#f1edf9', fontSize: 12, alpha: clamp(lifeRatio * 1.6, 0, 0.92), scale: ft.scale || 1 }
+  }
+  if (cat === 'crit') {
+    const pop = 1 + Math.max(0, 1 - age * 5) * 0.45 + Math.sin(clamp(age * 2) * Math.PI) * 0.08
+    return { fill: '#ffd34d', fontSize: 20, alpha: clamp(lifeRatio * 1.4, 0, 1), scale: (ft.scale || 1) * pop }
+  }
+  if (cat === 'heal') {
+    return { fill: ft.color || '#6ff0a6', fontSize: 13, alpha: clamp(lifeRatio * 1.4, 0, 1), scale: ft.scale || 1 }
+  }
+  if (cat === 'status') {
+    // Short-lived: gone by ~65% of the engine lifetime
+    const pop = 1 + Math.max(0, 1 - age * 6) * 0.18
+    return { fill: ft.color || '#ffe0a0', fontSize: 14, alpha: clamp((lifeRatio - 0.35) * 2.6, 0, 1), scale: (ft.scale || 1) * pop }
+  }
+  const isCrit = Boolean(ft.crit || ft.isCrit || ft.kind === 'crit')
+  const isSpecial = ft.kind === 'dodge' || ft.kind === 'perfect' || ft.kind === 'stagger'
+  const baseSize = ft.size || (isCrit ? 18 : isSpecial ? 15 : 13)
+  const popScale = isCrit ? 1 + Math.sin(age * Math.PI) * 0.24 : 1
+  return {
+    fill: ft.color || (isCrit ? '#ffd666' : defaultFill),
+    fontSize: baseSize,
+    alpha: clamp(lifeRatio * 1.4, 0, 1),
+    scale: (ft.scale || 1) * popScale,
+  }
+}
+
 function renderWorldUi(hpG, floatPool, labelPool, w, h, engine, time) {
   const camera = engine.camera || { x: 50, y: 50 }
   const scaleFactor = clamp(Math.min(w, h) / 760, 0.72, 1.35)
@@ -2862,12 +3101,20 @@ function renderWorldUi(hpG, floatPool, labelPool, w, h, engine, time) {
         alpha: 0.98,
         scale: 1 + Math.sin(time * 8 + i) * 0.05,
       })
-    } else if (showNames && (isBoss || isElite || engine.targetId === m.id)) {
+    }
+    if (isBoss && mobIsBroken(m)) {
+      const bp = 1 + Math.sin(time * 14) * 0.06
+      labelPool.acquire('BREAK!', mp.x, uiTopY - 26 * scaleFactor, { fill: '#ffd34d', fontSize: 18, alpha: 1, scale: bp })
+    } else if (!isBoss && mobIsStaggered(m)) {
+      labelPool.acquire('破綻', mp.x, uiTopY - 22 * scaleFactor, { fill: '#e2c8ff', fontSize: 12, alpha: 0.95 })
+    }
+    if (!isImp && showNames && (isBoss || isElite || engine.targetId === m.id)) {
       const baseName = m.name || m.kind
       const affixPrefix = m.affix?.label && !baseName.includes(`[${m.affix.label}]`) ? `[${m.affix.label}] ` : ''
-      const nameStr = isBoss ? `★ ${affixPrefix}${baseName}` : `${affixPrefix}${baseName}`
+      const enrageTag = mobIsEnraged(m, engine) ? '狂暴 ' : ''
+      const nameStr = isBoss ? `★ ${enrageTag}${affixPrefix}${baseName}` : `${affixPrefix}${baseName}`
       labelPool.acquire(nameStr, mp.x, uiTopY - 8 * scaleFactor, {
-        fill: isBoss ? '#ffd2e2' : m.affix?.color ? m.affix.color : isElite ? '#ffd596' : '#e6e0f8',
+        fill: isBoss ? (mobIsEnraged(m, engine) ? '#ff8a7a' : '#ffd2e2') : m.affix?.color ? m.affix.color : isElite ? '#ffd596' : '#e6e0f8',
         fontSize: isBoss ? 13 : 11,
         alpha: 0.96,
       })
@@ -2951,18 +3198,10 @@ function renderWorldUi(hpG, floatPool, labelPool, w, h, engine, time) {
     const floats = engine.floatingTexts || []
     for (let i = 0; i < floats.length; i += 1) {
       const ft = floats[i]
+      const style = floatTextStyle(ft)
+      if (!style) continue
       const fp = worldToScreen(ft.x, ft.y, w, h, camera)
-      const lifeRatio = ft.maxLife ? clamp((ft.life || 0) / ft.maxLife) : (ft.alpha ?? 1)
-      const isCrit = Boolean(ft.crit || ft.isCrit || ft.kind === 'crit')
-      const isSpecial = ft.kind === 'dodge' || ft.kind === 'perfect' || ft.kind === 'stagger'
-      const baseSize = ft.size || (isCrit ? 18 : isSpecial ? 15 : 13)
-      const popScale = isCrit ? 1 + Math.sin(clamp(1 - lifeRatio) * Math.PI) * 0.24 : 1
-      floatPool.acquire(String(ft.text ?? ''), fp.x, fp.y, {
-        fill: ft.color || (isCrit ? '#ffd666' : '#ffffff'),
-        fontSize: baseSize,
-        alpha: clamp(lifeRatio * 1.4, 0, 1),
-        scale: (ft.scale || 1) * popScale,
-      })
+      floatPool.acquire(String(ft.text ?? ''), fp.x, fp.y, style)
     }
   }
 
@@ -3893,6 +4132,10 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       app = pixiApp
       isReady = true
       app.canvas.className = 'arena-pixi-canvas'
+      // Absolutely positioned so the canvas never feeds back into the host's size.
+      app.canvas.style.position = 'absolute'
+      app.canvas.style.inset = '0'
+      app.canvas.style.display = 'block'
       app.canvas.setAttribute('aria-hidden', 'true')
       host.appendChild(app.canvas)
 
@@ -3903,19 +4146,14 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       glowGraphics.blendMode = 'add'
       const spriteLayer = new Container()
       spriteLayer.sortableChildren = true
-      const spritePool = new SpritePool(spriteLayer, 140)
+      const spritePool = new SpritePool(spriteLayer, 180)
       const textures = {}
       const anim = new ActorAnimator()
       let lastSceneKey = ''
       const shadowGraphics = new Graphics()
       const overlayGraphics = new Graphics()
 
-      Promise.allSettled(
-        Object.entries(SPRITE_PATHS).map(async ([key, url]) => {
-          const tex = await Assets.load(url)
-          if (!disposed && tex) textures[key] = tex
-        })
-      )
+      loadSpriteTextures(textures, Assets, () => disposed)
 
       const actorGraphics = new Graphics()
       const vfxGraphics = new Graphics()
@@ -4004,14 +4242,10 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           const cam = eng.camera || { x: 50, y: 50 }
           for (let i = 0; i < floats.length; i += 1) {
             const ft = floats[i]
+            const style = floatTextStyle(ft, '#ffe494')
+            if (!style) continue
             const fp = worldToScreen(ft.x, ft.y, width, height, cam)
-            const lifeRatio = ft.maxLife ? clamp((ft.life || 0) / ft.maxLife) : (ft.alpha ?? 1)
-            floatPool.acquire(String(ft.text ?? ''), fp.x, fp.y, {
-              fill: ft.color || '#ffe494',
-              fontSize: ft.size || 13,
-              alpha: clamp(lifeRatio * 1.4, 0, 1),
-              scale: ft.scale || 1,
-            })
+            floatPool.acquire(String(ft.text ?? ''), fp.x, fp.y, style)
           }
           floatPool.endFrame()
           labelPool.endFrame()
@@ -4039,8 +4273,19 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       console.error('PixiArena failed to initialize:', err)
     })
 
+    // resizeTo only listens to window resize; layout changes (e.g. the left rail
+    // collapsing in combat) also change the host size.
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (isReady && app) app.resize()
+          })
+        : null
+    resizeObserver?.observe(host)
+
     return () => {
       disposed = true
+      resizeObserver?.disconnect()
       if (isReady && app) {
         app.destroy(true, true)
         app = null
@@ -4084,7 +4329,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
     <div
       ref={hostRef}
       className="arena-pixi-root"
-      style={{ pointerEvents: 'auto', cursor: 'crosshair' }}
+      style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'auto', cursor: 'crosshair' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
     />

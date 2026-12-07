@@ -131,7 +131,7 @@ export class ActorAnimator {
     const floats = engine.floatingTexts || []
     for (let i = 0; i < floats.length; i += 1) {
       const ft = floats[i]
-      if (!ft || !ft.isCrit || ft.id == null || this.seenFloats.has(ft.id)) continue
+      if (!ft || !(ft.isCrit || ft.cat === 'crit') || ft.id == null || this.seenFloats.has(ft.id)) continue
       this.seenFloats.add(ft.id)
       let best = null
       let bestD = 49

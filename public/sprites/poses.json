@@ -1,0 +1,24 @@
+{
+  "_base": [
+    "archer",
+    "warden"
+  ],
+  "hero": [
+    "windup"
+  ],
+  "hound": [
+    "windup",
+    "attack"
+  ],
+  "guardian": [
+    "windup",
+    "attack",
+    "hurt"
+  ],
+  "boss": [
+    "windup"
+  ],
+  "sentinel": [
+    "attack"
+  ]
+}

@@ -7,7 +7,6 @@ import {
   EXTRA_SKILLS,
   GEAR_SETS,
   GEAR_SET_LIST,
-  HUB_STATIONS,
   ITEM_ASPECTS,
   RIFT_ANOMALIES,
   SHOP_ITEMS,
@@ -27,6 +26,7 @@ import {
   getZoneMaterials,
   isZoneUnlocked,
 } from './components/AfkUI.jsx'
+import { CollapsedLeftRail, LootFeed, NextGoalBar } from './components/CombatUI.jsx'
 
 const MOVEMENT_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
 
@@ -50,9 +50,11 @@ const LOG_FILTERS = [
 ]
 
 const KIND_LABELS = {
-  crawler: '裂界爬獸',
+  crawler: '裂痕爬獸',
   hound: '黯晶獵犬',
   guardian: '殘響守衛',
+  archer: '星痕射手',
+  warden: '虛空祭司',
   boss: '深淵頭目',
   treasure_imp: '虛空星盜',
 }
@@ -61,6 +63,9 @@ const TARGET_SPRITE_MAP = {
   crawler: '/sprites/crawler.png',
   hound: '/sprites/hound.png',
   guardian: '/sprites/guardian.png',
+  // New kinds fall back to existing art until their own sprites exist
+  archer: '/sprites/hound.png',
+  warden: '/sprites/guardian.png',
   boss: '/sprites/boss.png',
   treasure_imp: '/sprites/hound.png',
 }
@@ -246,6 +251,8 @@ export default function App() {
   const [chatInput, setChatInput] = useState('')
   const [activePanel, setActivePanel] = useState(null)
   const [showHelp, setShowHelp] = useState(false)
+  // Combat: left rail collapses to a narrow status strip so the arena gets the space
+  const [leftRailOpen, setLeftRailOpen] = useState(false)
 
   const chatLogRef = useRef(null)
   const activePanelRef = useRef(activePanel)
@@ -514,6 +521,8 @@ export default function App() {
   const zoneBossFailed = isZoneBoss && (hud.waveState === 'failed' || hud.hero.isDead)
   const showHeroDefeated = !isHub && hud.hero.isDead && !isZoneBoss
   const showFarmWidget = isExplore && !hud.hero.isDead
+  const leftRailCollapsed = !isHub && !leftRailOpen
+  const nextGoal = hud.nextGoal || null
 
   const handleReturnToHub = () => {
     if (typeof engine.returnToHub === 'function') {
@@ -680,9 +689,30 @@ export default function App() {
       </header>
 
       {/* Main 3-Column Layout */}
-      <section className="game-grid">
-        {/* Left Rail */}
-        <aside className="left-rail">
+      <section className={`game-grid ${leftRailCollapsed ? 'left-collapsed' : ''}`}>
+        {/* Left Rail (collapsible in combat) */}
+        {leftRailCollapsed ? (
+          <CollapsedLeftRail
+            level={hud.level}
+            hpPct={hpPct}
+            shieldPct={shieldPct}
+            hp={hud.hero.hp}
+            maxHp={hud.hero.maxHp}
+            claimable={claimableQuests}
+            onExpand={() => setLeftRailOpen(true)}
+          />
+        ) : (
+        <aside className={`left-rail ${!isHub ? 'combat-expanded' : ''}`}>
+          {!isHub && (
+            <button
+              type="button"
+              className="rail-collapse-btn"
+              onClick={() => setLeftRailOpen(false)}
+              title="收起左側面板，放大戰場"
+            >
+              ◂ 收起
+            </button>
+          )}
           <section className="panel profile-panel">
             <div className="profile-row">
               <div className="avatar">
@@ -926,6 +956,7 @@ export default function App() {
             </form>
           </section>
         </aside>
+        )}
 
         {/* Center Arena */}
         <section className="arena">
@@ -939,7 +970,7 @@ export default function App() {
                   <i>🏰</i>
                   <span>星墜觀測據點 · 安全整備區</span>
                 </div>
-                <span className="hub-hint-pill">點擊場內光柱設施或下方快捷列互動</span>
+                <span className="hub-hint-pill">點擊場內光柱設施或右側選單互動</span>
               </div>
 
               {activeElixirs.length > 0 && (
@@ -958,26 +989,6 @@ export default function App() {
                 </div>
               )}
 
-              {/* Hub Sanctuary Quick-Access Dock */}
-              <div className="hub-quick-dock" role="navigation" aria-label="據點設施快捷列">
-                {HUB_STATIONS.map((station) => (
-                  <button
-                    key={station.id}
-                    type="button"
-                    className={`hub-station-btn ${station.id === 'portal' ? 'is-portal' : ''} ${
-                      activePanel === station.panel ? 'active' : ''
-                    }`}
-                    style={{ '--station-color': station.color }}
-                    onClick={() => setActivePanel(station.panel)}
-                  >
-                    <span className="hub-station-icon">{station.icon}</span>
-                    <div className="hub-station-text">
-                      <b>{station.name}</b>
-                      <small>{station.sub}</small>
-                    </div>
-                  </button>
-                ))}
-              </div>
             </>
           )}
 
@@ -1048,6 +1059,14 @@ export default function App() {
                   </span>
                 ))}
               </div>
+
+              {/* Next goal (explore) + loot feed */}
+              {isExplore && nextGoal && (
+                <div className="arena-goal-slot">
+                  <NextGoalBar goal={nextGoal} compact onOpen={() => setActivePanel('傳送門')} />
+                </div>
+              )}
+              <LootFeed feed={hud.lootFeed} />
 
               {/* Top-center Boss Status Bar */}
               {hud.bossMob && (
@@ -1707,14 +1726,6 @@ export default function App() {
               <>
                 <button
                   type="button"
-                  className="quick-btn portal-accent"
-                  onClick={() => setActivePanel('傳送門')}
-                >
-                  <span>🌀 開啟星界傳送門</span>
-                  <em>出擊</em>
-                </button>
-                <button
-                  type="button"
                   className="quick-btn"
                   onClick={() => setActivePanel('背包')}
                 >
@@ -1773,15 +1784,11 @@ export default function App() {
 
         {isHub ? (
           <div className="hub-footer-cta-wrap">
-            <button
-              type="button"
-              className="hub-footer-portal-btn"
-              onClick={() => setActivePanel('傳送門')}
-            >
-              <span>🌀</span>
-              <b>打開星界傳送門出擊</b>
-              <small>探索區 · 深淵高塔 · 限時試煉</small>
-            </button>
+            {nextGoal ? (
+              <NextGoalBar goal={nextGoal} onOpen={() => setActivePanel('傳送門')} />
+            ) : (
+              <div className="next-goal-placeholder">前往星界傳送門出擊，掛機刷素材準備討伐戰</div>
+            )}
           </div>
         ) : (
           <div className="auto-controls">

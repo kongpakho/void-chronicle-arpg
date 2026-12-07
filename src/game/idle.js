@@ -19,16 +19,17 @@ import {
 import { getItemSalvageCrystals, getItemSellGold, isAutoSold, rarityRank } from './items.js'
 import { createRng } from './rng.js'
 
-// Live auto-battle kills/min at efficiency 1.0 per zone tier, measured with a headless
-// auto-battle sim after the v4.1 balance pass (explore mobs ×2 HP).
-export const KILLS_PER_MIN_BY_TIER = [37, 51, 59, 62]
+// Live AFK auto-battle kills/min at efficiency 1.0 per zone tier, measured with a headless
+// auto-battle sim after the v5 combat pass (telegraphed enemy attacks, guardians / archers /
+// wardens; the AFK AI reacts late and never perfect-dodges, so it is slower than good manual play).
+export const KILLS_PER_MIN_BY_TIER = [33.3, 31.5, 41.3, 37.2]
 // Below recCp, kill pace falls off as efficiency^exp (low zones punish under-gearing harder).
-const PACE_EXP_BY_TIER = [2.0, 1.3, 1.0, 0.8]
+const PACE_EXP_BY_TIER = [2.0, 1.1, 0.75, 0.65]
 const PACE_OVER_SLOPE = 0.7
 // Per-tier corrections so the idle model tracks live auto-battle within ~±10%
 // (live loses some pickups to wave transitions, splitter minis give reduced rewards, etc.).
 const CALIBRATION_BY_TIER = [
-  { gold: 0.9, exp: 1.0, crystals: 1.0, items: 1.0 },
+  { gold: 1.0, exp: 1.0, crystals: 1.0, items: 1.0 },
   { gold: 0.86, exp: 0.88, crystals: 0.88, items: 1.0 },
   { gold: 0.84, exp: 0.87, crystals: 0.84, items: 0.8 },
   { gold: 0.88, exp: 0.88, crystals: 0.88, items: 1.0 },

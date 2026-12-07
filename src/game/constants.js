@@ -167,7 +167,7 @@ export const EXPLORE_ZONES = [
     targetSet: 'storm',
     color: '#9f75ff',
     desc: '裂界邊緣地帶，出沒爬獸與獵犬，適合初期開荒與收集【星雷套裝】散件。',
-    mobs: ['crawler', 'hound'],
+    mobs: ['crawler', 'hound', 'archer'],
     bossId: 'forgelord',
     goldBonus: 1.0,
     dropTier: 1,
@@ -188,7 +188,7 @@ export const EXPLORE_ZONES = [
     targetSet: 'bastion',
     color: '#5bc7ff',
     desc: '充斥殘響守衛與護盾菁英的高壓遺跡，盛產【聖域套裝】與大量星晶。',
-    mobs: ['hound', 'guardian'],
+    mobs: ['hound', 'guardian', 'archer'],
     bossId: 'arbiter',
     goldBonus: 1.05,
     dropTier: 3,
@@ -209,7 +209,7 @@ export const EXPLORE_ZONES = [
     targetSet: 'blood',
     color: '#ff5d8e',
     desc: '狂暴敵群盤踞的星淵前線，敵人攻勢兇猛，盛產【血蝕套裝】與高階威能武器。',
-    mobs: ['crawler', 'hound', 'guardian'],
+    mobs: ['crawler', 'hound', 'guardian', 'warden'],
     bossId: 'devourer',
     goldBonus: 1.45,
     dropTier: 6,
@@ -230,7 +230,7 @@ export const EXPLORE_ZONES = [
     targetSet: 'fleet',
     color: '#56e8a6',
     desc: '古代星艦核心廢墟，高機率出現雙詞綴菁英與秘寶箱，專產【星艦套裝】與神話散件！',
-    mobs: ['hound', 'guardian', 'crawler'],
+    mobs: ['hound', 'guardian', 'archer', 'warden'],
     bossId: 'arbiter',
     goldBonus: 1.35,
     dropTier: 10,
@@ -1136,6 +1136,32 @@ export const MOB_TEMPLATES = {
     gold: 210,
     crystals: 38,
   },
+  archer: {
+    name: '星痕射手',
+    kind: 'archer',
+    color: '#ffb35c',
+    baseHp: 190,
+    baseAtk: 30,
+    speed: 12.5,
+    preferredDist: 22,
+    radius: 3.3,
+    exp: 22,
+    gold: 20,
+    crystals: 4,
+  },
+  warden: {
+    name: '虛空祭司',
+    kind: 'warden',
+    color: '#8f7bff',
+    baseHp: 300,
+    baseAtk: 26,
+    speed: 9.5,
+    preferredDist: 20,
+    radius: 3.6,
+    exp: 30,
+    gold: 28,
+    crystals: 6,
+  },
   treasure_imp: {
     name: '虛空星盜',
     kind: 'treasure_imp',
@@ -1149,6 +1175,46 @@ export const MOB_TEMPLATES = {
     gold: 140,
     crystals: 28,
   },
+}
+
+// ============================================================================
+// v5 MOB ATTACKS: every enemy hit has a windup + telegraph (see engine.js header
+// for the telegraph data shapes). Damage multipliers are × mob._baseAtk.
+// ============================================================================
+export const MOB_ATTACKS = {
+  crawler: {
+    windup: 0.35, cd: 1.9, trigger: 5.5, coneRange: 9.5, arc: 1.5, dmg: 1.0,
+    deathBurst: { windup: 0.6, radius: 5.5, dmg: 0.7 },
+  },
+  hound: {
+    windup: 0.5, cd: 2.6, trigger: 20, width: 4.4, overshoot: 7, maxLength: 28, dmg: 1.2,
+    staggerOnMiss: 1.2, staggerDmgTaken: 1.3,
+  },
+  guardian: {
+    windup: 1.15, cd: 2.6, trigger: 18, radius: 6.8, dmg: 1.35,
+    // frontal guard: hits from within ±frontArc/2 of guardAngle take frontDmg; guardTurn rad/s
+    frontArc: (120 * Math.PI) / 180, frontDmg: 0.4, guardTurn: 1.5,
+  },
+  archer: {
+    windup: 0.45, cd: 2.4, trigger: 34, aimLength: 30, aimWidth: 2.6, shots: 3, spread: 0.24,
+    projSpeed: 26, projLife: 1.7, dmg: 0.75, retreatDist: 14,
+  },
+  warden: {
+    windup: 0.9, cd: 3.4, trigger: 30, radius: 5.0, dmg: 0.9,
+    shieldCd: 6, shieldRadius: 18, shieldPct: 0.25, shieldDuration: 5, behindDist: 8,
+  },
+  boss: {
+    meleeWindup: 0.55, meleeTrigger: 15, coneRange: 17, arc: 1.6, dmg: 1.0, meleeCd: 1.8,
+    phaseShiftInvuln: 1.5, phaseShockRadius: 16, phaseShockDmg: 1.2,
+    brokenDuration: 4, brokenDmgTaken: 1.5, brokenUltBonus: 1.5,
+    enrageAt: 150, enrageAtk: 1.4, enragePatternCd: 0.75,
+  },
+  // Auto-battle (AFK) reaction: how long it stands in a telegraph before stepping out
+  autoReaction: 0.25,
+  autoDashChance: 0.5,
+  // Hit-stop: heavy hits briefly slow the sim to hitStopScale for hitStop seconds (real time)
+  hitStop: 0.065,
+  hitStopScale: 0.05,
 }
 
 // Fake MMO allies were removed in v4 (single-player). Kept as an empty export for compatibility.
@@ -1202,11 +1268,13 @@ export const SET_CRAFT_MATERIAL = Object.fromEntries(
 // Zone Boss (討伐戰) tuning per zone. Calibrated with a headless sim (auto AI as a stand-in
 // for decent manual play): at CP = recCp × 1.0 the boss wins; at recCp × 1.3 the player wins
 // in ~50-60 s. recBossCpMult is what the UI should show as the recommended CP for the fight.
+// v5: telegraphed boss attacks can be dodged, so zone bosses got more HP / damage; the fight is
+// gated by DPS (enrage at MOB_ATTACKS.boss.enrageAt) as much as by survival.
 export const ZONE_BOSS_CONFIG = {
-  frontier_obsidian: { hpMult: 20, atkMult: 5, nameSuffix: '', goldReward: 6000, crystalReward: 900, recBossCpMult: 1.3 },
-  frontier_azure: { hpMult: 22, atkMult: 4, nameSuffix: '', goldReward: 13000, crystalReward: 1800, recBossCpMult: 1.3 },
-  frontier_crimson: { hpMult: 24, atkMult: 8, nameSuffix: '', goldReward: 26000, crystalReward: 3400, recBossCpMult: 1.3 },
-  frontier_emerald: { hpMult: 26, atkMult: 8, nameSuffix: '·旗艦型', goldReward: 46000, crystalReward: 5600, recBossCpMult: 1.3 },
+  frontier_obsidian: { hpMult: 32, atkMult: 6, nameSuffix: '', goldReward: 6000, crystalReward: 900, recBossCpMult: 1.3 },
+  frontier_azure: { hpMult: 37, atkMult: 5.2, nameSuffix: '', goldReward: 13000, crystalReward: 1800, recBossCpMult: 1.3 },
+  frontier_crimson: { hpMult: 41, atkMult: 9.5, nameSuffix: '', goldReward: 26000, crystalReward: 3400, recBossCpMult: 1.3 },
+  frontier_emerald: { hpMult: 44, atkMult: 10.4, nameSuffix: '·旗艦型', goldReward: 46000, crystalReward: 5600, recBossCpMult: 1.3 },
 }
 
 export const OFFLINE_REWARD_RULES = {

@@ -3433,3 +3433,426 @@ input:focus-visible {
     display: none;
   }
 }
+
+/* ============================================================
+   Combat v5 — collapsible left rail, loot feed, next-goal bar
+   ============================================================ */
+.game-grid.left-collapsed {
+  grid-template-columns: 64px minmax(0, 1fr) 252px;
+}
+
+@media (max-width: 1180px) {
+  .game-grid.left-collapsed {
+    grid-template-columns: 64px minmax(0, 1fr) 228px;
+  }
+}
+
+.left-rail.collapsed {
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  backdrop-filter: blur(12px);
+}
+
+.rail-expand-btn {
+  position: relative;
+  width: 40px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border-gold);
+  background: rgba(40, 32, 22, 0.7);
+  color: var(--gold-strong);
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+}
+
+.rail-expand-btn:hover {
+  border-color: var(--gold);
+  background: rgba(74, 56, 32, 0.75);
+}
+
+.rail-expand-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--emerald);
+  color: #07160f;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+}
+
+.rail-mini-avatar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.rail-mini-avatar img {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--border-subtle);
+  background: rgba(20, 21, 42, 0.8);
+}
+
+.rail-mini-avatar small,
+.rail-mini-hp {
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.rail-mini-meters {
+  flex: 1;
+  min-height: 80px;
+  max-height: 320px;
+  display: flex;
+  gap: 6px;
+}
+
+.rail-mini-meter {
+  position: relative;
+  width: 9px;
+  border-radius: 999px;
+  background: rgba(10, 11, 24, 0.9);
+  border: 1px solid rgba(116, 108, 164, 0.35);
+  overflow: hidden;
+}
+
+.rail-mini-meter i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 999px;
+  transition: height 0.15s ease-out;
+}
+
+.rail-mini-meter.hp i {
+  background: linear-gradient(0deg, #b92c4e, var(--crimson));
+}
+
+.rail-mini-meter.shield i {
+  background: linear-gradient(0deg, #2b8fa8, var(--cyan));
+}
+
+.rail-collapse-btn {
+  align-self: flex-end;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(20, 21, 42, 0.72);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rail-collapse-btn:hover {
+  color: var(--gold-strong);
+  border-color: var(--border-gold);
+}
+
+/* Next-goal bar */
+.next-goal-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+  max-width: 440px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-gold);
+  background: linear-gradient(135deg, rgba(40, 32, 22, 0.88), rgba(24, 20, 44, 0.9));
+  color: var(--text-main);
+  text-align: left;
+  pointer-events: auto;
+}
+
+.next-goal-bar:hover {
+  border-color: var(--gold);
+}
+
+.next-goal-bar.done {
+  border-color: rgba(110, 231, 168, 0.7);
+  box-shadow: 0 0 16px rgba(110, 231, 168, 0.25);
+}
+
+.next-goal-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.next-goal-kicker {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+}
+
+.next-goal-bar.done .next-goal-kicker {
+  color: var(--emerald);
+}
+
+.next-goal-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.next-goal-pct {
+  flex-shrink: 0;
+  font-style: normal;
+  font-family: var(--font-num);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-strong);
+}
+
+.next-goal-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(10, 11, 24, 0.9);
+  overflow: hidden;
+}
+
+.next-goal-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold-dim), var(--gold-strong));
+  transition: width 0.25s ease-out;
+}
+
+.next-goal-bar.done .next-goal-track i {
+  background: linear-gradient(90deg, #2f9a68, var(--emerald));
+}
+
+.next-goal-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.next-goal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(116, 108, 164, 0.35);
+  font-size: 10px;
+  color: var(--mat-color, var(--text-muted));
+}
+
+.next-goal-chip b {
+  font-family: var(--font-num);
+  color: var(--crimson);
+}
+
+.next-goal-chip.ok b {
+  color: var(--emerald);
+}
+
+.next-goal-bar.compact {
+  max-width: 300px;
+  padding: 5px 10px;
+  gap: 4px;
+  background: rgba(16, 15, 32, 0.82);
+}
+
+.hub-footer-cta-wrap {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+}
+
+.next-goal-placeholder {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.arena-goal-slot {
+  position: absolute;
+  top: 52px;
+  left: 14px;
+  z-index: 8;
+  width: min(300px, calc(100% - 200px));
+}
+
+/* Loot feed (replaces loot floating texts) */
+.loot-feed {
+  position: absolute;
+  left: 14px;
+  top: 104px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 240px;
+  pointer-events: none;
+}
+
+.loot-feed-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 6px;
+  border-radius: 6px;
+  background: rgba(10, 11, 24, 0.72);
+  border-left: 3px solid var(--loot-color);
+  color: var(--loot-color);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: loot-feed-in 0.22s ease-out;
+}
+
+.loot-feed-item i {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--loot-color);
+  transform: rotate(45deg);
+}
+
+.loot-feed-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loot-feed-item.rarity-legendary,
+.loot-feed-item.rarity-mythic {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--loot-color) 35%, transparent);
+}
+
+@keyframes loot-feed-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Grouped modal navigation */
+.modal-nav-groups {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  margin-left: auto;
+  margin-right: 10px;
+  min-width: 0;
+}
+
+.modal-nav-groups .modal-nav-pills {
+  margin: 0;
+}
+
+.modal-group-pills button {
+  font-size: 12px;
+  padding: 5px 12px;
+}
+
+.modal-settings-pill {
+  padding: 5px 9px !important;
+}
+
+.modal-sub-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.modal-sub-tabs button {
+  padding: 3px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.modal-sub-tabs button:hover {
+  color: var(--text-main);
+}
+
+.modal-sub-tabs button.active {
+  color: var(--gold-strong);
+  border-bottom-color: var(--gold);
+}
+
+.inv-item-cp.down {
+  color: var(--crimson);
+}
+
+@media (max-width: 880px) {
+  .game-grid.left-collapsed {
+    grid-template-columns: 1fr;
+  }
+
+  .arena-goal-slot {
+    top: 48px;
+    width: calc(100% - 28px);
+  }
+
+  .loot-feed {
+    top: auto;
+    bottom: 110px;
+    max-width: 200px;
+  }
+
+  .hub-footer-cta-wrap .next-goal-items {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .system-panel-head .modal-nav-groups {
+    order: 3;
+    width: 100%;
+    margin: 0;
+    align-items: stretch;
+  }
+
+  .modal-sub-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .modal-sub-tabs button {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .hub-footer-cta-wrap {
+    display: none;
+  }
+}
