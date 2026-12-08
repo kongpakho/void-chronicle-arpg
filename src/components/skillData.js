@@ -102,8 +102,14 @@ export function getUnlockedRuneIds(hud, id) {
   return hud?.unlockedRunes?.[id] || (skill?.legacyKey ? hud?.unlockedRunes?.[skill.legacyKey] : null) || ['default']
 }
 
-/** Cooldown shown in UI: base cd reduced by haste, like the engine. */
+/** Cooldown shown in UI: prefers live hud.cooldownMax when equipped, else mirrors engine formula (haste + Lv.5 -10%). */
 export function effectiveCd(skill, hud) {
   if (!skill || !Number.isFinite(skill.cd)) return 0
-  return skill.cd / (1 + (hud?.stats?.haste || 0) / 140)
+  const st = getSkillState(hud, skill.id)
+  if (st.equippedSlot >= 0) {
+    const slotMax = hud?.cooldownMax?.[String(st.equippedSlot + 1)]
+    if (Number.isFinite(slotMax) && slotMax > 0) return slotMax
+  }
+  const lvMult = (st.level || 1) >= 5 ? 0.9 : 1
+  return (skill.cd * lvMult) / (1 + (hud?.stats?.haste || 0) / 140)
 }

@@ -805,10 +805,12 @@ export class GameEngine {
     const bastionThornsActive = false // v6: Bastion 4pc no longer has a thorns pulse
     // v6 status / reaction modifiers
     const burnCapBonus = (blood2 ? 2 : 0) + this._getBlessingStacks('ember_core') * 2 + (P('ember') ? PASSIVE_TUNING.emberBurnCap : 0)
-    const dischargeDmgMult = storm2 ? 1.4 : 1.0 // Storm 2pc: discharge +40%
+    const affinityStatusMult = core === 'elemental_affinity' ? CORE_TUNING.affinityStatusDmgMult : 1
+    const burnDmgMult = affinityStatusMult
+    const dischargeDmgMult = (storm2 ? 1.4 : 1.0) * affinityStatusMult // Storm 2pc: discharge +40%
     const dischargeCrit = this._getBlessingStacks('storm_conduit') > 0
     const chillStackBonus = this._getBlessingStacks('deep_freeze')
-    const reactionDmgMult = 1 + this._getBlessingStacks('chain_catalyst') * 0.25
+    const reactionDmgMult = (1 + this._getBlessingStacks('chain_catalyst') * 0.25) * affinityStatusMult
     const bloodReactionMult = blood4 && isLowHp ? 1.6 : 1.0 // Blood 4pc: detonate / melt +60% below 55% HP
     const stormOverloadOnCrit = storm4
     const bastionChillOnDefense = bastion4
@@ -821,6 +823,7 @@ export class GameEngine {
     const afkDmgMult = P('automation') ? PASSIVE_TUNING.automationDmg : 1
     const plainDmgMult = core === 'elemental_affinity' ? CORE_TUNING.affinityPlainDmg : 1
     const extraStatusStacks = core === 'elemental_affinity' ? CORE_TUNING.affinityExtraStacks : 0
+    const statusedTargetDmgMult = core === 'elemental_affinity' ? CORE_TUNING.affinityStatusedTargetDmg : 1
     const downTimeMult = core === 'night_watch' ? CORE_TUNING.nightWatchDownTime : 1
     const downedDmgMult = core === 'night_watch' ? CORE_TUNING.nightWatchDownedDmg : 1
     // phase D hooks: no chain / charge mechanic exists yet, so these two only expose the numbers
@@ -860,6 +863,7 @@ export class GameEngine {
       staggerMult,
       bastionThornsActive,
       burnCapBonus,
+      burnDmgMult,
       dischargeDmgMult,
       dischargeCrit,
       chillStackBonus,
@@ -875,6 +879,7 @@ export class GameEngine {
       afkDmgMult,
       plainDmgMult,
       extraStatusStacks,
+      statusedTargetDmgMult,
       downTimeMult,
       downedDmgMult,
       noCrit,
@@ -2660,8 +2665,12 @@ export class GameEngine {
     if (isSkill1) sourceMult *= stats.skill1DmgMult
     if (stats.afkDmgMult !== 1) sourceMult *= stats.afkDmgMult // 自動化協議 (auto-battle only)
     if (downed && stats.downedDmgMult !== 1) sourceMult *= stats.downedDmgMult // 守夜人: downed targets take +10%
-    // 元素親和: hits that carry no status are weaker (reaction / discharge blasts and the ultimate are exempt)
+    // 元素親和: hits that carry no status are weaker (reaction / discharge blasts and the ultimate are exempt);
+    // hits against enemies already afflicted by burn / shock / chill deal bonus elemental damage.
     if (stats.plainDmgMult !== 1 && !applyMark && !applyStatuses && !isReaction && !isDischarge && !isUlt) sourceMult *= stats.plainDmgMult
+    if (stats.statusedTargetDmgMult !== 1 && !isReaction && !isDischarge && mob.statuses && (mob.statuses.burn || mob.statuses.shock || mob.statuses.chill)) {
+      sourceMult *= stats.statusedTargetDmgMult
+    }
 
     const effectiveCritChance = clamp(stats.critChance + bonusCritChance, 0, 100)
     // 處刑者: execute rule also covers targets under 20% HP. 守夜人 loses every other crit source (only 處刑 still crits).
@@ -3088,7 +3097,7 @@ export class GameEngine {
       mob._burnTick -= dt
       while (mob._burnTick <= 0 && mob.alive && st.burn) {
         mob._burnTick += tick
-        const burnMod = this._getAffinityMods(mob).burnDmg ?? 1
+        const burnMod = (this._getAffinityMods(mob).burnDmg ?? 1) * this._computeStats().burnDmgMult
         this._dealDot(mob, STATUS_RULES.burn.dpsPct * st.burn.stacks * tick * burnMod)
       }
       if (mob.alive && st.burn) {
@@ -3186,7 +3195,7 @@ export class GameEngine {
       mob.kind === 'boss' ? 28 : 18
     )
     this._grantExp(mob._exp)
-    this._gainResonance(mob.kind === 'boss' ? 28 : 6)
+    this._gainResonance(mob.kind === 'boss' ? SKILL_TUNING.killResonanceBoss : SKILL_TUNING.killResonanceMob)
 
     // v4: zone materials go straight into the stash (explore only)
     if (this.stageModeId === 'explore') {
@@ -5768,7 +5777,7 @@ export class GameEngine {
     if (this.hero.isDead || this.resonance < ultCost || this.cooldowns.ult > 0) return false
 
     this.resonance = coreUlt ? Math.max(0, this.resonance - ultCost) : 0
-    this.cooldowns.ult = EXTRA_SKILLS.ult.cd
+    this.cooldowns.ult = coreUlt ? EXTRA_SKILLS.ult.cd * 0.5 : EXTRA_SKILLS.ult.cd
     this.hero.iFrames = Math.max(this.hero.iFrames, 1.0)
     this.hero.action = 'ult'
     this.hero.actionTimer = 1.15
@@ -6201,7 +6210,7 @@ export class GameEngine {
         this._addShake(0.35)
         for (const mob of this.mobs) {
           if (mob.alive && dist(s.x, s.y, mob.x, mob.y) <= 10.5 + mob.radius) {
-            this._damageMob(mob, 0.72 * ultBonus * (s.power ?? 1), { isSkill: true, staggerDmg: 18, color: '#ffd670', isUlt: true, srcX: s.x, srcY: s.y })
+            this._damageMob(mob, SKILL_TUNING.ultStrikeMult * ultBonus * (s.power ?? 1), { isSkill: true, staggerDmg: SKILL_TUNING.ultStrikeStagger, color: '#ffd670', isUlt: true, srcX: s.x, srcY: s.y })
           }
         }
       }
@@ -6479,8 +6488,8 @@ export class GameEngine {
           color: slashColors[this.hero.comboStep] || '#f7d58b',
           duration: 0.28,
         })
-        this._gainResonance(5)
-        this._damageMob(target, 0.95 + this.hero.comboStep * 0.12, {
+        this._gainResonance(SKILL_TUNING.basicResonance)
+        this._damageMob(target, SKILL_TUNING.basicMultBase + this.hero.comboStep * SKILL_TUNING.basicMultStep, {
           isBasic: true,
           staggerDmg: 8,
           color: slashColors[this.hero.comboStep] || '#f7d58b',

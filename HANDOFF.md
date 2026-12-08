@@ -1,6 +1,6 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-08　｜　最新 commit：`22cc518`（Skills v6 phase B wave 2）
+> 最後更新：2026-12-08　｜　最新進度：終極技比重平衡調整、UI 小問題修正與 GitHub Pages 上線
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件。
 
 ## 1. 專案是什麼
@@ -41,7 +41,7 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | `public/sprites/` | 角色圖（512×512 透明 PNG）與 `poses.json` |
 | `tests/engine/` | 引擎測試（node 直接跑，會 stub 掉 localStorage）。`loadouts.mjs`、`bal8.mjs`、`live8.mjs`、`rates.mjs` 是平衡量測腳本 |
 | `scripts/prep_sprites.py` | 姿勢圖處理 |
-| `.github/workflows/deploy.yml` | GitHub Pages 部署（目前會失敗，見第 6 節） |
+| `.github/workflows/deploy.yml` | GitHub Pages 自動建置與部署（已公開啟用：`https://kongpakho.github.io/void-chronicle-arpg/`） |
 
 ## 4. 設計文件
 
@@ -65,20 +65,15 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 
 ## 6. 待辦（建議順序）
 
-1. **終極技傷害佔比過高（建議先做）。** 模擬中終極技佔總傷害 58～80%，造成：
-   - 狀態類被動只有 0～3% 效果；
-   - 核心天賦「元素親和」約 -5%～+5%，沒達到 +20～35% 的目標。
+1. **C 期：符文雙槽（建議下一步）。** 規格在 `docs/SKILLS_V6.md` 第 3 節。目前 `SKILL_RUNES` 依技能 id 存放，只剩未升格的舊符文（三連劍氣、星炎荊棘、時空加速、軌道重砲），C 期要改成「形態 + 效果」兩槽、全域解鎖，並從頭目和高塔掉落、可升階。
+2. **D 期：手動技巧與掛機 AI 策略。** 規格在第 4、5 節。被動「連攜大師」和「蓄能」已經在資料裡，效果掛在標了 `// phase D` 的 no-op hook，D 期要接上。
+3. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
 
-   方向：降低終極技倍率或拉長共鳴累積，同時提高主動技能倍率；調整後重跑 `tests/engine/loadouts.mjs`、`bal8.mjs`，並重新校準 `idle.js`。
-2. **C 期：符文雙槽。** 規格在 `docs/SKILLS_V6.md` 第 3 節。目前 `SKILL_RUNES` 依技能 id 存放，只剩未升格的舊符文（三連劍氣、星炎荊棘、時空加速、軌道重砲），C 期要改成「形態 + 效果」兩槽、全域解鎖，並從頭目和高塔掉落、可升階。
-3. **D 期：手動技巧與掛機 AI 策略。** 規格在第 4、5 節。被動「連攜大師」和「蓄能」已經在資料裡，效果掛在標了 `// phase D` 的 no-op hook，D 期要接上。
-4. **待使用者決定：掛機收益。** v5 之後掛機收益降了 15～40%（自動 AI 不會完美閃避）。目前維持，使用者還沒回覆要不要調回。
-5. **待使用者決定：GitHub Pages。** 部署流程的安裝和建置都會成功，但倉庫沒開 Pages，而且是私人倉庫（私人倉庫用 Pages 需付費方案）。要先經使用者同意，才能開 Pages 或改成公開。
-6. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
-7. **小問題：**
-   - 區域頭目在戰力等於建議值（1.0×）時，模擬勝率約 35～60%，比目標 25～35% 高，尤其第 1、2 區。
-   - 技能頁的「核心天賦槽開放條件」文字寫死在介面裡，可以改讀 `hud.coreSlotRule`。
-   - 技能 tooltip 的冷卻用 `skillData.effectiveCd` 自己算，沒包含 Lv.5 的 -10%，可以改讀 `hud.cooldownMax`。
+### 已完成／已決定事項（2026-12-08）
+- ✅ **終極技比重與主動技重平衡**：`EXTRA_SKILLS.ult.cd` 拉長至 7s（共鳴核心減半）、普攻／擊殺／技能共鳴調降、終極單柱倍率調至 `0.62×`（破韌 `12`），同步提高主動技能倍率與元素親和（狀態／反應傷害 +75%、對帶元素狀態目標傷害 +40%，模擬達 +19～26%），並重新校準 `ZONE_BOSS_CONFIG` 與 `idle.js`（`KILLS_PER_MIN_BY_TIER` 與 `idleKillMult.resonance_core`）。
+- ✅ **UI 小修**：技能頁核心天賦槽改讀 `hud.coreSlotRule`；`skillData.effectiveCd` 優先讀 `hud.cooldownMax` 並補上 Lv.5 `-10%` 冷卻。
+- ✅ **已決定：掛機收益**：暫時維持 v5 後的現狀不調回。
+- ✅ **已決定：GitHub Pages**：已轉為公開倉庫並啟用 GitHub Actions Pages 部署（`https://kongpakho.github.io/void-chronicle-arpg/`）。
 
 ## 7. 工作慣例（請沿用）
 

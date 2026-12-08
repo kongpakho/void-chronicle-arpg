@@ -41,7 +41,7 @@ const finite = (e) => Number.isFinite(e.hero.hp) && Number.isFinite(e.hero.x) &&
   assert(C.SKILLS.length === 5 && C.SKILLS.every((s, i) => s.key === String(i + 1) && s.id), 'legacy SKILLS export kept')
   const ids2 = (id) => C.SKILL_RUNES[id].map((r) => r.id).join()
   assert(ids2('slash') === 'default,tri_wave' && ids2('shield') === 'default,flame_thorns,chrono_haste' && ids2('summon') === 'default,railgun' && ids2('meteor') === 'default' && Object.keys(C.SKILL_RUNES).length === 16, 'SKILL_RUNES keyed by skill id, promoted runes removed')
-  const spec = { cd: { rift_pierce: 6, whirl: 9, meteor: 11, arc_chain: 5, thunder_field: 10, parry: 7, decoy: 12, blade_orbit: 13, gravity_well: 12, sanctuary: 14, blood_fury: 18 }, mult: { rift_pierce: 1.6, whirl: 0.3, meteor: 3.7, arc_chain: 0.6, decoy: 2.2, parry: 2.2 } }
+  const spec = { cd: { rift_pierce: 6, whirl: 9, meteor: 11, arc_chain: 5, thunder_field: 10, parry: 7, decoy: 12, blade_orbit: 13, gravity_well: 12, sanctuary: 14, blood_fury: 18 }, mult: { rift_pierce: 2.15, whirl: 0.37, meteor: 3.7, arc_chain: 0.6, decoy: 2.6, parry: 2.2 } }
   assert(Object.entries(spec.cd).every(([id, cd]) => C.SKILL_MAP[id].cd === cd) && Object.entries(spec.mult).every(([id, m]) => C.SKILL_MAP[id].mult === m), 'cooldowns / multipliers (§2 values, calibrated)')
   assert(['meteor', 'gravity_well'].every((id) => C.SKILL_MAP[id].targeting === 'mouse'), 'mouse-targeted skills')
 }

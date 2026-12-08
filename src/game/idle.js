@@ -24,8 +24,8 @@ import { createRng } from './rng.js'
 // Live AFK auto-battle kills/min at efficiency 1.0 per zone tier, measured with a headless
 // auto-battle sim after the v5 combat pass (telegraphed enemy attacks, guardians / archers /
 // wardens; the AFK AI reacts late and never perfect-dodges, so it is slower than good manual play).
-// v6 phase A (處刑: hits on stunned / frozen targets always crit) made live auto-farming ~5% faster in zones 2-4.
-export const KILLS_PER_MIN_BY_TIER = [33.3, 33.0, 43.4, 38.9]
+// v6 phase B ult-share rebalance (lower ult frequency, higher active skill multipliers).
+export const KILLS_PER_MIN_BY_TIER = [32.0, 34.0, 42.5, 40.5]
 // Below recCp, kill pace falls off as efficiency^exp (low zones punish under-gearing harder).
 const PACE_EXP_BY_TIER = [2.0, 1.1, 0.75, 0.65]
 const PACE_OVER_SLOPE = 0.7

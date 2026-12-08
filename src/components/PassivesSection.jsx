@@ -189,7 +189,7 @@ export default function PassivesSection({ hud, engine, onSyncHud }) {
             }`}
             disabled={!coreOpen || (!canEdit && !core)}
             aria-pressed={pending?.kind === 'slot' && pending.slot === 'core'}
-            title={coreOpen ? (core ? `${core.name}：${core.desc}` : '核心天賦槽') : CORE_UNLOCK_HINT}
+            title={coreOpen ? (core ? `${core.name}：${core.desc}` : '核心天賦槽') : (hud?.coreSlotRule || CORE_UNLOCK_HINT)}
             onClick={() => onSlotClick('core')}
           >
             <span className="passive-slot-no">核心</span>
@@ -210,7 +210,7 @@ export default function PassivesSection({ hud, engine, onSyncHud }) {
         </div>
       </div>
 
-      {!coreOpen && <p className="passive-core-hint">🔒 核心天賦槽：{CORE_UNLOCK_HINT}</p>}
+      {!coreOpen && <p className="passive-core-hint">🔒 核心天賦槽：{hud?.coreSlotRule || CORE_UNLOCK_HINT}</p>}
       <p className={`loadout-hint ${canEdit ? '' : 'warn'}`}>{hint}</p>
       {loneWolf && (
         <p className="passive-note warn" role="status">
