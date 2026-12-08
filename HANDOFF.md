@@ -1,0 +1,109 @@
+# 交接文件（給接手的 AI / 開發者）
+
+> 最後更新：2026-12-08　｜　最新 commit：`22cc518`（Skills v6 phase B wave 2）
+> 先讀這份，再依需要讀 `docs/` 裡的設計文件。
+
+## 1. 專案是什麼
+
+單機 ARPG 原型，技術是 **React 19 + Pixi.js 8 + Vite 8**，全部在瀏覽器執行，存檔放在 `localStorage`。
+
+核心玩法分兩半：
+- **掛機刷素材：** 只有探索區能開自動戰鬥。離線和背景分頁也會累積收益，上限 12 小時。
+- **親手討伐：** 區域頭目（討伐戰）、深淵高塔、限時試煉都不能自動。用刷到的素材鍛造討伐印記挑戰頭目；首殺會解鎖下一區、新技能和被動。
+
+## 2. 怎麼跑
+
+```powershell
+npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
+npx vite build                # 正式建置（輸出到 dist/）
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8，全綠才算通過（約 5～8 分鐘）
+python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
+```
+
+- 套件管理用 pnpm 10（CI 用 `pnpm install --frozen-lockfile`）。改依賴後要用 `npx pnpm@10 install` 更新 `pnpm-lock.yaml`，否則 CI 會失敗。
+- 遊戲內除錯：在左下「戰鬥紀錄」輸入框輸入 `/mats` 可以直接取得素材。
+- 存檔 key：`void_chronicle_save_v5`（`src/game/save.js` 負責 v3 → v4 → v5 遷移）。
+
+## 3. 檔案地圖
+
+| 路徑 | 內容 |
+|---|---|
+| `src/game/engine.js` | `GameEngine` 類別（約 8k 行）：戰鬥、AI、狀態與反應、技能、被動、預設、經濟。檔案最上方有預警形狀（telegraph）和 VFX 欄位的說明註解 |
+| `src/game/constants.js` | 所有資料與數值：區域、怪物、技能庫 `SKILL_LIBRARY`、被動 `PASSIVE_LIBRARY`、核心天賦 `CORE_TALENTS`、狀態 `STATUS_DEFS`、反應 `REACTION_DEFS`、經濟 `ECONOMY`、平衡參數 `*_TUNING` |
+| `src/game/idle.js` | 純函式：掛機收益估算（`estimateFarmRate`、`simulateIdle`、掛機被動 `afkPassiveEffects`）。**改戰鬥強度後要重新校準這裡** |
+| `src/game/save.js` | 存檔序列化、載入、版本遷移 |
+| `src/game/rng.js`、`items.js`、`audio.js` | 可設種子的亂數、物品工具、音效 |
+| `src/game/PixiArena.jsx` | Pixi 渲染主檔（每幀讀引擎狀態來畫） |
+| `src/game/render/*.js` | 渲染輔助：`actorAnim`（程序動畫）、`arenaFx`、`poses`（姿勢圖載入）、`statusFx`（狀態與反應特效）、`skillFx`（新技能特效）、`mobState`、`draw` |
+| `src/App.jsx` | 主介面（HUD、技能列、據點、戰鬥 UI） |
+| `src/components/` | `SystemModal`（系統視窗，分頁分 4 組）、`SkillsPanel` / `PresetBar` / `PassivesSection`（技能頁）、`AfkUI`、`CombatUI`、`StatusUI`，以及資料工具 `skillData.js`、`passiveData.js` |
+| `src/styles.css`、`src/panels.css` | 樣式 |
+| `public/sprites/` | 角色圖（512×512 透明 PNG）與 `poses.json` |
+| `tests/engine/` | 引擎測試（node 直接跑，會 stub 掉 localStorage）。`loadouts.mjs`、`bal8.mjs`、`live8.mjs`、`rates.mjs` 是平衡量測腳本 |
+| `scripts/prep_sprites.py` | 姿勢圖處理 |
+| `.github/workflows/deploy.yml` | GitHub Pages 部署（目前會失敗，見第 6 節） |
+
+## 4. 設計文件
+
+| 文件 | 內容 |
+|---|---|
+| `docs/DESIGN.md` | v4 核心循環：素材、區域解鎖、討伐戰、掛機規則、離線收益、經濟平衡 |
+| `docs/COMBAT_V5.md` | v5 戰鬥：怪物預警與定位、戰鬥介面、姿勢圖規格 |
+| `docs/SKILLS_V6.md` | **v6 技能系統（目前進行中）**：狀態與反應、16 技能、符文雙槽、手動技巧、掛機 AI 策略、被動與預設、套裝改版、頭目抗性；第 12 節是分期，第 14 節是 B 期實作契約，第 15 節是實作差異與已知問題 |
+| `docs/ART_PROMPTS.md` | 姿勢圖的 AI 生圖提示詞 |
+
+## 5. 進度
+
+| 階段 | 狀態 | commit |
+|---|---|---|
+| v4 核心循環（掛機、素材、討伐戰、離線收益） | ✅ | `a320f7a` |
+| v5 戰鬥（預警、怪物定位、新怪物、戰鬥 UI、姿勢圖） | ✅ | `d88e299` |
+| v6 A 期：狀態、反應、處刑、套裝與威能改版、頭目抗性 | ✅ | `061fd54` |
+| v6 B 期：16 技能庫、5 格配置、11 新技能、15 被動、5 核心天賦、3 組預設、存檔 v5 | ✅ | `222108e`、`22cc518` |
+| v6 C 期：符文雙槽（形態 + 效果）、符文掉落與升階 | ⏳ 未開始 | — |
+| v6 D 期：連攜、蓄力、取消、掛機 AI 策略編輯器 | ⏳ 未開始 | — |
+
+## 6. 待辦（建議順序）
+
+1. **終極技傷害佔比過高（建議先做）。** 模擬中終極技佔總傷害 58～80%，造成：
+   - 狀態類被動只有 0～3% 效果；
+   - 核心天賦「元素親和」約 -5%～+5%，沒達到 +20～35% 的目標。
+
+   方向：降低終極技倍率或拉長共鳴累積，同時提高主動技能倍率；調整後重跑 `tests/engine/loadouts.mjs`、`bal8.mjs`，並重新校準 `idle.js`。
+2. **C 期：符文雙槽。** 規格在 `docs/SKILLS_V6.md` 第 3 節。目前 `SKILL_RUNES` 依技能 id 存放，只剩未升格的舊符文（三連劍氣、星炎荊棘、時空加速、軌道重砲），C 期要改成「形態 + 效果」兩槽、全域解鎖，並從頭目和高塔掉落、可升階。
+3. **D 期：手動技巧與掛機 AI 策略。** 規格在第 4、5 節。被動「連攜大師」和「蓄能」已經在資料裡，效果掛在標了 `// phase D` 的 no-op hook，D 期要接上。
+4. **待使用者決定：掛機收益。** v5 之後掛機收益降了 15～40%（自動 AI 不會完美閃避）。目前維持，使用者還沒回覆要不要調回。
+5. **待使用者決定：GitHub Pages。** 部署流程的安裝和建置都會成功，但倉庫沒開 Pages，而且是私人倉庫（私人倉庫用 Pages 需付費方案）。要先經使用者同意，才能開 Pages 或改成公開。
+6. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
+7. **小問題：**
+   - 區域頭目在戰力等於建議值（1.0×）時，模擬勝率約 35～60%，比目標 25～35% 高，尤其第 1、2 區。
+   - 技能頁的「核心天賦槽開放條件」文字寫死在介面裡，可以改讀 `hud.coreSlotRule`。
+   - 技能 tooltip 的冷卻用 `skillData.effectiveCd` 自己算，沒包含 Lv.5 的 -10%，可以改讀 `hud.cooldownMax`。
+
+## 7. 工作慣例（請沿用）
+
+- **使用者偏好：**
+  - 用繁體中文溝通。
+  - 子代理用 **Sonnet、high 強度**，每份任務說明要完整寫明：讀哪些文件、擁有哪些檔案、欄位契約、測試與建置指令。
+  - 一般瀏覽用 Claude in Chrome；跑測試腳本才用 Playwright。
+- **多代理並行時依檔案分工，避免互相覆蓋：**
+
+  | 角色 | 擁有的檔案 |
+  |---|---|
+  | 引擎 | `src/game/*.js`（不含渲染） |
+  | 介面 | `src/App.jsx`、`src/components/**`、CSS |
+  | 渲染 | `src/game/PixiArena.jsx`、`src/game/render/**` |
+
+  兩個代理不能同時改 `engine.js`，必要時分波進行。先把欄位名稱寫成契約（參考 `docs/SKILLS_V6.md` 第 14 節），各代理照契約做；介面和渲染一律用 optional chaining，引擎還沒加的欄位也不能 crash。
+- **每期的驗收標準：**
+  1. `npm run test:engine` 全綠，並新增該期的測試（例如 `c9.mjs`）。
+  2. `npx vite build` 成功。
+  3. 實際在瀏覽器試玩，console 沒有錯誤。
+  4. 平衡：
+     - 掛機估算（`idle.js`）和實際打怪差距在 ±25% 以內；
+     - 合理的技能配置之間，輸出差距在 ±15% 以內；
+     - 區域頭目在 1.0× 建議戰力時勝率約 25～35%，1.3× 時約 90%（測試用 `engine._autoPlayStyle = 'expert'`）。
+- **Git：**
+  - 每期一個 commit，結尾加 `Co-Authored-By` 行，推送到 `origin master`。
+  - `.playwright-mcp/`、`art_raw/`、`dist/`、`node_modules/` 都已列在 `.gitignore`。
+- **存檔相容：** 改存檔結構時要寫遷移，不能讓玩家遺失技能點、星幣或已解鎖的內容。
