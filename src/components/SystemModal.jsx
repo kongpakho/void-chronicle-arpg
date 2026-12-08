@@ -11,6 +11,7 @@ import {
 } from './AfkUI.jsx'
 import { BossAffinityChips, getBossAffinity } from './StatusUI.jsx'
 import SkillsPanel from './SkillsPanel.jsx'
+import SaveManager from './SaveManager.jsx'
 import {
   BLESSINGS,
   EQUIP_SLOTS,
@@ -2450,6 +2451,8 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                   </div>
                 </div>
               </div>
+
+              <SaveManager engine={engine} />
 
               <div className="reset-zone">
                 <span>清除本地存檔並重新開始據點紀元 4.0 進度</span>

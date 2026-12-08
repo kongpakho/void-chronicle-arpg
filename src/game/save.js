@@ -386,14 +386,33 @@ export function migrateV4toV5(data) {
  * Reads the newest save available.
  * @returns {{ data: object|null, migratedFrom: 3|4|null, legacyV1: boolean }}
  */
-export function readSave(storage = getStorage()) {
-  const result = { data: null, migratedFrom: null, legacyV1: false }
+export function readSave(storage = getStorage(), now = Date.now()) {
+  const result = { data: null, migratedFrom: null, legacyV1: false, corrupt: false, restoredFrom: null }
   if (!storage) return result
   try {
     const raw = storage.getItem(SAVE_KEY)
     if (raw) {
-      const data = JSON.parse(raw)
-      if (data && typeof data === 'object') result.data = data
+      let data = null
+      try {
+        data = JSON.parse(raw)
+      } catch {
+        data = null
+      }
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        result.data = data
+        return result
+      }
+      // Corrupt main save: keep the raw text aside (never overwrite it) and fall back to the newest backup.
+      result.corrupt = true
+      quarantineCorruptSave(raw, storage, now)
+      const backup = listBackups(storage)[0] || null
+      if (backup) {
+        const restored = normalizeImportedSave(backup.data)
+        if (restored.ok) {
+          result.data = restored.data
+          result.restoredFrom = { key: backup.key, savedAt: backup.savedAt, reason: backup.reason }
+        }
+      }
       return result
     }
     // The v4 / v3 keys are left in place as a backup; the engine writes v5 from now on.
@@ -437,6 +456,287 @@ export function clearSave(storage = getStorage()) {
   for (const key of [SAVE_KEY, V4_SAVE_KEY, V3_SAVE_KEY]) {
     try {
       storage.removeItem(key)
+    } catch {
+      // ignore
+    }
+  }
+}
+
+// ============================================================================
+// Save safety: export / import codes, rolling backups, corruption fallback, single-tab lock
+// ============================================================================
+export const SAVE_CODE_PREFIX = 'VC'
+export const SAVE_FILE_FORMAT = 'void-chronicle-save'
+export const BACKUP_KEY_PREFIX = 'void_chronicle_backup_v5_'
+export const AUTO_BACKUP_SLOTS = 3
+export const SAFETY_BACKUP_KEY = `${BACKUP_KEY_PREFIX}safety`
+export const CORRUPT_KEY_PREFIX = 'void_chronicle_corrupt_'
+export const SAVE_META_KEY = 'void_chronicle_meta'
+export const TAB_LOCK_KEY = 'void_chronicle_tab_lock'
+export const TAB_LOCK_TTL_MS = 15000
+export const AUTO_BACKUP_INTERVAL_S = 600
+const MAX_CORRUPT_COPIES = 2
+
+export const BACKUP_REASON_LABELS = {
+  auto: '自動備份',
+  'pre-import': '匯入前備份',
+  'pre-restore': '還原前備份',
+  'pre-reset': '重置前備份',
+}
+
+export const SAVE_IMPORT_ERRORS = {
+  empty: '沒有內容：請貼上存檔碼或選擇存檔檔案。',
+  format: '看不懂這段內容：不是 VOID CHRONICLE 的存檔碼或存檔檔案。',
+  checksum: '存檔碼不完整或被修改過（校驗碼不符），請重新複製完整的存檔碼。',
+  newer: '這是較新版本遊戲的存檔，目前版本無法讀取。',
+  invalid: '存檔內容缺少必要資料（等級或裝備），無法匯入。',
+}
+
+/** FNV-1a 32-bit hash as 8 hex chars. */
+export function saveChecksum(text) {
+  let h = 0x811c9dc5
+  const s = String(text)
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(16).padStart(8, '0')
+}
+
+function utf8ToBase64Url(text) {
+  const bytes = new TextEncoder().encode(text)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function base64UrlToUtf8(b64) {
+  const norm = b64.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = norm + '='.repeat((4 - (norm.length % 4)) % 4)
+  const bin = atob(padded)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return new TextDecoder().decode(bytes)
+}
+
+/** Save object → `VC5.<base64url JSON>.<checksum>` (copy / paste friendly). */
+export function encodeSaveCode(data) {
+  const json = JSON.stringify({ ...data, version: data?.version ?? SAVE_VERSION })
+  return `${SAVE_CODE_PREFIX}${SAVE_VERSION}.${utf8ToBase64Url(json)}.${saveChecksum(json)}`
+}
+
+/** Save object → pretty .json file text with checksum. */
+export function encodeSaveFile(data, now = Date.now()) {
+  const payload = { ...data, version: data?.version ?? SAVE_VERSION }
+  return JSON.stringify(
+    { format: SAVE_FILE_FORMAT, version: SAVE_VERSION, exportedAt: now, checksum: saveChecksum(JSON.stringify(payload)), data: payload },
+    null,
+    1
+  )
+}
+
+/** Validates + migrates an imported save object (v3 / v4 / v5) into v5 shape. */
+export function normalizeImportedSave(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'invalid' }
+  const version = Number.isFinite(raw.version) ? raw.version : SAVE_VERSION
+  if (version > SAVE_VERSION) return { ok: false, error: 'newer' }
+  let data = raw
+  let migratedFrom = null
+  if (version <= 3) {
+    data = migrateV4toV5(migrateV3toV4(raw))
+    migratedFrom = 3
+  } else if (version === 4) {
+    data = migrateV4toV5(raw)
+    migratedFrom = 4
+  }
+  if (!Number.isFinite(data.level) || !data.equipment || typeof data.equipment !== 'object') return { ok: false, error: 'invalid' }
+  return { ok: true, data: { ...data, version: SAVE_VERSION }, migratedFrom }
+}
+
+/**
+ * Accepts a save code, an exported .json file, or a raw save object as JSON text.
+ * @returns {{ ok: boolean, error?: string, message?: string, data?: object, migratedFrom?: number|null, source?: string }}
+ */
+export function decodeSaveText(text) {
+  const fail = (error) => ({ ok: false, error, message: SAVE_IMPORT_ERRORS[error] || SAVE_IMPORT_ERRORS.format })
+  const s = String(text ?? '').trim()
+  if (!s) return fail('empty')
+  let raw = null
+  let source = 'raw'
+  if (/^VC\d+\./.test(s)) {
+    const parts = s.replace(/\s+/g, '').split('.')
+    if (parts.length !== 3) return fail('format')
+    let json
+    try {
+      json = base64UrlToUtf8(parts[1])
+    } catch {
+      return fail('format')
+    }
+    if (saveChecksum(json) !== parts[2]) return fail('checksum')
+    try {
+      raw = JSON.parse(json)
+    } catch {
+      return fail('format')
+    }
+    source = 'code'
+  } else {
+    let obj
+    try {
+      obj = JSON.parse(s)
+    } catch {
+      return fail('format')
+    }
+    if (obj && obj.format === SAVE_FILE_FORMAT) {
+      if (!obj.data || typeof obj.data !== 'object') return fail('invalid')
+      if (obj.checksum && saveChecksum(JSON.stringify(obj.data)) !== obj.checksum) return fail('checksum')
+      raw = obj.data
+      source = 'file'
+    } else {
+      raw = obj
+    }
+  }
+  const norm = normalizeImportedSave(raw)
+  if (!norm.ok) return fail(norm.error)
+  return { ok: true, data: norm.data, migratedFrom: norm.migratedFrom, source }
+}
+
+/** Short summary for previews / backup lists. */
+export function getSaveSummary(data) {
+  if (!data || typeof data !== 'object') return null
+  const zp = data.zoneProgress && typeof data.zoneProgress === 'object' ? data.zoneProgress : {}
+  return {
+    level: Math.max(1, Math.floor(Number(data.level) || 1)),
+    gold: Math.max(0, Math.floor(Number(data.gold) || 0)),
+    crystals: Math.max(0, Math.floor(Number(data.crystals) || 0)),
+    highestTowerFloor: Math.max(0, Math.floor(Number(data.highestTowerFloor) || 0)),
+    zonesCleared: EXPLORE_ZONES.filter((z) => zp[z.id]?.cleared).length,
+    zonesTotal: EXPLORE_ZONES.length,
+    inventory: Array.isArray(data.inventory) ? data.inventory.length : 0,
+    lastSeen: Number.isFinite(data.lastSeen) ? data.lastSeen : null,
+  }
+}
+
+// ---- rolling backups ----
+function readJson(storage, key) {
+  try {
+    const raw = storage.getItem(key)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+/** All backups, newest first: [{ key, savedAt, reason, data, summary }]. */
+export function listBackups(storage = getStorage()) {
+  if (!storage) return []
+  const keys = [...Array.from({ length: AUTO_BACKUP_SLOTS }, (_, i) => `${BACKUP_KEY_PREFIX}${i}`), SAFETY_BACKUP_KEY]
+  const out = []
+  for (const key of keys) {
+    const entry = readJson(storage, key)
+    if (!entry || !entry.data || typeof entry.data !== 'object') continue
+    out.push({ key, savedAt: Number(entry.savedAt) || 0, reason: entry.reason || 'auto', data: entry.data, summary: getSaveSummary(entry.data) })
+  }
+  return out.sort((a, b) => b.savedAt - a.savedAt)
+}
+
+/**
+ * Stores a backup. 'auto' rotates through AUTO_BACKUP_SLOTS (oldest replaced); any other reason
+ * (pre-import / pre-restore / pre-reset) goes to the dedicated safety slot so auto backups never push it out.
+ */
+export function writeBackup(data, reason = 'auto', storage = getStorage(), now = Date.now()) {
+  if (!storage || !data) return null
+  let key = SAFETY_BACKUP_KEY
+  if (reason === 'auto') {
+    let oldest = null
+    for (let i = 0; i < AUTO_BACKUP_SLOTS; i++) {
+      const k = `${BACKUP_KEY_PREFIX}${i}`
+      const entry = readJson(storage, k)
+      const at = entry ? Number(entry.savedAt) || 0 : -1
+      if (!oldest || at < oldest.at) oldest = { k, at }
+    }
+    key = oldest.k
+  }
+  try {
+    storage.setItem(key, JSON.stringify({ savedAt: now, reason, data: { ...data, version: data.version ?? SAVE_VERSION } }))
+    return key
+  } catch {
+    return null
+  }
+}
+
+export function readBackup(key, storage = getStorage()) {
+  if (!storage || typeof key !== 'string' || !key.startsWith(BACKUP_KEY_PREFIX)) return null
+  const entry = readJson(storage, key)
+  return entry && entry.data ? entry : null
+}
+
+/** Keeps an unreadable main save aside (newest MAX_CORRUPT_COPIES) so it can be recovered by hand. */
+export function quarantineCorruptSave(raw, storage = getStorage(), now = Date.now()) {
+  if (!storage) return null
+  const key = `${CORRUPT_KEY_PREFIX}${now}`
+  try {
+    storage.setItem(key, String(raw))
+    const all = []
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i)
+      if (k && k.startsWith(CORRUPT_KEY_PREFIX)) all.push(k)
+    }
+    const stamp = (k) => Number(k.slice(CORRUPT_KEY_PREFIX.length)) || 0
+    all
+      .sort((a, b) => stamp(a) - stamp(b))
+      .slice(0, Math.max(0, all.length - MAX_CORRUPT_COPIES))
+      .forEach((k) => storage.removeItem(k))
+    return key
+  } catch {
+    return null
+  }
+}
+
+// ---- small meta record (last export time) ----
+export function readSaveMeta(storage = getStorage()) {
+  const meta = storage ? readJson(storage, SAVE_META_KEY) : null
+  return meta && typeof meta === 'object' ? meta : {}
+}
+
+export function writeSaveMeta(patch, storage = getStorage()) {
+  if (!storage) return
+  try {
+    storage.setItem(SAVE_META_KEY, JSON.stringify({ ...readSaveMeta(storage), ...patch }))
+  } catch {
+    // ignore
+  }
+}
+
+// ---- single active tab lock (heartbeat in localStorage) ----
+/** Lock owner record { tabId, at } or null. */
+export function readTabLock(storage = getStorage()) {
+  const lock = storage ? readJson(storage, TAB_LOCK_KEY) : null
+  return lock && typeof lock.tabId === 'string' ? lock : null
+}
+
+/** True when another tab holds a fresh lock. */
+export function isTabLockedByOther(tabId, storage = getStorage(), now = Date.now()) {
+  const lock = readTabLock(storage)
+  return Boolean(lock && lock.tabId !== tabId && now - (Number(lock.at) || 0) < TAB_LOCK_TTL_MS)
+}
+
+/** Takes (or refreshes) the lock unless another tab holds a fresh one; `force` takes it anyway. */
+export function claimTabLock(tabId, storage = getStorage(), now = Date.now(), force = false) {
+  if (!storage) return true
+  if (!force && isTabLockedByOther(tabId, storage, now)) return false
+  try {
+    storage.setItem(TAB_LOCK_KEY, JSON.stringify({ tabId, at: now }))
+  } catch {
+    // storage blocked: nothing to protect
+  }
+  return true
+}
+
+export function releaseTabLock(tabId, storage = getStorage()) {
+  const lock = readTabLock(storage)
+  if (lock && lock.tabId === tabId) {
+    try {
+      storage.removeItem(TAB_LOCK_KEY)
     } catch {
       // ignore
     }

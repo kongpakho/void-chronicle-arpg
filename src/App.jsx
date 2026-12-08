@@ -27,6 +27,7 @@ import {
   isZoneUnlocked,
 } from './components/AfkUI.jsx'
 import { CollapsedLeftRail, LootFeed, NextGoalBar } from './components/CombatUI.jsx'
+import { claimTabLock, releaseTabLock } from './game/save.js'
 import { BossAffinityChips, StatusChips, StatusGlossary, StatusTag, getBossAffinity } from './components/StatusUI.jsx'
 import {
   SKILL_BY_ID,
@@ -316,6 +317,23 @@ export default function App() {
   }
   const engine = engineRef.current
 
+  // Single active tab: the id survives reloads of this tab (sessionStorage) so a reload never locks itself out
+  const tabIdRef = useRef(null)
+  if (!tabIdRef.current) {
+    let id = null
+    try {
+      id = sessionStorage.getItem('void_chronicle_tab_id')
+      if (!id) {
+        id = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+        sessionStorage.setItem('void_chronicle_tab_id', id)
+      }
+    } catch {
+      id = `tab-${Math.random().toString(36).slice(2, 10)}`
+    }
+    tabIdRef.current = id
+  }
+  const [tabBlocked, setTabBlocked] = useState(false)
+
   const [hud, setHud] = useState(() => engine.getHudSnapshot())
   const [leftTab, setLeftTab] = useState('懸賞')
   const [logFilter, setLogFilter] = useState('all')
@@ -358,6 +376,32 @@ export default function App() {
     return () => cancelAnimationFrame(rafId)
   }, [engine, isCharging])
 
+  // Tab lock: claim on start, heartbeat every 4 s; losing it stops saving in this tab for good
+  useEffect(() => {
+    const id = tabIdRef.current
+    const lose = () => {
+      engine.blockSaves?.()
+      setTabBlocked(true)
+    }
+    if (!claimTabLock(id)) lose()
+    engine.setSaveGuard?.(() => {
+      const ok = claimTabLock(id)
+      if (!ok) setTabBlocked(true)
+      return ok
+    })
+    const timer = setInterval(() => {
+      if (engine.isSaveBlocked?.()) return
+      if (!claimTabLock(id)) lose()
+    }, 4000)
+    return () => clearInterval(timer)
+  }, [engine])
+
+  const takeOverTab = () => {
+    claimTabLock(tabIdRef.current, undefined, Date.now(), true)
+    // reload so this tab picks up the other tab's latest saved progress before it starts saving
+    window.location.reload()
+  }
+
   // Background tab + unload hooks for offline / background AFK rewards
   useEffect(() => {
     const onVisibility = () => {
@@ -366,6 +410,8 @@ export default function App() {
     }
     const onUnload = () => {
       engine.markUnload?.()
+      // release only after the final save (saving re-claims the lock through the save guard)
+      releaseTabLock(tabIdRef.current)
     }
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('beforeunload', onUnload)
@@ -686,6 +732,19 @@ export default function App() {
   return (
     <main className="game-shell">
       <div className="top-glow" />
+
+      {tabBlocked && (
+        <div className="tab-lock-overlay" role="alertdialog" aria-modal="true" aria-labelledby="tab-lock-title">
+          <div className="tab-lock-card">
+            <h3 id="tab-lock-title">遊戲已在另一個分頁開啟</h3>
+            <p>為了避免兩個分頁互相覆蓋進度，這個分頁已停止存檔。請回到原本的分頁繼續玩，或關閉這個分頁。</p>
+            <button type="button" className="save-btn primary" onClick={takeOverTab}>
+              改在這個分頁玩（另一個分頁會停止存檔）
+            </button>
+            <small>會先重新載入，讀取另一個分頁最後存下的進度。</small>
+          </div>
+        </div>
+      )}
 
       {/* Topbar */}
       <header className="topbar">

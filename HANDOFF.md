@@ -1,6 +1,6 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-08　｜　最新進度：套裝價值計入 CP（v7.1）與技能頁改版（分頁 + 左右兩欄）
+> 最後更新：2026-12-08　｜　最新進度：存檔安全（匯出／匯入、本機備份、損毀保護、多分頁鎖）
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件。
 
 ## 1. 專案是什麼
@@ -16,13 +16,14 @@
 ```powershell
 npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
 npx vite build                # 正式建置（輸出到 dist/）
-npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12，全綠才算通過（約 5～8 分鐘）
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13，全綠才算通過（約 5～8 分鐘）
 python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
 ```
 
 - 套件管理用 pnpm 10（CI 用 `pnpm install --frozen-lockfile`）。改依賴後要用 `npx pnpm@10 install` 更新 `pnpm-lock.yaml`，否則 CI 會失敗。
 - 遊戲內除錯：在左下「戰鬥紀錄」輸入框輸入 `/mats` 可取得素材，輸入 `/runes` 可解鎖／升階全部 24 顆雙槽符文。
-- 存檔 key：`void_chronicle_save_v5`（`src/game/save.js` 負責 v3 → v4 → v5 遷移）。
+- 存檔 key：`void_chronicle_save_v5`（`src/game/save.js` 負責 v3 → v4 → v5 遷移）。其他 key：`void_chronicle_backup_v5_0..2`（自動備份）、`void_chronicle_backup_v5_safety`（匯入／還原／重置前備份）、`void_chronicle_corrupt_<時間>`（讀不出來的主存檔原文）、`void_chronicle_meta`（上次匯出時間）、`void_chronicle_tab_lock`（多分頁鎖）。
+- 存檔只存在「這個瀏覽器 + 這個網址」：localhost 和 GitHub Pages 是兩份不同的存檔，要用 ⚙ 設定 →「存檔管理」匯出再匯入。
 
 ## 3. 檔案地圖
 
@@ -64,12 +65,14 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | v6 D 期：連攜、蓄力、取消、掛機 AI 策略編輯器 | ✅ | `ebd0067` |
 | 裝備與套裝 v7：統一部位強化、總強化套裝共鳴、8 大套裝與全關卡漸進品質掉落 | ✅ | `17b1be7` |
 | 高塔從最高樓層續打、探索區記住波次 | ✅ | `5d411b2`、`3e557eb` |
-| v7.1：套裝價值計入 CP、換裝整體 CP 預覽；技能頁改版 | ✅ | 本次提交 |
+| v7.1：套裝價值計入 CP、換裝整體 CP 預覽；技能頁改版 | ✅ | `2a207e4` |
+| 存檔安全：匯出／匯入、本機備份、損毀保護、多分頁鎖、寫入失敗提示 | ✅ | 本次提交 |
 
 ## 6. 待辦（建議順序）
 
-1. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
-2. **後續體驗打磨（選做）：** 依實際遊玩回饋微調手動技巧手感、擴充掛機策略條件或加入新區域／高塔層級。2026-12-08 試玩記下但尚未處理的小問題：
+1. **下一步建議（開發商角度評估，2026-12-08）：** 暫停新增系統，依序做 ① 前 30 分鐘體驗（新手引導、核心循環提示、死因顯示、探索波次退回）② 內容（每區一個新頭目機制、2～3 種新敵人）③ 找沒玩過的人試玩前 30 分鐘。另外待決定：要不要做行動裝置版、商業模式（買斷／F2P／免費作品集）。
+2. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
+3. **後續體驗打磨（選做）：** 依實際遊玩回饋微調手動技巧手感、擴充掛機策略條件或加入新區域／高塔層級。2026-12-08 試玩記下但尚未處理的小問題：
    - 探索區波次只增不減，打不過的波次會一直陣亡（可考慮連續陣亡就退回幾波）；
    - 陣亡／討伐失敗時看不出被什麼打死；
    - 左上掉落提示只合併最上面一筆，星幣／星晶交替時會洗版；
@@ -77,6 +80,12 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
    - 技能頁切到「掛機 AI」分頁時視窗會變矮。
 
 ### 已完成／已決定事項（2026-12-08）
+- ✅ **存檔安全**（以遊戲開發商角度評估後的第一優先：進度只綁在一個瀏覽器、損毀或多分頁都會默默丟進度）：
+  - `save.js`：`encodeSaveCode` / `encodeSaveFile` / `decodeSaveText`（`VC5.<base64url>.<FNV-1a 校驗碼>` 或 `.json` 檔，也接受原始存檔 JSON；v3／v4 自動遷移；較新版本、校驗碼不符、缺欄位都會拒絕並給玩家看得懂的訊息）、`writeBackup` / `listBackups`（3 個自動槽輪替 + 1 個安全槽）、`readSave` 讀到損毀主存檔時先 `quarantineCorruptSave` 再改用最新備份、`claimTabLock` / `releaseTabLock`（localStorage 心跳，TTL 15 秒）。
+  - 引擎：`exportSave()`、`previewImportSave(text)`、`importSave(text)`、`getSaveBackups()`、`restoreSaveBackup(key)`、`getSaveSafetyInfo()`、`setSaveGuard(fn)`、`blockSaves()`；匯入／還原會先備份、把 `lastSeen` 設成現在（不發離線收益），然後停止存檔等頁面重新載入；`_saveState()` 寫入失敗會提示一次；每 10 分鐘自動備份；`resetSave()` 前先備份。
+  - 介面：`src/components/SaveManager.jsx`（設定頁「存檔管理」）；`App.jsx` 管分頁鎖（分頁 id 放 sessionStorage，重新整理不會鎖住自己），失去鎖時顯示全畫面提示，可「改在這個分頁玩」（強制接手後重新載入）。
+  - 新增 `tests/engine/g13.mjs`（60 項）。
+  - 尚未做：雲端同步（需要後端與帳號）。
 - ✅ **v7.1 套裝價值計入 CP**（玩家原本會在「高 CP 散件」和「湊套裝」之間猶豫，因為舊 CP 看不到套裝增傷、卻會扣套裝代價）：
   - `SET_CP_VALUE` / `getSetCpBonus()`（`constants.js`）：每套 2 件、4 件、4 件＋覺醒 III 的 CP 加成比例，共鳴 I／II 內插；技能配置觸發不了時只算 `offFit` 比例（星雷要感電、永霜要凍結〔聖域 4 件＋防禦技也算〕、血蝕要灼燒、影蝕要印記、星艦要星光哨兵／星刃陣、星鑄要可蓄力技能）。沒穿套裝時 CP 不變，`recCp`、`idle.js`、頭目平衡都不用重調。
   - 數值用固定種子的掛機模擬校準（散件要加多少 ATK 才打得出同樣輸出，扣掉套裝急速已算進屬性 CP 的部分）；血蝕是設計估計值（吸血／低血爆發在不受傷的模擬量不到）。

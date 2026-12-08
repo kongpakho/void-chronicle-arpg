@@ -6137,3 +6137,214 @@ button.loadout-row > .loadout-row-key,
     position: static;
   }
 }
+
+/* ==========================================================================
+   存檔管理 + 多分頁鎖
+   ========================================================================== */
+.save-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(114, 235, 255, 0.3);
+  background: rgba(14, 20, 38, 0.9);
+}
+
+.save-manager-head h4 {
+  margin: 0 0 3px;
+  font-size: 14px;
+  color: var(--gold-strong);
+}
+
+.save-manager-head small,
+.save-block small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.save-manager-head b.warn {
+  color: #ff9cb0;
+}
+
+.save-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(102, 94, 148, 0.3);
+}
+
+.save-block > b {
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+
+.save-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.save-btn {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(112, 102, 158, 0.55);
+  background: rgba(30, 28, 56, 0.85);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.save-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+}
+
+.save-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.save-btn.primary {
+  border-color: rgba(235, 199, 125, 0.6);
+  background: linear-gradient(180deg, rgba(92, 70, 32, 0.9), rgba(56, 42, 20, 0.9));
+  color: var(--gold-strong);
+}
+
+.save-btn.danger {
+  border-color: rgba(242, 96, 125, 0.6);
+  color: #ff9cb0;
+}
+
+.save-code-box {
+  width: 100%;
+  min-height: 58px;
+  max-height: 120px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(112, 102, 158, 0.5);
+  background: rgba(8, 9, 20, 0.85);
+  color: var(--text-main);
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  line-height: 1.4;
+  word-break: break-all;
+  resize: vertical;
+}
+
+.save-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(110, 231, 168, 0.4);
+  background: rgba(16, 40, 32, 0.45);
+}
+
+.save-summary {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-main);
+}
+
+.save-confirm-text {
+  font-size: 12px;
+  color: var(--gold-strong);
+}
+
+.save-alert,
+.save-note.warn {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(242, 96, 125, 0.5);
+  background: rgba(58, 20, 34, 0.5);
+  color: #ff9cb0;
+  font-size: 11.5px;
+}
+
+.save-note.ok {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--emerald);
+}
+
+.save-empty {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.save-backup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.save-backup-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(102, 94, 148, 0.35);
+  background: rgba(20, 21, 42, 0.8);
+}
+
+.save-backup-list li b {
+  font-size: 12px;
+  margin-right: 8px;
+}
+
+.save-backup-list li small {
+  display: inline;
+}
+
+.tab-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 5, 12, 0.82);
+  backdrop-filter: blur(4px);
+}
+
+.tab-lock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 440px;
+  padding: 22px 24px;
+  border-radius: 12px;
+  border: 1px solid rgba(235, 199, 125, 0.5);
+  background: rgba(18, 18, 36, 0.98);
+  text-align: center;
+}
+
+.tab-lock-card h3 {
+  margin: 0;
+  color: var(--gold-strong);
+}
+
+.tab-lock-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-main);
+}
+
+.tab-lock-card small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
