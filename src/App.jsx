@@ -10,8 +10,6 @@ import {
   ITEM_ASPECTS,
   RIFT_ANOMALIES,
   SHOP_ITEMS,
-  SKILLS,
-  SKILL_RUNES,
   STAGE_MODES,
   TRIAL_MODES,
 } from './game/constants.js'
@@ -27,7 +25,8 @@ import {
   isZoneUnlocked,
 } from './components/AfkUI.jsx'
 import { CollapsedLeftRail, LootFeed, NextGoalBar } from './components/CombatUI.jsx'
-import { BossAffinityChips, StatusChips, StatusGlossary, getBossAffinity } from './components/StatusUI.jsx'
+import { BossAffinityChips, StatusChips, StatusGlossary, StatusTag, getBossAffinity } from './components/StatusUI.jsx'
+import { SKILL_BY_ID, SKILL_TYPE_LABELS, effectiveCd, getLoadout, getSkillRunes, getSkillState } from './components/skillData.js'
 
 const MOVEMENT_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
 
@@ -60,15 +59,16 @@ const KIND_LABELS = {
   treasure_imp: '虛空星盜',
 }
 
+const SPRITE_BASE = `${import.meta.env.BASE_URL || '/'}sprites/`
+
 const TARGET_SPRITE_MAP = {
-  crawler: '/sprites/crawler.png',
-  hound: '/sprites/hound.png',
-  guardian: '/sprites/guardian.png',
-  // New kinds fall back to existing art until their own sprites exist
-  archer: '/sprites/hound.png',
-  warden: '/sprites/guardian.png',
-  boss: '/sprites/boss.png',
-  treasure_imp: '/sprites/hound.png',
+  crawler: `${SPRITE_BASE}crawler.png`,
+  hound: `${SPRITE_BASE}hound.png`,
+  guardian: `${SPRITE_BASE}guardian.png`,
+  archer: `${SPRITE_BASE}archer.png`,
+  warden: `${SPRITE_BASE}warden.png`,
+  boss: `${SPRITE_BASE}boss.png`,
+  treasure_imp: `${SPRITE_BASE}hound.png`,
 }
 
 const CHANNEL_TAG_MAP = {
@@ -717,7 +717,7 @@ export default function App() {
           <section className="panel profile-panel">
             <div className="profile-row">
               <div className="avatar">
-                <img src="/sprites/hero.png" alt="曙光劍士" className="portrait-img" />
+                <img src={`${SPRITE_BASE}hero.png`} alt="曙光劍士" className="portrait-img" />
               </div>
               <div className="profile-identity">
                 <b>mumu</b>
@@ -1075,7 +1075,7 @@ export default function App() {
                 <div className="boss-bar-wrap">
                   <div className="boss-head">
                     <div className="boss-name-group">
-                      <img src="/sprites/boss.png" alt={hud.bossMob.name} className="boss-thumb" />
+                      <img src={`${SPRITE_BASE}boss.png`} alt={hud.bossMob.name} className="boss-thumb" />
                       <strong>
                         {hud.bossMob.name} · Lv.{hud.bossMob.level}
                       </strong>
@@ -1458,7 +1458,7 @@ export default function App() {
                     </div>
                     <div className="target-head-row">
                       <img
-                        src={TARGET_SPRITE_MAP[hud.targetMob.kind] || '/sprites/crawler.png'}
+                        src={TARGET_SPRITE_MAP[hud.targetMob.kind] || `${SPRITE_BASE}crawler.png`}
                         alt={hud.targetMob.name}
                         className="target-thumb"
                       />
@@ -1835,18 +1835,35 @@ export default function App() {
             </button>
           )}
 
-          {/* 5 Skills (Preview in Hub -> opens 技能 modal; Active Cast in Combat) */}
-          {SKILLS.map((skill) => {
-            const cd = isHub ? 0 : hud.cooldowns?.[skill.key] || 0
-            const lv = hud.skillLevels?.[skill.key] || 1
-            const runes = SKILL_RUNES[skill.key] || []
-            const activeRuneId = hud.skillRunes?.[skill.key] || 'default'
-            const activeRune = runes.find((r) => r.id === activeRuneId) || runes[0] || null
+          {/* 5 loadout slots (keys 1-5 <-> hud.loadout[0..4]; Preview in Hub -> opens 技能 modal) */}
+          {getLoadout(hud).map((skillId, slotIndex) => {
+            const key = String(slotIndex + 1)
+            const skill = skillId ? SKILL_BY_ID[skillId] : null
+            if (!skill) {
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className="skill-slot empty-slot"
+                  onClick={() => {
+                    if (isHub) setActivePanel('技能')
+                  }}
+                >
+                  <span className="skill-key">{key}</span>
+                  <span className="skill-glyph">＋</span>
+                </button>
+              )
+            }
+            const cd = isHub ? 0 : hud.cooldowns?.[key] || 0
+            const st = getSkillState(hud, skillId)
+            const lv = st.level
+            const runes = getSkillRunes(skillId)
+            const activeRune = runes.find((r) => r.id === st.rune) || runes[0] || null
             const isCustomRune = Boolean(activeRune && activeRune.id !== 'default')
 
             return (
               <button
-                key={skill.key}
+                key={key}
                 type="button"
                 className={`skill-slot ${cd > 0 ? 'cooling' : ''} ${isCustomRune ? 'rune-mod' : ''}`}
                 style={{
@@ -1857,12 +1874,12 @@ export default function App() {
                   if (isHub) {
                     setActivePanel('技能')
                   } else {
-                    engine.castSkill(skill.key)
+                    engine.castSkill(key)
                     syncHud()
                   }
                 }}
               >
-                <span className="skill-key">{skill.key}</span>
+                <span className="skill-key">{key}</span>
                 {isCustomRune && <span className="skill-rune-dot" title={`符文：${activeRune.name}`} />}
                 <span className="skill-glyph">{skill.icon}</span>
                 <span className="skill-lv">Lv.{lv}</span>
@@ -1872,17 +1889,26 @@ export default function App() {
                     {skill.name} (Lv.{lv})
                   </strong>
                   <span>
-                    {skill.type} · 冷卻 {(skill.cd / (1 + (hud.stats?.haste || 0) / 140)).toFixed(1)}s · 共鳴 +
-                    {skill.resonance}
+                    {SKILL_TYPE_LABELS[skill.type] || skill.type} · 冷卻 {effectiveCd(skill, hud).toFixed(1)}s
+                    {skill.resonance ? ` · 共鳴 +${skill.resonance}` : ''}
+                    {skill.targeting === 'mouse' ? ' · 滑鼠指定' : ''}
                   </span>
-                  {activeRune && (
+                  <p>{skill.desc}</p>
+                  {skill.statuses?.length > 0 && (
+                    <div className="tooltip-status-row">
+                      {skill.statuses.map((sid) => (
+                        <StatusTag key={sid} id={sid} />
+                      ))}
+                    </div>
+                  )}
+                  {isCustomRune && (
                     <div className="tooltip-rune-row" style={{ color: activeRune.color }}>
                       ◈ 符文：{activeRune.name}（{activeRune.tag}）
                     </div>
                   )}
-                  {activeRune?.pro && <p className="tooltip-pro">✓ {activeRune.pro}</p>}
-                  {activeRune?.con && <p className="tooltip-con">✕ {activeRune.con}</p>}
-                  {isHub && <p className="tooltip-hub-hint">點擊開啟星靈導師配置符文</p>}
+                  {isCustomRune && activeRune.pro && <p className="tooltip-pro">✓ {activeRune.pro}</p>}
+                  {isCustomRune && activeRune.con && <p className="tooltip-con">✕ {activeRune.con}</p>}
+                  {isHub && <p className="tooltip-hub-hint">點擊開啟技能頁更換配置</p>}
                 </div>
               </button>
             )
@@ -1965,7 +1991,7 @@ export default function App() {
                     <kbd>Space</kbd>虛空閃現 / 完美閃避
                   </div>
                   <div>
-                    <kbd>1 - 5</kbd>施放 5 種主動技能
+                    <kbd>1 - 5</kbd>施放配置的 5 個主動技能（可在技能頁更換）
                   </div>
                   <div>
                     <kbd>R</kbd>星穹審判 (100% 共鳴)

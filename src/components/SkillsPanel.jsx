@@ -1,0 +1,435 @@
+import React, { useState } from 'react'
+import { ECONOMY, EXTRA_SKILLS } from '../game/constants.js'
+import { StatusGlossary, StatusTag } from './StatusUI.jsx'
+import {
+  SKILL_BY_ID,
+  SKILL_LIST,
+  SKILL_TYPE_LABELS,
+  SKILL_TYPE_LIST,
+  effectiveCd,
+  getLoadout,
+  getSkillRunes,
+  getSkillState,
+  getUnlockedRuneIds,
+} from './skillData.js'
+
+const RESPEC_COST = ECONOMY?.respecGold ?? 2000
+
+const SLOT_KEYS = ['1', '2', '3', '4', '5']
+const MAX_SKILL_LEVEL = 10
+
+function UnlockLabel({ skill }) {
+  const cost = skill.unlockCost || { sp: 0, gold: 0 }
+  return `解鎖（技能點 ${cost.sp || 0} · 星幣 ${(cost.gold || 0).toLocaleString()}）`
+}
+
+function SkillStatusTags({ skill }) {
+  if (!skill.statuses?.length) return null
+  return (
+    <span className="skill-status-tags" aria-label="施加狀態">
+      {skill.statuses.map((id) => (
+        <StatusTag key={id} id={id} />
+      ))}
+    </span>
+  )
+}
+
+function MouseTag({ skill }) {
+  if (skill.targeting !== 'mouse') return null
+  return (
+    <span className="skill-mouse-tag" title="施放位置由滑鼠指標決定（自動戰鬥時瞄準最密集的敵群）">
+      滑鼠指定
+    </span>
+  )
+}
+
+/** Detail block shown inside the selected library card. */
+function SkillDetail({ skill, st, hud, engine, onSyncHud, loadout, canEdit, gold, cores }) {
+  const sp = hud.skillPoints ?? 0
+  const level = st.level
+  const runes = getSkillRunes(skill.id)
+  const showRunes = runes.length > 1
+  const unlockedList = getUnlockedRuneIds(hud, skill.id)
+  const activeRuneId = st.rune || 'default'
+  const maxed = level >= MAX_SKILL_LEVEL
+
+  return (
+    <div className="skill-detail">
+      <p className="skill-detail-desc">{skill.desc}</p>
+      <div className="skill-detail-facts">
+        <span>冷卻 {effectiveCd(skill, hud).toFixed(1)}s</span>
+        {Number.isFinite(skill.range) && skill.range > 0 && <span>射程 {skill.range}</span>}
+        {Number.isFinite(skill.mult) && skill.mult > 0 && <span>倍率 {skill.mult}x</span>}
+        <span>{SKILL_TYPE_LABELS[skill.type] || skill.type}</span>
+        <MouseTag skill={skill} />
+        <SkillStatusTags skill={skill} />
+      </div>
+
+      {!st.unlocked ? (
+        <div className="skill-detail-lock">
+          <b>🔒 尚未解鎖</b>
+          <span>{st.lockReason || skill.unlock?.label || '條件未達成'}</span>
+          <button
+            type="button"
+            className="upgrade-btn"
+            disabled={!st.canUnlock}
+            onClick={() => {
+              engine.unlockSkill?.(skill.id)
+              onSyncHud()
+            }}
+          >
+            <UnlockLabel skill={skill} />
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="skill-detail-actions">
+            <button
+              type="button"
+              className="upgrade-btn"
+              disabled={sp <= 0 || maxed}
+              onClick={() => {
+                engine.upgradeSkill?.(skill.id)
+                onSyncHud()
+              }}
+            >
+              {maxed ? '已滿級' : `升級技能 Lv.${level} → ${level + 1}（-1 技能點）`}
+            </button>
+            <div className="skill-equip-row" role="group" aria-label="裝備到配置格">
+              <small>裝備到</small>
+              {SLOT_KEYS.map((key, i) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`skill-equip-btn ${loadout[i] === skill.id ? 'on' : ''}`}
+                  disabled={!canEdit || loadout[i] === skill.id}
+                  title={loadout[i] === skill.id ? `已在格 ${key}` : `裝備到格 ${key}`}
+                  onClick={() => {
+                    engine.equipSkill?.(i, skill.id)
+                    onSyncHud()
+                  }}
+                >
+                  {key}
+                </button>
+              ))}
+            </div>
+          </div>
+          <small className="skill-detail-note">
+            Lv.5 冷卻 -10%；Lv.10 解鎖專屬強化。每級傷害 / 效果 +8%。
+          </small>
+
+          {showRunes && (
+            <div className="rune-cards-grid skill-detail-runes" role="group" aria-label={`${skill.name}符文專精`}>
+              {runes.map((rune) => {
+                const isUnlocked = rune.unlockCost === null || rune.unlockCost === undefined || unlockedList.includes(rune.id)
+                const isActive = rune.id === activeRuneId
+                const cost = rune.unlockCost || { sp: 0, gold: 0, cores: 0 }
+                const canUnlockRune = sp >= (cost.sp || 0) && gold >= (cost.gold || 0) && cores >= (cost.cores || 0)
+                return (
+                  <div
+                    key={rune.id}
+                    className={`rune-tradeoff-card ${isActive ? 'active' : ''} ${!isUnlocked ? 'locked' : ''}`}
+                    style={{ '--rune-color': rune.color }}
+                  >
+                    <div className="rune-card-head">
+                      <b>
+                        {!isUnlocked && '🔒 '}
+                        {rune.name}
+                      </b>
+                      <small>{rune.tag}</small>
+                    </div>
+                    <div className="rune-pro-line">
+                      <span>✓ 優點</span>
+                      <p>{rune.pro}</p>
+                    </div>
+                    <div className="rune-con-line">
+                      <span>✕ 代價</span>
+                      <p>{rune.con}</p>
+                    </div>
+                    {isUnlocked ? (
+                      <button
+                        type="button"
+                        className={`rune-action-btn ${isActive ? 'equipped' : ''}`}
+                        disabled={isActive}
+                        onClick={() => {
+                          engine.setSkillRune?.(skill.id, rune.id)
+                          onSyncHud()
+                        }}
+                      >
+                        {isActive ? '✓ 使用中' : '切換符文'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="rune-action-btn unlock"
+                        disabled={!canUnlockRune}
+                        onClick={() => {
+                          engine.unlockSkillRune?.(skill.id, rune.id)
+                          onSyncHud()
+                        }}
+                      >
+                        🔒 解鎖 ({cost.sp || 0}SP · 🪙{cost.gold || 0}
+                        {cost.cores > 0 ? ` · ❖${cost.cores}` : ''})
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * 技能 panel: loadout (5 slots) + 16-skill library grouped by type + detail / runes.
+ * Interaction: click a slot then a skill (or a skill then a slot) to equip.
+ */
+export default function SkillsPanel({ hud, engine, onSyncHud }) {
+  const [selectedId, setSelectedId] = useState(null)
+  // pending equip intent: { kind: 'slot', index } | { kind: 'skill', id } | null
+  const [pending, setPending] = useState(null)
+
+  const loadout = getLoadout(hud)
+  const canEdit = hud.canEditLoadout !== false
+  const gold = hud.gold ?? 0
+  const cores = hud.cores ?? 0
+
+  const equip = (slotIndex, id) => {
+    engine.equipSkill?.(slotIndex, id)
+    setPending(null)
+    onSyncHud()
+  }
+
+  const onSlotClick = (i) => {
+    if (!canEdit) {
+      const id = loadout[i]
+      if (id) setSelectedId(id)
+      return
+    }
+    if (pending?.kind === 'skill') {
+      equip(i, pending.id)
+      return
+    }
+    if (pending?.kind === 'slot') {
+      if (pending.index === i) {
+        setPending(null)
+        return
+      }
+      // slot -> slot : equipping a skill that sits in another slot swaps them
+      const from = loadout[pending.index]
+      if (from) equip(i, from)
+      else setPending(null)
+      return
+    }
+    setPending({ kind: 'slot', index: i })
+    if (loadout[i]) setSelectedId(loadout[i])
+  }
+
+  const onCardClick = (skill, st) => {
+    if (canEdit && st.unlocked && pending?.kind === 'slot') {
+      equip(pending.index, skill.id)
+      setSelectedId(skill.id)
+      return
+    }
+    if (selectedId === skill.id) {
+      setSelectedId(null)
+      setPending(null)
+      return
+    }
+    setSelectedId(skill.id)
+    setPending(canEdit && st.unlocked ? { kind: 'skill', id: skill.id } : null)
+  }
+
+  let hint = '點選配置格，再點選技能即可裝備（反之亦可）；已在其他格的技能會與該格互換。'
+  if (!canEdit) hint = '戰鬥中無法更換技能'
+  else if (pending?.kind === 'skill') hint = `已選取「${SKILL_BY_ID[pending.id]?.name || ''}」：點選上方配置格來裝備`
+  else if (pending?.kind === 'slot') hint = `已選取配置格 ${pending.index + 1}：點選下方技能來裝備（或點另一格互換）`
+
+  const groups = SKILL_TYPE_LIST.map((typeKey) => ({
+    typeKey,
+    label: SKILL_TYPE_LABELS[typeKey],
+    skills: SKILL_LIST.filter((s) => s.type === typeKey),
+  })).filter((g) => g.skills.length > 0)
+
+  const ult = EXTRA_SKILLS?.ult
+
+  return (
+    <div className="skills-sheet-list skills-panel">
+      <div className="trainer-header-bar">
+        <div className="trainer-resources">
+          <span>
+            可用技能點：<b className="gold">{hud.skillPoints ?? 0} SP</b>
+          </span>
+          <span>
+            🪙 <b className="gold">{gold.toLocaleString()}</b>
+          </span>
+          <span>
+            ❖ <b className="core">{cores}</b>
+          </span>
+        </div>
+        <button
+          type="button"
+          className="respec-btn"
+          disabled={gold < RESPEC_COST}
+          onClick={() => {
+            engine.respecSkills?.()
+            onSyncHud()
+          }}
+        >
+          🔄 重置技能點 (🪙 {RESPEC_COST.toLocaleString()} 星幣)
+        </button>
+      </div>
+
+      {/* ---------------- Loadout ---------------- */}
+      <section className={`loadout-bar ${canEdit ? '' : 'locked'}`} aria-label="技能配置">
+        <div className="loadout-head">
+          <b>技能配置</b>
+          {!canEdit && <span className="loadout-lock-tag">戰鬥中無法更換技能</span>}
+        </div>
+        <div className="loadout-slots">
+          {SLOT_KEYS.map((key, i) => {
+            const id = loadout[i]
+            const skill = id ? SKILL_BY_ID[id] : null
+            const st = skill ? getSkillState(hud, id) : null
+            const armed = pending?.kind === 'slot' && pending.index === i
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`loadout-slot ${armed ? 'armed' : ''} ${skill ? '' : 'empty'}`}
+                style={{ '--skill': skill?.color || '#8d86b0' }}
+                disabled={!canEdit && !skill}
+                aria-pressed={armed}
+                title={skill ? `${skill.name} Lv.${st.level}` : '空格'}
+                onClick={() => onSlotClick(i)}
+              >
+                <span className="loadout-key">{key}</span>
+                <span className="loadout-icon">{skill ? skill.icon : '＋'}</span>
+                <span className="loadout-name">{skill ? skill.name : '空'}</span>
+                {skill && <span className="loadout-lv">Lv.{st.level}</span>}
+              </button>
+            )
+          })}
+        </div>
+        <p className={`loadout-hint ${canEdit ? '' : 'warn'}`}>{hint}</p>
+      </section>
+
+      {/* ---------------- Library ---------------- */}
+      <section className="skill-library" aria-label="技能庫">
+        {groups.map((group) => {
+          const unlockedCount = group.skills.filter((s) => getSkillState(hud, s.id).unlocked).length
+          return (
+            <div key={group.typeKey} className={`skill-type-group type-${group.typeKey}`}>
+              <h4 className="skill-type-title">
+                {group.label}
+                <small>
+                  {unlockedCount} / {group.skills.length} 已解鎖
+                </small>
+              </h4>
+              <div className="skill-lib-grid">
+                {group.skills.map((skill) => {
+                  const st = getSkillState(hud, skill.id)
+                  const selected = selectedId === skill.id
+                  const armed = pending?.kind === 'skill' && pending.id === skill.id
+                  const equipped = st.equippedSlot != null && st.equippedSlot >= 0
+                  return (
+                    <div
+                      key={skill.id}
+                      className={`skill-lib-card ${st.unlocked ? '' : 'locked'} ${selected ? 'selected' : ''} ${
+                        armed ? 'armed' : ''
+                      } ${equipped ? 'equipped' : ''}`}
+                      style={{ '--skill': skill.color }}
+                    >
+                      <button
+                        type="button"
+                        className="skill-lib-main"
+                        aria-expanded={selected}
+                        onClick={() => onCardClick(skill, st)}
+                      >
+                        <span className="skill-lib-icon">{skill.icon}</span>
+                        <span className="skill-lib-body">
+                          <strong>
+                            {skill.name}
+                            {st.unlocked && <span className="lv-tag">Lv.{st.level}</span>}
+                            {equipped && <span className="skill-slot-chip">格 {st.equippedSlot + 1}</span>}
+                          </strong>
+                          <span className="skill-lib-meta">
+                            <span>{SKILL_TYPE_LABELS[skill.type] || skill.type}</span>
+                            <span>冷卻 {effectiveCd(skill, hud).toFixed(1)}s</span>
+                            <MouseTag skill={skill} />
+                          </span>
+                          <SkillStatusTags skill={skill} />
+                        </span>
+                      </button>
+
+                      {!st.unlocked && (
+                        <div className="skill-lib-lock">
+                          {st.canUnlock ? (
+                            <button
+                              type="button"
+                              className="upgrade-btn skill-unlock-btn"
+                              onClick={() => {
+                                engine.unlockSkill?.(skill.id)
+                                onSyncHud()
+                              }}
+                            >
+                              <UnlockLabel skill={skill} />
+                            </button>
+                          ) : (
+                            <span className="skill-lock-reason">🔒 {st.lockReason || skill.unlock?.label || '尚未解鎖'}</span>
+                          )}
+                        </div>
+                      )}
+
+                      {selected && (
+                        <SkillDetail
+                          skill={skill}
+                          st={st}
+                          hud={hud}
+                          engine={engine}
+                          onSyncHud={onSyncHud}
+                          loadout={loadout}
+                          canEdit={canEdit}
+                          gold={gold}
+                          cores={cores}
+                        />
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </section>
+
+      <StatusGlossary />
+
+      {/* Ultimate Skill Info Row */}
+      {ult && (
+        <div className="skill-upgrade-card ult-card">
+          <div className="skill-upgrade-row">
+            <div className="skill-upgrade-icon" style={{ color: ult.color, borderColor: `${ult.color}66` }}>
+              {ult.icon}
+            </div>
+            <div className="skill-upgrade-info">
+              <strong>
+                <span className="skill-key-chip">R</span>
+                {ult.name}
+                <span className="lv-tag">終極共鳴 (R)</span>
+                <span className="lv-tag" style={{ color: '#ffd870', borderColor: '#ffd87066' }}>
+                  隨攻擊力與星核共振祝福成長
+                </span>
+              </strong>
+              <p>{ult.desc}</p>
+            </div>
+            <span className="lv-tag">100% 共鳴啟動</span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

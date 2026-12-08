@@ -8,20 +8,21 @@ importers:
 
   .:
     dependencies:
-      '@vitejs/plugin-react':
-        specifier: latest
-        version: 6.0.4(vite@8.1.5)
       pixi.js:
         specifier: ^8.19.0
         version: 8.19.0
       react:
-        specifier: latest
+        specifier: ^19.2.8
         version: 19.2.8
       react-dom:
-        specifier: latest
+        specifier: ^19.2.8
         version: 19.2.8(react@19.2.8)
+    devDependencies:
+      '@vitejs/plugin-react':
+        specifier: ^6.0.4
+        version: 6.0.4(vite@8.1.5)
       vite:
-        specifier: latest
+        specifier: ^8.1.5
         version: 8.1.5
 
 packages:
@@ -170,6 +171,7 @@ packages:
   '@xmldom/xmldom@0.8.13':
     resolution: {integrity: sha512-KRYzxepc14G/CEpEGc3Yn+JKaAeT63smlDr+vjB8jRfgTBBI9wRj/nkQEO+ucV8p8I9bfKLWp37uHgFrbntPvw==}
     engines: {node: '>=10.0.0'}
+    deprecated: this version has critical issues, please update to the latest version
 
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}

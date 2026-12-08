@@ -5,3 +5,4 @@ dist/
 .DS_Store
 art_raw/
 __pycache__/
+.playwright-mcp/

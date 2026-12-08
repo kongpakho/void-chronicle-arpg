@@ -61,8 +61,12 @@ import {
   RIFT_ANOMALIES,
   SET_CRAFT_MATERIAL,
   SHOP_ITEMS,
-  SKILLS,
+  DEFAULT_LOADOUT,
+  LEGACY_SKILL_KEYS,
+  SKILL_LIBRARY,
+  SKILL_MAP,
   SKILL_RUNES,
+  SKILL_TUNING,
   STAGE_MODES,
   STATUS_DEFS,
   STATUS_RULES,
@@ -286,18 +290,17 @@ export class GameEngine {
 
     this.equipment = createStarterEquipment()
     this.inventory = []
-    this.skillLevels = { '1': 1, '2': 1, '3': 1, '4': 1, '5': 1 }
-    this.skillRunes = { '1': 'default', '2': 'default', '3': 'default', '4': 'default', '5': 'default' }
-    this.unlockedRunes = {
-      '1': ['default'],
-      '2': ['default'],
-      '3': ['default'],
-      '4': ['default'],
-      '5': ['default'],
-    }
+    // v6 phase B: loadout of 5 skill ids (slot index 0-4 <-> keys '1'-'5'); everything skill-related is id-keyed
+    this.loadout = [...DEFAULT_LOADOUT]
+    this.unlockedSkills = Object.fromEntries(SKILL_LIBRARY.filter((s) => s.unlock.kind === 'start').map((s) => [s.id, true]))
+    this.skillLevels = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, 1]))
+    this.skillRunes = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, 'default']))
+    this.unlockedRunes = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, ['default']]))
     this.guildBuffLevels = { atkAura: 0, critArray: 0, lootMatrix: 0 }
     this.quests = deepClone(INITIAL_QUESTS)
 
+    // Slot cooldowns ('1'..'5' = loadout slots) plus dash / ult. The cooldown follows the skill:
+    // skillCooldowns[id] mirrors the slot value for equipped skills and is kept for swapped-out ones.
     this.cooldowns = {
       '1': 0,
       '2': 0,
@@ -307,6 +310,9 @@ export class GameEngine {
       dash: 0,
       ult: 0,
     }
+    this.skillCooldowns = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, 0]))
+    this.decoys = []
+    this._cooldownMax = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }
 
     this.statsTotals = {
       totalKills: 0,
@@ -324,6 +330,12 @@ export class GameEngine {
     this._bloodFuryTimer = 0
     this._furyShrineTimer = 0
     this._shadowVulnTimer = 0
+    this._decoyHasteTimer = 0
+    this._whirlVfx = null
+    this._parryVfx = null
+    this._parryState = null
+    this._whirlTick = 0
+    this._autoParryRolls = {}
     this._basicAtkTimer = 0
     this._basicAtkCount = 0
     this._meteorRainTimer = 4.0
@@ -361,6 +373,8 @@ export class GameEngine {
       animState: 'idle',
       cloakTrail: [],
       isDead: false,
+      whirlTimer: 0, // 旋刃風暴: > 0 while spinning
+      parryTimer: 0, // 反擊架式: > 0 during the 0.6 s stance
     }
 
     this.keys = {
@@ -451,8 +465,56 @@ export class GameEngine {
     return this.blessings[id] || 0
   }
 
-  _getSkillRune(skillKey) {
-    return this.skillRunes[String(skillKey)] || 'default'
+  // Accepts a skill id or a legacy key ('1'..'5' = the 5 original skills, not loadout slots).
+  _skillId(idOrKey) {
+    const k = String(idOrKey)
+    return LEGACY_SKILL_KEYS[k] || k
+  }
+
+  _getSkillRune(idOrKey) {
+    return this.skillRunes[this._skillId(idOrKey)] || 'default'
+  }
+
+  // Skill id equipped in slot key '1'..'5' (or null)
+  _slotSkillId(key) {
+    const i = Number(key) - 1
+    return Number.isInteger(i) && i >= 0 && i < 5 ? this.loadout[i] || null : null
+  }
+
+  _slotKeyOf(skillId) {
+    const i = this.loadout.indexOf(skillId)
+    return i >= 0 ? String(i + 1) : null
+  }
+
+  // +8% per level
+  _skillLevelMult(skillId) {
+    return 1 + ((this.skillLevels[skillId] || 1) - 1) * 0.08
+  }
+
+  // Lv.5 cuts cooldowns by 10%
+  _skillBaseCd(skillId) {
+    const def = SKILL_MAP[skillId]
+    const lvl = this.skillLevels[skillId] || 1
+    return def.cd * (lvl >= 5 ? 0.9 : 1)
+  }
+
+  // Subtract seconds from every skill cooldown (refunds): slot values and swapped-out skills.
+  _reduceSkillCooldowns(seconds) {
+    for (const k of ['1', '2', '3', '4', '5']) {
+      this.cooldowns[k] = Math.max(0, (this.cooldowns[k] || 0) - seconds)
+    }
+    for (const id of Object.keys(this.skillCooldowns)) {
+      this.skillCooldowns[id] = Math.max(0, (this.skillCooldowns[id] || 0) - seconds)
+    }
+    this._syncSkillCooldowns()
+  }
+
+  // Keep skillCooldowns[id] equal to the live slot cooldown of equipped skills.
+  _syncSkillCooldowns() {
+    for (let i = 0; i < 5; i++) {
+      const id = this.loadout[i]
+      if (id) this.skillCooldowns[id] = this.cooldowns[String(i + 1)] || 0
+    }
   }
 
   _hasCombatElixir(elixirId) {
@@ -605,8 +667,8 @@ export class GameEngine {
     if (this._hasCombatElixir('elixir_fury')) atkMult *= 1.22
 
     let combatAtkBonus = 1.0
-    if (this._isHeroInSanctuary()) combatAtkBonus += 0.26
-    if (this._bloodFuryTimer > 0) combatAtkBonus += 0.36
+    if (this._isHeroInSanctuary()) combatAtkBonus += SKILL_TUNING.sanctuaryAtk
+    if (this._bloodFuryTimer > 0) combatAtkBonus += SKILL_TUNING.bloodFuryAtk
     if (this._furyShrineTimer > 0) combatAtkBonus += 0.4
     const atk = Math.max(1, Math.round((baseAtk + eqAtk) * atkMult * combatAtkBonus))
 
@@ -641,7 +703,7 @@ export class GameEngine {
       critStormStacks * 0.18 +
       anomalyCritMult +
       (this._hasCombatElixir('elixir_fury') ? 0.25 : 0) +
-      (this._bloodFuryTimer > 0 ? 0.35 : 0) -
+      (this._bloodFuryTimer > 0 ? SKILL_TUNING.bloodFuryCritDmg : 0) -
       (bastion4 ? 0.18 : 0) // Bastion 4pc Con: -18% critMult
     const critMult = Number(Math.max(1.2, rawCritMult).toFixed(2))
 
@@ -660,6 +722,8 @@ export class GameEngine {
     if (bastion2) moveSpeedMult *= 0.92 // Bastion 2pc Con: -8% speed
     if (this._flameThornsTimer > 0 && isShielded) moveSpeedMult *= 0.88 // Flame Thorns Con: -12% speed while shielded
     if (this.hero.speedBoostTimer > 0) moveSpeedMult *= 1.16
+    if (this.hero.whirlTimer > 0) moveSpeedMult *= 0.8 // 旋刃風暴: -20% move speed while spinning
+    if (this._decoyHasteTimer > 0) moveSpeedMult *= 1.3 // 相位分身: +30% for 1.5 s
     if (this.anomalyId === 'hyper_gravity') moveSpeedMult *= 1.2
 
     let dmgTakenMult = 1.0
@@ -669,7 +733,7 @@ export class GameEngine {
     let lifestealPct = 0
     if (blood2) lifestealPct += 0.05
     if (this._hasAspect('lifesteal')) lifestealPct += 0.05
-    if (this._bloodFuryTimer > 0) lifestealPct += 0.09
+    if (this._bloodFuryTimer > 0) lifestealPct += SKILL_TUNING.bloodFuryLifesteal
 
     const skillDmgMult = 1 + (storm2 ? 0.1 : 0)
     const basicDmgMult = fleet2 ? 0.85 : 1.0 // Fleet 2pc Con: -15% basic attack dmg
@@ -793,6 +857,7 @@ export class GameEngine {
     this.lootDrops = []
     this.sentinels = []
     this.orbitBlades = []
+    this.decoys = []
     this.vfx = []
     this.particles = []
     this.afterimages = []
@@ -817,6 +882,12 @@ export class GameEngine {
     this._bloodFuryTimer = 0
     this._furyShrineTimer = 0
     this._shadowVulnTimer = 0
+    this._decoyHasteTimer = 0
+    this.hero.whirlTimer = 0
+    this.hero.parryTimer = 0
+    this._whirlVfx = null
+    this._parryVfx = null
+    this._parryState = null
     this._basicAtkTimer = 0
     this._basicAtkCount = 0
     this._meteorRainTimer = 4.0
@@ -845,6 +916,7 @@ export class GameEngine {
     for (const k of Object.keys(this.cooldowns)) {
       this.cooldowns[k] = 0
     }
+    for (const id of Object.keys(this.skillCooldowns)) this.skillCooldowns[id] = 0
     this._recomputeMaxHp(fullHeal)
   }
 
@@ -2927,11 +2999,7 @@ export class GameEngine {
     this._incrementQuest('slay_mobs', 1)
 
     // Execute Aspect: refund 0.9s off all skill CDs
-    if (this._hasAspect('execute')) {
-      for (const s of SKILLS) {
-        this.cooldowns[s.key] = Math.max(0, (this.cooldowns[s.key] || 0) - 0.9)
-      }
-    }
+    if (this._hasAspect('execute')) this._reduceSkillCooldowns(0.9)
 
     // Vampiric Nova Blessing: +5% HP & +3 resonance per stack
     const vampStacks = this._getBlessingStacks('vampiric_nova')
@@ -3163,8 +3231,7 @@ export class GameEngine {
 
     // Flame Thorns Rune counter-bolts whenever hit!
     if (this._flameThornsTimer > 0 && wasShielded) {
-      const lvl = this.skillLevels['3'] || 1
-      const levelMult = 1 + (lvl - 1) * 0.14
+      const levelMult = this._skillLevelMult('shield')
       const nearby = this.mobs
         .filter((m) => m.alive)
         .sort((a, b) => dist(this.hero.x, this.hero.y, a.x, a.y) - dist(this.hero.x, this.hero.y, b.x, b.y))
@@ -3436,11 +3503,110 @@ export class GameEngine {
     soundEngine.playUiClick()
   }
 
-  // ==================== SKILLS, RUNES & TRAINER ====================
+  // ==================== SKILLS, RUNES & TRAINER (v6 phase B) ====================
+
+  // Loadout edits are refused while a combat wave is running (hub and cleared / transition are fine).
+  _canEditLoadout() {
+    return this.scene === 'hub' || this.waveState !== 'combat'
+  }
+
+  _skillUnlockMet(def) {
+    const u = def.unlock
+    if (!u || u.kind === 'start') return true
+    if (u.kind === 'level') return this.level >= u.value
+    if (u.kind === 'boss') return Boolean(this.zoneProgress[u.value] && this.zoneProgress[u.value].cleared)
+    if (u.kind === 'tower') return this.highestTowerFloor >= u.value
+    return false
+  }
+
+  // { unlocked, level, equippedSlot (0..4 or -1), canUnlock, lockReason (string or null), rune }
+  getSkillState(id) {
+    const def = SKILL_MAP[id]
+    if (!def) return null
+    const unlocked = Boolean(this.unlockedSkills[id])
+    const cost = def.unlockCost || { sp: 0, gold: 0 }
+    const met = this._skillUnlockMet(def)
+    const affordable = this.skillPoints >= (cost.sp || 0) && this.gold >= (cost.gold || 0)
+    let lockReason = null
+    if (!unlocked) {
+      if (!met) lockReason = `解鎖條件：${def.unlock.label}`
+      else if (!affordable) lockReason = `需要 ${cost.sp} 技能點與 ${cost.gold} 星幣`
+    }
+    return {
+      unlocked,
+      level: this.skillLevels[id] || 1,
+      equippedSlot: this.loadout.indexOf(id),
+      canUnlock: !unlocked && met && affordable,
+      lockReason,
+      rune: this.skillRunes[id] || 'default',
+    }
+  }
+
+  // Unlocks a skill: condition (level / zone boss first clear / tower floor) + 1 SP + gold.
+  // Returns false when already unlocked, the condition is unmet or it cannot be afforded.
+  unlockSkill(id) {
+    soundEngine.unlock()
+    const def = SKILL_MAP[this._skillId(id)]
+    if (!def || this.unlockedSkills[def.id]) return false
+    if (!this._skillUnlockMet(def)) {
+      this._notify(`尚未達成解鎖條件：${def.unlock.label}`, '#ff7a95')
+      return false
+    }
+    const cost = def.unlockCost || { sp: 0, gold: 0 }
+    if (this.skillPoints < (cost.sp || 0)) {
+      this._notify(`技能點數不足（需要 ${cost.sp} 點）`, '#ff7a95')
+      return false
+    }
+    if (this.gold < (cost.gold || 0)) {
+      this._notify(`星幣不足（需要 ${cost.gold} 星幣）`, '#ff7a95')
+      return false
+    }
+    this.skillPoints -= cost.sp || 0
+    this.gold -= cost.gold || 0
+    this.unlockedSkills[def.id] = true
+    soundEngine.playBlessing()
+    this._notify(`已解鎖技能【${def.name}】！`, def.color)
+    this._saveState()
+    return true
+  }
+
+  // Puts an unlocked skill into loadout slot 0..4 (= key '1'..'5'). If the skill is already in another
+  // slot the two slots swap. Cooldowns follow the skill. Refused during combat waves.
+  equipSkill(slotIndex, id) {
+    soundEngine.unlock()
+    const slot = Number(slotIndex)
+    const skillId = this._skillId(id)
+    if (!Number.isInteger(slot) || slot < 0 || slot > 4 || !SKILL_MAP[skillId]) return false
+    if (!this.unlockedSkills[skillId]) {
+      this._notify('技能尚未解鎖', '#ff7a95')
+      return false
+    }
+    if (!this._canEditLoadout()) {
+      this._notify('戰鬥中無法更換技能，請在據點或戰鬥間隔調整', '#ff7a95')
+      return false
+    }
+    if (this.loadout[slot] === skillId) return true
+    this._syncSkillCooldowns()
+    const from = this.loadout.indexOf(skillId)
+    if (from >= 0) {
+      const a = String(slot + 1)
+      const b = String(from + 1)
+      ;[this.loadout[slot], this.loadout[from]] = [this.loadout[from], this.loadout[slot]]
+      ;[this.cooldowns[a], this.cooldowns[b]] = [this.cooldowns[b], this.cooldowns[a]]
+    } else {
+      this.loadout[slot] = skillId
+      this.cooldowns[String(slot + 1)] = this.skillCooldowns[skillId] || 0
+    }
+    this._syncSkillCooldowns()
+    soundEngine.playEquip()
+    this._notify(`${SKILL_MAP[skillId].name} 已裝備到技能 ${slot + 1}`, SKILL_MAP[skillId].color)
+    this._saveState()
+    return true
+  }
 
   unlockSkillRune(skillKey, runeId) {
     soundEngine.unlock()
-    const k = String(skillKey)
+    const k = this._skillId(skillKey)
     const list = SKILL_RUNES[k]
     if (!list) return false
     const runeDef = list.find((r) => r.id === runeId)
@@ -3476,7 +3642,7 @@ export class GameEngine {
     this.unlockedRunes[k] = unlocked
     this.skillRunes[k] = runeId
 
-    const sk = SKILLS.find((s) => s.key === k)
+    const sk = SKILL_MAP[k]
     soundEngine.playBlessing()
     this._notify(`已解鎖並裝備 ${sk ? sk.name : '技能'} 符文：【${runeDef.name}】！`, runeDef.color)
     this._saveState()
@@ -3485,7 +3651,7 @@ export class GameEngine {
 
   setSkillRune(skillKey, runeId) {
     soundEngine.unlock()
-    const k = String(skillKey)
+    const k = this._skillId(skillKey)
     const list = SKILL_RUNES[k]
     if (!list) return false
     const runeDef = list.find((r) => r.id === runeId)
@@ -3498,7 +3664,7 @@ export class GameEngine {
     }
 
     this.skillRunes[k] = runeId
-    const sk = SKILLS.find((s) => s.key === k)
+    const sk = SKILL_MAP[k]
     soundEngine.playEquip()
     this._notify(`${sk ? sk.name : '技能'}符文切換：【${runeDef.name}】`, runeDef.color)
     this._saveState()
@@ -3507,18 +3673,17 @@ export class GameEngine {
 
   upgradeSkill(skillKey) {
     soundEngine.unlock()
-    const k = String(skillKey)
-    if (!(k in this.skillLevels)) return false
+    const k = this._skillId(skillKey)
+    if (!SKILL_MAP[k] || !this.unlockedSkills[k]) return false
     if (this.skillPoints <= 0) {
       this._notify('技能點數不足', '#ff7a95')
       return false
     }
-    if (this.skillLevels[k] >= 10) return false
+    if ((this.skillLevels[k] || 1) >= 10) return false
     this.skillPoints -= 1
-    this.skillLevels[k] += 1
+    this.skillLevels[k] = (this.skillLevels[k] || 1) + 1
     soundEngine.playLevelUp()
-    const sk = SKILLS.find((s) => s.key === k)
-    this._notify(`${sk ? sk.name : '技能'} 提升至 Lv.${this.skillLevels[k]}`, '#ffd870')
+    this._notify(`${SKILL_MAP[k].name} 提升至 Lv.${this.skillLevels[k]}`, '#ffd870')
     this._saveState()
     return true
   }
@@ -4240,9 +4405,7 @@ export class GameEngine {
       this.timeScale = 0.22
       this._gainResonance(26)
       this._critBuffTimer = 4.0
-      for (const s of SKILLS) {
-        this.cooldowns[s.key] = Math.max(0, (this.cooldowns[s.key] || 0) - 1.4)
-      }
+      this._reduceSkillCooldowns(1.4)
       this.statsTotals.perfectDodges += 1
       this._incrementQuest('perfect_dodge', 1)
 
@@ -4289,463 +4452,144 @@ export class GameEngine {
     return true
   }
 
-  castSkill(key) {
+  // ---- helpers shared by the skill casts ----
+
+  // Densest enemy cluster within `radius`: { x, y, count } (centroid of the members), or null.
+  _densestClusterPoint(radius = 13) {
+    const alive = this.mobs.filter((m) => m.alive && m.kind !== 'treasure_imp')
+    const pool = alive.length > 0 ? alive : this.mobs.filter((m) => m.alive)
+    let best = null
+    for (const m of pool) {
+      let count = 0
+      let n = 0
+      let sx = 0
+      let sy = 0
+      for (const o of pool) {
+        if (dist(m.x, m.y, o.x, o.y) <= radius) {
+          count += o.kind === 'boss' ? 3 : 1
+          n += 1
+          sx += o.x
+          sy += o.y
+        }
+      }
+      const dh = dist(this.hero.x, this.hero.y, m.x, m.y)
+      if (!best || count > best.count || (count === best.count && dh < best.dh)) {
+        best = { x: sx / n, y: sy / n, count, dh }
+      }
+    }
+    return best ? { x: best.x, y: best.y, count: best.count } : null
+  }
+
+  // Where a mouse-targeted skill lands: explicit aim > auto cluster > pointer position.
+  _resolveSkillAim(opts, radius, fallbackTarget) {
+    if (opts.aim) return { x: opts.aim.x, y: opts.aim.y }
+    if (opts.auto) {
+      const c = this._densestClusterPoint(radius)
+      if (c) return { x: c.x, y: c.y }
+      if (fallbackTarget) return { x: fallbackTarget.x, y: fallbackTarget.y }
+    }
+    return {
+      x: clamp(this.pointerWorld.x, WORLD_BOUNDS.minX + 3, WORLD_BOUNDS.maxX - 3),
+      y: clamp(this.pointerWorld.y, WORLD_BOUNDS.minY + 3, WORLD_BOUNDS.maxY - 3),
+    }
+  }
+
+  // key: loadout slot '1'..'5'. opts: { auto: true } (auto-battle: clustered aim, 0.3 s late),
+  // { aim: { x, y } } overrides the mouse position for mouse-targeted skills.
+  castSkill(key, opts = {}) {
     soundEngine.unlock()
     if (this.scene !== 'combat') {
       this._notify('據點為安全區，請前往星界傳送門出擊！', '#72ebff')
       return false
     }
     const k = String(key)
-    const skill = SKILLS.find((s) => s.key === k)
+    const skillId = this._slotSkillId(k)
+    const skill = skillId ? SKILL_MAP[skillId] : null
     if (!skill || this.hero.isDead) return false
     if ((this.cooldowns[k] || 0) > 0) return false
 
-    const lvl = this.skillLevels[k] || 1
-    const levelMult = 1 + (lvl - 1) * 0.14
-    const rune = this._getSkillRune(k)
+    const levelMult = this._skillLevelMult(skillId)
+    const lvl = this.skillLevels[skillId] || 1
+    const rune = this._getSkillRune(skillId)
     const stats = this._computeStats()
+    const target = this._ensureValidTarget()
+
+    // Chain lightning needs something to jump to: refuse without spending the cooldown
+    if (skillId === 'arc_chain' && !this._findNearestMob(this.hero.x, this.hero.y, skill.range + 6)) return false
 
     // Apply exact Rune CD trade-offs!
-    let baseCd = skill.cd
-    if (k === '1' && rune === 'tri_wave') baseCd += 0.8
-    if (k === '1' && rune === 'shadow_pierce') baseCd += 1.4
-    if (k === '2' && rune === 'black_hole') baseCd += 2.2
-    if (k === '3' && rune === 'flame_thorns') baseCd += 1.5
-    if (k === '5' && rune === 'railgun') baseCd += 2.5
+    let baseCd = this._skillBaseCd(skillId)
+    if (skillId === 'slash' && rune === 'tri_wave') baseCd += 0.8
+    if (skillId === 'shield' && rune === 'flame_thorns') baseCd += 1.5
+    if (skillId === 'summon' && rune === 'railgun') baseCd += 2.5
 
     const cdFactor = 1 / (1 + stats.haste / 120)
     this.cooldowns[k] = Number((baseCd * cdFactor).toFixed(2))
+    this._cooldownMax[k] = this.cooldowns[k]
+    this.skillCooldowns[skillId] = this.cooldowns[k]
     this._gainResonance(skill.resonance)
 
-    const target = this._ensureValidTarget()
     if (target) {
       this.hero.aimAngle = Math.atan2(target.y - this.hero.y, target.x - this.hero.x)
       this.hero.facing = target.x >= this.hero.x ? 'right' : 'left'
     }
 
-    if (k === '1') {
-      this.hero.action = 'slash'
-      this.hero.actionTimer = 0.42
-      this.hero.actionDuration = 0.42
-      this.hero.comboStep = (this.hero.comboStep + 1) % 3
-      soundEngine.playSlash(this.hero.comboStep)
-
-      if (rune === 'tri_wave') {
-        // Trade-off: 0.72x per wave, NO Eclipse Mark, +0.8s CD
-        this._addShake(0.24)
-        this._spawnVfx({
-          type: 'slash',
-          x: this.hero.x,
-          y: this.hero.y,
-          angle: this.hero.aimAngle,
-          radius: 14,
-          color: '#6ceeff',
-          duration: 0.28,
-        })
-        const spreads = [-0.22, 0, 0.22]
-        for (const offset of spreads) {
-          const ang = this.hero.aimAngle + offset
-          this.projectiles.push({
-            id: nextId('proj'),
-            x: this.hero.x,
-            y: this.hero.y,
-            prevX: this.hero.x,
-            prevY: this.hero.y,
-            vx: Math.cos(ang) * 46,
-            vy: Math.sin(ang) * 46,
-            angle: ang,
-            color: '#6ceeff',
-            size: 3.4,
-            friendly: true,
-            piercing: true,
-            kind: 'crescent',
-            trail: [],
-            _hitIds: [],
-            _mult: 0.72 * levelMult,
-            _stagger: 10,
-            _applyMark: false, // Con: no Eclipse Mark
-            _isSkill1: true,
-            _life: 1.15,
-          })
-        }
-      } else if (rune === 'shadow_pierce') {
-        // Trade-off: guaranteed crit 2.55x single-target + stagger, +1.4s CD, 2s +15% dmg taken!
-        const startX = this.hero.x
-        const startY = this.hero.y
-        const ang = target ? Math.atan2(target.y - startY, target.x - startX) : this.hero.aimAngle
-        const destX = target
-          ? clamp(target.x + Math.cos(ang) * 3.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
-          : clamp(startX + Math.cos(ang) * 11, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
-        const destY = target
-          ? clamp(target.y + Math.sin(ang) * 3.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
-          : clamp(startY + Math.sin(ang) * 11, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
-
-        for (let i = 0; i < 4; i++) {
-          const t = i / 4
-          this.afterimages.push({
-            x: startX + (destX - startX) * t,
-            y: startY + (destY - startY) * t,
-            facing: this.hero.facing,
-            alpha: 0.78 - i * 0.14,
-            life: 0.34,
-            maxLife: 0.34,
-            color: '#ff79b0',
-          })
-        }
-
-        this.hero.x = destX
-        this.hero.y = destY
-        this.hero.iFrames = Math.max(this.hero.iFrames, 0.22)
-        this._shadowVulnTimer = 2.0 // Con: +15% dmg taken for 2s
-        if (target) {
-          this.hero.aimAngle = Math.atan2(target.y - destY, target.x - destX)
-          this.hero.facing = target.x >= destX ? 'right' : 'left'
-        }
-        this._addShake(0.42)
-        this._spawnVfx({
-          type: 'slash',
-          x: destX,
-          y: destY,
-          angle: this.hero.aimAngle,
-          radius: 14,
-          color: '#ff79b0',
-          duration: 0.34,
-        })
-        this._spawnParticles(destX, destY, 16, '#ff79b0', 'spark', 22)
-
-        if (target && target.alive) {
-          this._spawnFloatingText('✦ 幻影背刺！', target.x, target.y - target.radius - 4, '#ff79b0', 15, true, false)
-          this._damageMob(target, 2.55 * levelMult, {
-            isSkill: true,
-            isSkill1: true,
-            staggerDmg: 32,
-            color: '#ff79b0',
-            applyMark: true,
-            guaranteedCrit: true,
-          })
-        }
-      } else {
-        // Default: frontal cleave 1.85x + Eclipse Mark (+18% dmg taken)
-        this._addShake(0.28)
-        this._spawnVfx({
-          type: 'slash',
-          x: this.hero.x,
-          y: this.hero.y,
-          angle: this.hero.aimAngle,
-          radius: skill.range,
-          color: skill.color,
-          duration: 0.36,
-        })
-
-        for (const mob of this.mobs) {
-          if (!mob.alive) continue
-          const d = dist(this.hero.x, this.hero.y, mob.x, mob.y)
-          if (d > skill.range + mob.radius) continue
-          const angToMob = Math.atan2(mob.y - this.hero.y, mob.x - this.hero.x)
-          const diff = Math.abs(Math.atan2(Math.sin(angToMob - this.hero.aimAngle), Math.cos(angToMob - this.hero.aimAngle)))
-          if (d <= 8 || diff <= 1.25) {
-            this._damageMob(mob, skill.mult * levelMult, {
-              isSkill: true,
-              isSkill1: true,
-              staggerDmg: 16,
-              color: skill.color,
-              applyMark: true,
-            })
-          }
-        }
-      }
-    } else if (k === '2') {
-      this.hero.action = 'nova'
-      this.hero.actionTimer = 0.48
-      this.hero.actionDuration = 0.48
-      const castX = this.hero.x
-      const castY = this.hero.y
-
-      if (rune === 'black_hole') {
-        // Trade-off: +2.2s CD, no Eclipse Mark detonation, steady vortex DoT
-        const zx = target
-          ? target.x
-          : clamp(this.hero.x + Math.cos(this.hero.aimAngle) * 12, WORLD_BOUNDS.minX + 6, WORLD_BOUNDS.maxX - 6)
-        const zy = target
-          ? target.y
-          : clamp(this.hero.y + Math.sin(this.hero.aimAngle) * 10, WORLD_BOUNDS.minY + 6, WORLD_BOUNDS.maxY - 6)
-        soundEngine.playNova()
-        this._addShake(0.34)
-        this.zones.push({
-          id: nextId('zone'),
-          kind: 'black_hole',
-          x: zx,
-          y: zy,
-          radius: 18,
-          life: 3.6,
-          maxLife: 3.6,
-          color: '#9d66ff',
-          _tickTimer: 0.12,
-          _dmgMult: skill.mult * 0.38 * levelMult,
-        })
-        this._spawnFloatingText('◈ 黑洞奇點展開！', zx, zy - 5, '#b88aff', 15, true, false)
-      } else if (rune === 'thunder_field') {
-        // Trade-off: 0 stagger burst, enemies leaving field take no hits
-        const zx = target
-          ? target.x
-          : clamp(this.hero.x + Math.cos(this.hero.aimAngle) * 10, WORLD_BOUNDS.minX + 6, WORLD_BOUNDS.maxX - 6)
-        const zy = target
-          ? target.y
-          : clamp(this.hero.y + Math.sin(this.hero.aimAngle) * 8, WORLD_BOUNDS.minY + 6, WORLD_BOUNDS.maxY - 6)
-        soundEngine.playLightning()
-        this._addShake(0.3)
-        this.zones.push({
-          id: nextId('zone'),
-          kind: 'thunder_field',
-          x: zx,
-          y: zy,
-          radius: 21,
-          life: 4.0,
-          maxLife: 4.0,
-          color: '#66e4ff',
-          _tickTimer: 0.12,
-          _dmgMult: skill.mult * 0.56 * levelMult,
-        })
-        this._spawnFloatingText('⚡ 星淵雷暴場！', zx, zy - 5, '#66e4ff', 15, true, false)
-      } else {
-        // Default: AoE nova 1.65x + Eclipse Mark detonation (+1.15x)
-        soundEngine.playNova()
-        this._addShake(0.45)
-        this._flashScreen('#b17bff', 0.16)
-        this._spawnVfx({
-          type: 'nova',
-          x: castX,
-          y: castY,
-          radius: skill.range,
-          color: skill.color,
-          duration: 0.5,
-        })
-        this._spawnParticles(castX, castY, 20, skill.color, 'diamond', 24)
-
-        for (const mob of this.mobs) {
-          if (!mob.alive) continue
-          if (dist(castX, castY, mob.x, mob.y) <= skill.range + mob.radius) {
-            const marked = mob.markTimer > 0
-            const totalMult = (skill.mult + (marked ? 1.15 : 0)) * levelMult
-            if (marked) {
-              mob.markTimer = 0
-              this._spawnFloatingText('◈ 星蝕碎裂！', mob.x, mob.y - mob.radius - 4, '#e0a8ff', 14, true, false)
-            }
-            this._damageMob(mob, totalMult, {
-              isSkill: true,
-              staggerDmg: 30,
-              color: skill.color,
-            })
-          }
-        }
-      }
-
-      if (this._hasAspect('nova_echo')) {
-        const echoX = rune === 'default' ? castX : target ? target.x : castX
-        const echoY = rune === 'default' ? castY : target ? target.y : castY
-        this._delayedEvents.push({
-          delay: 0.55,
-          fn: () => {
-            if (this.scene !== 'combat') return
-            soundEngine.playNova()
-            this._addShake(0.3)
-            this._spawnVfx({
-              type: 'nova',
-              x: echoX,
-              y: echoY,
-              radius: skill.range * 0.9,
-              color: '#d49cff',
-              duration: 0.45,
-            })
-            this._spawnParticles(echoX, echoY, 16, '#d49cff', 'diamond', 20)
-            this._spawnFloatingText('◈ 裂界迴響！', echoX, echoY - 5, '#d49cff', 14, true, false)
-            for (const mob of this.mobs) {
-              if (mob.alive && dist(echoX, echoY, mob.x, mob.y) <= skill.range * 0.9 + mob.radius) {
-                this._damageMob(mob, skill.mult * 0.65 * levelMult, {
-                  isSkill: true,
-                  isProc: true,
-                  staggerDmg: 18,
-                  color: '#d49cff',
-                })
-              }
-            }
-          },
-        })
-      }
-    } else if (k === '3') {
-      this.hero.action = 'shield'
-      this.hero.actionTimer = 0.35
-      this.hero.actionDuration = 0.35
-
-      // Trade-offs: chrono_haste gets thin 16% shield; flame_thorns gets -12% speed while shielded
-      const shieldPct = rune === 'chrono_haste' ? 0.16 : skill.mult
-      const shieldAmt = Math.round(this.hero.maxHp * shieldPct * levelMult * stats.shieldMult)
-      this.hero.shield = shieldAmt
-      this.hero.maxShield = Math.max(shieldAmt, this.hero.maxShield)
-      this.hero.shieldTimer = rune === 'chrono_haste' ? 6.0 : 6.5
-      if (rune === 'default') {
-        this.hero.speedBoostTimer = 3.5
-      }
-      soundEngine.playShield()
-
-      const vfxColor = rune === 'flame_thorns' ? '#ff8a5c' : rune === 'chrono_haste' ? '#88f7ff' : skill.color
-      this._spawnVfx({
-        type: 'shield',
-        x: this.hero.x,
-        y: this.hero.y,
-        radius: skill.range,
-        color: vfxColor,
-        duration: 0.5,
-      })
-
-      if (rune === 'flame_thorns') {
-        this._flameThornsTimer = 6.5
-        this._flameThornsTick = 0.35
-        this._flameThornsBurn = 0.5
-        this._spawnFloatingText(`星炎荊棘盾 +${shieldAmt}`, this.hero.x, this.hero.y - 5, '#ff8a5c', 14, true, false)
-      } else if (rune === 'chrono_haste') {
-        this._chronoTimer = 6.0
-        this._spawnFloatingText(`時空加速盾 +${shieldAmt}`, this.hero.x, this.hero.y - 5, '#88f7ff', 14, true, false)
-      } else {
-        this._spawnFloatingText(`虛空護盾 +${shieldAmt}`, this.hero.x, this.hero.y - 5, '#5ed8e8', 14, false, false)
-      }
-
-      for (const mob of this.mobs) {
-        if (!mob.alive) continue
-        const d = dist(this.hero.x, this.hero.y, mob.x, mob.y)
-        if (d <= skill.range + mob.radius) {
-          const pushAng = Math.atan2(mob.y - this.hero.y, mob.x - this.hero.x)
-          mob.x = clamp(mob.x + Math.cos(pushAng) * 4.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
-          mob.y = clamp(mob.y + Math.sin(pushAng) * 4.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
-          this._damageMob(mob, 0.7 * levelMult, {
-            isSkill: true,
-            staggerDmg: 14,
-            color: vfxColor,
-            statuses: stats.bastionChillOnDefense ? { chill: 2 } : null, // Bastion 4pc
-          })
-        }
-      }
-    } else if (k === '4') {
-      this.hero.action = 'heal'
-      this.hero.actionTimer = 0.38
-      this.hero.actionDuration = 0.38
-      soundEngine.playHeal()
-
-      if (rune === 'sanctuary') {
-        // Trade-off: NO instant heal! Stand inside 5s sanctuary for 6% HP/s & +26% ATK
-        this.zones.push({
-          id: nextId('zone'),
-          kind: 'sanctuary',
-          x: this.hero.x,
-          y: this.hero.y,
-          radius: 15,
-          life: 5.0,
-          maxLife: 5.0,
-          color: '#71e0a0',
-          _tickTimer: 0.5,
-        })
-        this._spawnVfx({ type: 'heal', x: this.hero.x, y: this.hero.y, radius: 15, color: '#8cf5c8', duration: 0.55 })
-        this._spawnParticles(this.hero.x, this.hero.y, 16, '#8cf5c8', 'cross', 16)
-        this._spawnFloatingText('✚ 星靈聖域展開 (+26% 攻擊)', this.hero.x, this.hero.y - 5, '#8cf5c8', 15, true, false)
-      } else if (rune === 'blood_fury') {
-        // Trade-off: sacrifices 18% current HP & -25% DEF for 6s!
-        const hpCost = Math.floor(this.hero.hp * 0.18)
-        this.hero.hp = Math.max(1, this.hero.hp - hpCost)
-        this._bloodFuryTimer = 6.0
-        this._spawnVfx({ type: 'nova', x: this.hero.x, y: this.hero.y, radius: 14, color: '#ff5d85', duration: 0.45 })
-        this._spawnParticles(this.hero.x, this.hero.y, 18, '#ff5d85', 'spark', 20)
-        this._spawnFloatingText(`🩸 血怒超載 (-${hpCost} HP / DEF -25%)`, this.hero.x, this.hero.y - 5, '#ff5d85', 14, true, false)
-      } else {
-        const healAmt = Math.round(this.hero.maxHp * skill.mult * levelMult)
-        this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + healAmt)
-        this._spawnVfx({
-          type: 'heal',
-          x: this.hero.x,
-          y: this.hero.y,
-          radius: skill.range,
-          color: skill.color,
-          duration: 0.55,
-        })
-        this._spawnParticles(this.hero.x, this.hero.y, 16, '#71e0a0', 'cross', 16)
-        this._spawnFloatingText(`+${healAmt} HP`, this.hero.x, this.hero.y - 5, '#71e0a0', 15, true, false, 'heal')
-      }
-
-      const waveColor = rune === 'blood_fury' ? '#ff5d85' : skill.color
-      for (const mob of this.mobs) {
-        if (!mob.alive) continue
-        const d = dist(this.hero.x, this.hero.y, mob.x, mob.y)
-        if (d <= skill.range + mob.radius) {
-          const pushAng = Math.atan2(mob.y - this.hero.y, mob.x - this.hero.x)
-          mob.x = clamp(mob.x + Math.cos(pushAng) * 5.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
-          mob.y = clamp(mob.y + Math.sin(pushAng) * 5.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
-          this._damageMob(mob, 0.95 * levelMult, { isSkill: true, staggerDmg: 16, color: waveColor })
-        }
-      }
-    } else if (k === '5') {
-      this.hero.action = 'summon'
-      this.hero.actionTimer = 0.44
-      this.hero.actionDuration = 0.44
-      soundEngine.playSummon()
-
-      const summonDmgMult = stats.summonDmgMult
-      const capBonus = stats.summonCapBonus
-      const durMult = stats.summonDurMult
-
-      if (rune === 'blade_orbit') {
-        // Melee range orbiting blades
-        const bladeCount = 3 + (lvl >= 4 ? 1 : 0) + capBonus
-        const bladeLife = Number((10.5 * durMult).toFixed(1))
-        this.orbitBlades = []
-        for (let i = 0; i < bladeCount; i++) {
-          const ang = (i / bladeCount) * Math.PI * 2
-          this.orbitBlades.push({
-            id: nextId('blade'),
-            x: clamp(this.hero.x + Math.cos(ang) * 9.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2),
-            y: clamp(this.hero.y + Math.sin(ang) * 9.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2),
-            angle: ang,
-            radius: 9.5,
-            life: bladeLife,
-            maxLife: bladeLife,
-            color: '#7bf0ff',
-            _dmgMult: skill.mult * 1.15 * levelMult * summonDmgMult,
-            _hitCooldowns: {},
-          })
-        }
-        this._spawnVfx({ type: 'summon', x: this.hero.x, y: this.hero.y, radius: 12, color: '#7bf0ff', duration: 0.5 })
-        this._spawnFloatingText(`星刃護衛陣 ×${bladeCount}`, this.hero.x, this.hero.y - 5.5, '#7bf0ff', 14, true, false)
-      } else {
-        const count = (lvl >= 4 ? 2 : 1) + capBonus
-        const mode = rune === 'railgun' ? 'railgun' : 'default'
-        const sentLife = Number((12.0 * durMult).toFixed(1))
-        this.sentinels = []
-        for (let i = 0; i < count; i++) {
-          const ang = (i / count) * Math.PI * 2 + this.time
-          this.sentinels.push({
-            id: nextId('sentinel'),
-            mode,
-            x: clamp(this.hero.x + Math.cos(ang) * 7, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2),
-            y: clamp(this.hero.y + Math.sin(ang) * 6, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2),
-            angle: ang,
-            life: sentLife,
-            maxLife: sentLife,
-            fireFlash: 0,
-            _fireTimer: 0.3 + i * 0.25,
-            _dmgMult: skill.mult * levelMult * summonDmgMult,
-          })
-        }
-        const vfxCol = mode === 'railgun' ? '#ffd26b' : skill.color
-        this._spawnVfx({ type: 'summon', x: this.hero.x, y: this.hero.y, radius: 11, color: vfxCol, duration: 0.5 })
-        this._spawnFloatingText(
-          mode === 'railgun' ? `召喚軌道重砲塔 ×${count}` : `召喚星光哨兵 ×${count}`,
-          this.hero.x,
-          this.hero.y - 5.5,
-          vfxCol,
-          14,
-          true,
-          false
-        )
-      }
+    const ctx = { k, skillId, skill, lvl, levelMult, rune, stats, target, opts, cdFactor, echo: null }
+    switch (skillId) {
+      case 'slash':
+        this._castSlash(ctx)
+        break
+      case 'nova':
+        this._castNova(ctx)
+        break
+      case 'shield':
+        this._castShield(ctx)
+        break
+      case 'heal':
+        this._castHeal(ctx)
+        break
+      case 'summon':
+        this._castSummon(ctx)
+        break
+      case 'rift_pierce':
+        this._castRiftPierce(ctx)
+        break
+      case 'whirl':
+        this._castWhirl(ctx)
+        break
+      case 'meteor':
+        this._castMeteor(ctx)
+        break
+      case 'arc_chain':
+        this._castArcChain(ctx)
+        break
+      case 'thunder_field':
+        this._castThunderField(ctx)
+        break
+      case 'parry':
+        this._castParry(ctx)
+        break
+      case 'decoy':
+        this._castDecoy(ctx)
+        break
+      case 'blade_orbit':
+        this._castBladeOrbit(ctx)
+        break
+      case 'gravity_well':
+        this._castGravityWell(ctx)
+        break
+      case 'sanctuary':
+        this._castSanctuary(ctx)
+        break
+      case 'blood_fury':
+        this._castBloodFury(ctx)
+        break
+      default:
+        break
     }
+
+    // 裂界迴響 aspect: every spell-type skill leaves a 65% aftershock 0.55 s later
+    if (ctx.echo && skill.type === 'spell' && this._hasAspect('nova_echo')) this._queueSpellEcho(ctx)
 
     // Meteor Proc Aspect: 35% chance on skill cast -> 1.3x AoE
     if (this._hasAspect('meteor_proc') && Math.random() < 0.35) {
@@ -4756,6 +4600,733 @@ export class GameEngine {
     }
 
     return true
+  }
+
+  _queueSpellEcho(ctx) {
+    const { levelMult, echo } = ctx
+    this._delayedEvents.push({
+      delay: 0.55 + (echo.delay || 0),
+      fn: () => {
+        if (this.scene !== 'combat') return
+        soundEngine.playNova()
+        this._addShake(0.3)
+        this._spawnVfx({ type: 'nova', x: echo.x, y: echo.y, radius: echo.radius * 0.9, color: '#d49cff', duration: 0.45 })
+        this._spawnParticles(echo.x, echo.y, 16, '#d49cff', 'diamond', 20)
+        this._spawnFloatingText('◈ 裂界迴響！', echo.x, echo.y - 5, '#d49cff', 14, true, false)
+        for (const mob of this.mobs) {
+          if (mob.alive && dist(echo.x, echo.y, mob.x, mob.y) <= echo.radius * 0.9 + mob.radius) {
+            this._damageMob(mob, echo.mult * 0.65 * levelMult, {
+              isSkill: true,
+              isProc: true,
+              staggerDmg: 18,
+              color: '#d49cff',
+            })
+          }
+        }
+      },
+    })
+  }
+
+  _castSlash({ skill, levelMult, rune }) {
+    this.hero.action = 'slash'
+    this.hero.actionTimer = 0.42
+    this.hero.actionDuration = 0.42
+    this.hero.comboStep = (this.hero.comboStep + 1) % 3
+    soundEngine.playSlash(this.hero.comboStep)
+
+    if (rune === 'tri_wave') {
+      // Trade-off: 0.72x per wave, NO Eclipse Mark, +0.8s CD
+      this._addShake(0.24)
+      this._spawnVfx({
+        type: 'slash',
+        x: this.hero.x,
+        y: this.hero.y,
+        angle: this.hero.aimAngle,
+        radius: 14,
+        color: '#6ceeff',
+        duration: 0.28,
+      })
+      const spreads = [-0.22, 0, 0.22]
+      for (const offset of spreads) {
+        const ang = this.hero.aimAngle + offset
+        this.projectiles.push({
+          id: nextId('proj'),
+          x: this.hero.x,
+          y: this.hero.y,
+          prevX: this.hero.x,
+          prevY: this.hero.y,
+          vx: Math.cos(ang) * 46,
+          vy: Math.sin(ang) * 46,
+          angle: ang,
+          color: '#6ceeff',
+          size: 3.4,
+          friendly: true,
+          piercing: true,
+          kind: 'crescent',
+          trail: [],
+          _hitIds: [],
+          _mult: 0.72 * levelMult,
+          _stagger: 10,
+          _applyMark: false, // Con: no Eclipse Mark
+          _isSkill1: true,
+          _life: 1.15,
+        })
+      }
+    } else {
+      // Default: frontal cleave 1.85x + Eclipse Mark (+18% dmg taken)
+      this._addShake(0.28)
+      this._spawnVfx({
+        type: 'slash',
+        x: this.hero.x,
+        y: this.hero.y,
+        angle: this.hero.aimAngle,
+        radius: skill.range,
+        color: skill.color,
+        duration: 0.36,
+      })
+
+      for (const mob of this.mobs) {
+        if (!mob.alive) continue
+        const d = dist(this.hero.x, this.hero.y, mob.x, mob.y)
+        if (d > skill.range + mob.radius) continue
+        const angToMob = Math.atan2(mob.y - this.hero.y, mob.x - this.hero.x)
+        const diff = Math.abs(Math.atan2(Math.sin(angToMob - this.hero.aimAngle), Math.cos(angToMob - this.hero.aimAngle)))
+        if (d <= 8 || diff <= 1.25) {
+          this._damageMob(mob, skill.mult * levelMult, {
+            isSkill: true,
+            isSkill1: true,
+            staggerDmg: 16,
+            color: skill.color,
+            applyMark: true,
+          })
+        }
+      }
+    }
+  }
+
+  _castNova(ctx) {
+    const { skill, levelMult } = ctx
+    this.hero.action = 'nova'
+    this.hero.actionTimer = 0.48
+    this.hero.actionDuration = 0.48
+    const castX = this.hero.x
+    const castY = this.hero.y
+    // AoE nova 1.65x + Eclipse Mark detonation (+1.15x)
+    soundEngine.playNova()
+    this._addShake(0.45)
+    this._flashScreen('#b17bff', 0.16)
+    this._spawnVfx({
+      type: 'nova',
+      x: castX,
+      y: castY,
+      radius: skill.range,
+      color: skill.color,
+      duration: 0.5,
+    })
+    this._spawnParticles(castX, castY, 20, skill.color, 'diamond', 24)
+
+    for (const mob of this.mobs) {
+      if (!mob.alive) continue
+      if (dist(castX, castY, mob.x, mob.y) <= skill.range + mob.radius) {
+        const marked = mob.markTimer > 0
+        const totalMult = (skill.mult + (marked ? 1.15 : 0)) * levelMult
+        if (marked) {
+          mob.markTimer = 0
+          this._spawnFloatingText('◈ 星蝕碎裂！', mob.x, mob.y - mob.radius - 4, '#e0a8ff', 14, true, false)
+        }
+        this._damageMob(mob, totalMult, {
+          isSkill: true,
+          staggerDmg: 30,
+          color: skill.color,
+        })
+      }
+    }
+    ctx.echo = { x: castX, y: castY, radius: skill.range, mult: skill.mult }
+  }
+
+  _castShield({ skill, levelMult, rune, stats }) {
+    this.hero.action = 'shield'
+    this.hero.actionTimer = 0.35
+    this.hero.actionDuration = 0.35
+
+    // Trade-offs: chrono_haste gets thin 16% shield; flame_thorns gets -12% speed while shielded
+    const shieldPct = rune === 'chrono_haste' ? 0.16 : skill.mult
+    const shieldAmt = Math.round(this.hero.maxHp * shieldPct * levelMult * stats.shieldMult)
+    this.hero.shield = shieldAmt
+    this.hero.maxShield = Math.max(shieldAmt, this.hero.maxShield)
+    this.hero.shieldTimer = rune === 'chrono_haste' ? 6.0 : 6.5
+    if (rune === 'default') {
+      this.hero.speedBoostTimer = 3.5
+    }
+    soundEngine.playShield()
+
+    const vfxColor = rune === 'flame_thorns' ? '#ff8a5c' : rune === 'chrono_haste' ? '#88f7ff' : skill.color
+    this._spawnVfx({
+      type: 'shield',
+      x: this.hero.x,
+      y: this.hero.y,
+      radius: skill.range,
+      color: vfxColor,
+      duration: 0.5,
+    })
+
+    if (rune === 'flame_thorns') {
+      this._flameThornsTimer = 6.5
+      this._flameThornsTick = 0.35
+      this._flameThornsBurn = 0.5
+      this._spawnFloatingText(`星炎荊棘盾 +${shieldAmt}`, this.hero.x, this.hero.y - 5, '#ff8a5c', 14, true, false)
+    } else if (rune === 'chrono_haste') {
+      this._chronoTimer = 6.0
+      this._spawnFloatingText(`時空加速盾 +${shieldAmt}`, this.hero.x, this.hero.y - 5, '#88f7ff', 14, true, false)
+    } else {
+      this._spawnFloatingText(`虛空護盾 +${shieldAmt}`, this.hero.x, this.hero.y - 5, '#5ed8e8', 14, false, false)
+    }
+
+    for (const mob of this.mobs) {
+      if (!mob.alive) continue
+      const d = dist(this.hero.x, this.hero.y, mob.x, mob.y)
+      if (d <= skill.range + mob.radius) {
+        const pushAng = Math.atan2(mob.y - this.hero.y, mob.x - this.hero.x)
+        mob.x = clamp(mob.x + Math.cos(pushAng) * 4.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
+        mob.y = clamp(mob.y + Math.sin(pushAng) * 4.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
+        this._damageMob(mob, 0.7 * levelMult, {
+          isSkill: true,
+          staggerDmg: 14,
+          color: vfxColor,
+          statuses: stats.bastionChillOnDefense ? { chill: 2 } : null, // Bastion 4pc
+        })
+      }
+    }
+  }
+
+  _castHeal({ skill, levelMult }) {
+    this.hero.action = 'heal'
+    this.hero.actionTimer = 0.38
+    this.hero.actionDuration = 0.38
+    soundEngine.playHeal()
+
+    const healAmt = Math.round(this.hero.maxHp * skill.mult * levelMult)
+    this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + healAmt)
+    this._spawnVfx({
+      type: 'heal',
+      x: this.hero.x,
+      y: this.hero.y,
+      radius: skill.range,
+      color: skill.color,
+      duration: 0.55,
+    })
+    this._spawnParticles(this.hero.x, this.hero.y, 16, '#71e0a0', 'cross', 16)
+    this._spawnFloatingText(`+${healAmt} HP`, this.hero.x, this.hero.y - 5, '#71e0a0', 15, true, false, 'heal')
+
+    for (const mob of this.mobs) {
+      if (!mob.alive) continue
+      const d = dist(this.hero.x, this.hero.y, mob.x, mob.y)
+      if (d <= skill.range + mob.radius) {
+        const pushAng = Math.atan2(mob.y - this.hero.y, mob.x - this.hero.x)
+        mob.x = clamp(mob.x + Math.cos(pushAng) * 5.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
+        mob.y = clamp(mob.y + Math.sin(pushAng) * 5.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
+        this._damageMob(mob, 0.95 * levelMult, { isSkill: true, staggerDmg: 16, color: skill.color })
+      }
+    }
+  }
+
+  _castSummon({ skill, lvl, levelMult, rune, stats }) {
+    this.hero.action = 'summon'
+    this.hero.actionTimer = 0.44
+    this.hero.actionDuration = 0.44
+    soundEngine.playSummon()
+
+    const count = (lvl >= 4 ? 2 : 1) + stats.summonCapBonus
+    const mode = rune === 'railgun' ? 'railgun' : 'default'
+    const sentLife = Number((12.0 * stats.summonDurMult).toFixed(1))
+    this.sentinels = []
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + this.time
+      this.sentinels.push({
+        id: nextId('sentinel'),
+        mode,
+        x: clamp(this.hero.x + Math.cos(ang) * 7, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2),
+        y: clamp(this.hero.y + Math.sin(ang) * 6, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2),
+        angle: ang,
+        life: sentLife,
+        maxLife: sentLife,
+        fireFlash: 0,
+        _fireTimer: 0.3 + i * 0.25,
+        _dmgMult: skill.mult * levelMult * stats.summonDmgMult,
+      })
+    }
+    const vfxCol = mode === 'railgun' ? '#ffd26b' : skill.color
+    this._spawnVfx({ type: 'summon', x: this.hero.x, y: this.hero.y, radius: 11, color: vfxCol, duration: 0.5 })
+    this._spawnFloatingText(
+      mode === 'railgun' ? `召喚軌道重砲塔 ×${count}` : `召喚星光哨兵 ×${count}`,
+      this.hero.x,
+      this.hero.y - 5.5,
+      vfxCol,
+      14,
+      true,
+      false
+    )
+  }
+
+  _castBladeOrbit({ skill, lvl, levelMult, stats }) {
+    this.hero.action = 'summon'
+    this.hero.actionTimer = 0.44
+    this.hero.actionDuration = 0.44
+    soundEngine.playSummon()
+    const bladeCount = 3 + (lvl >= 4 ? 1 : 0) + stats.summonCapBonus
+    const bladeLife = Number((10.5 * stats.summonDurMult).toFixed(1))
+    this.orbitBlades = []
+    for (let i = 0; i < bladeCount; i++) {
+      const ang = (i / bladeCount) * Math.PI * 2
+      this.orbitBlades.push({
+        id: nextId('blade'),
+        x: clamp(this.hero.x + Math.cos(ang) * 9.5, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2),
+        y: clamp(this.hero.y + Math.sin(ang) * 9.5, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2),
+        angle: ang,
+        radius: 9.5,
+        life: bladeLife,
+        maxLife: bladeLife,
+        color: skill.color,
+        _dmgMult: skill.mult * levelMult * stats.summonDmgMult,
+        _hitCooldowns: {},
+      })
+    }
+    this._spawnVfx({ type: 'summon', x: this.hero.x, y: this.hero.y, radius: 12, color: skill.color, duration: 0.5 })
+    this._spawnFloatingText(`星刃陣 ×${bladeCount}`, this.hero.x, this.hero.y - 5.5, skill.color, 14, true, false)
+  }
+
+  // 斷空突刺: straight dash of 16 units, pierces everything on the line, 1 shock each.
+  _castRiftPierce({ skill, levelMult, target }) {
+    const startX = this.hero.x
+    const startY = this.hero.y
+    const ang = target ? Math.atan2(target.y - startY, target.x - startX) : this.hero.aimAngle
+    const len = 16
+    const destX = clamp(startX + Math.cos(ang) * len, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
+    const destY = clamp(startY + Math.sin(ang) * len, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
+    const width = 8
+
+    this.hero.action = 'slash'
+    this.hero.actionTimer = 0.34
+    this.hero.actionDuration = 0.34
+    soundEngine.playDash()
+    this._addShake(0.38)
+    for (let i = 0; i < 4; i++) {
+      const t = i / 4
+      this.afterimages.push({
+        x: startX + (destX - startX) * t,
+        y: startY + (destY - startY) * t,
+        facing: this.hero.facing,
+        alpha: 0.78 - i * 0.14,
+        life: 0.34,
+        maxLife: 0.34,
+        color: skill.color,
+      })
+    }
+    this._spawnVfx({
+      type: 'pierce',
+      x1: startX,
+      y1: startY,
+      x2: destX,
+      y2: destY,
+      width,
+      color: skill.color,
+      duration: 0.4,
+    })
+    for (const mob of this.mobs.slice()) {
+      if (!mob.alive) continue
+      if (pointToSegmentDist(mob.x, mob.y, startX, startY, destX, destY) <= width / 2 + mob.radius) {
+        this._damageMob(mob, skill.mult * levelMult, {
+          isSkill: true,
+          isSkill1: true,
+          staggerDmg: 14,
+          color: skill.color,
+          statuses: { shock: 1 },
+          srcX: startX,
+          srcY: startY,
+        })
+      }
+    }
+    this.hero.x = destX
+    this.hero.y = destY
+    this.hero.iFrames = Math.max(this.hero.iFrames, 0.22)
+    this.hero.dashTimer = Math.max(this.hero.dashTimer, 0.18)
+    this.hero.aimAngle = ang
+    this.moveMarker = null
+    this._spawnParticles(destX, destY, 14, skill.color, 'spark', 22)
+  }
+
+  // 旋刃風暴: 2.5 s spin (hero.whirlTimer), ticks every 0.25 s from _updateWhirl.
+  _castWhirl({ skill, lvl, levelMult }) {
+    const dur = 2.5 + (lvl >= 10 ? 0.5 : 0)
+    this.hero.whirlTimer = dur
+    this._whirlTick = 0.1
+    this._whirlMult = skill.mult * levelMult
+    this._whirlRadius = skill.range
+    this._whirlColor = skill.color
+    this.hero.action = 'slash'
+    this.hero.actionTimer = 0.3
+    this.hero.actionDuration = 0.3
+    soundEngine.playSlash(1)
+    this._addShake(0.3)
+    this._spawnVfx({ type: 'whirl', x: this.hero.x, y: this.hero.y, radius: skill.range, color: skill.color, duration: dur })
+    const v = this.vfx[this.vfx.length - 1]
+    this._whirlVfx = v && v.type === 'whirl' ? v : null
+    this._spawnFloatingText('❂ 旋刃風暴！', this.hero.x, this.hero.y - 5, skill.color, 15, true, false)
+  }
+
+  _updateWhirl(dt) {
+    const h = this.hero
+    if (!(h.whirlTimer > 0)) return
+    if (h.isDead) {
+      h.whirlTimer = 0
+      this._whirlVfx = null
+      return
+    }
+    h.whirlTimer = Math.max(0, h.whirlTimer - dt)
+    if (this._whirlVfx) {
+      this._whirlVfx.x = h.x
+      this._whirlVfx.y = h.y
+    }
+    this._whirlTick -= dt
+    while (this._whirlTick <= 0) {
+      this._whirlTick += 0.25
+      h.action = 'slash'
+      h.actionTimer = 0.3
+      h.actionDuration = 0.3
+      h.comboStep = (h.comboStep + 1) % 3
+      for (const mob of this.mobs.slice()) {
+        if (mob.alive && dist(h.x, h.y, mob.x, mob.y) <= this._whirlRadius + mob.radius) {
+          this._damageMob(mob, this._whirlMult, {
+            isSkill: true,
+            isSkill1: true,
+            staggerDmg: SKILL_TUNING.whirlStagger,
+            color: this._whirlColor,
+            srcX: h.x,
+            srcY: h.y,
+          })
+        }
+      }
+    }
+    if (h.whirlTimer <= 0) this._whirlVfx = null
+  }
+
+  // 星隕術: mouse-targeted, lands after 1 s (auto-battle aims 0.3 s late), 2 burn.
+  _castMeteor(ctx) {
+    const { skill, levelMult, target, opts } = ctx
+    const radius = skill.range
+    const p = this._resolveSkillAim(opts, radius, target)
+    const delay = 1.0 + (opts.auto && !opts.exact ? 0.3 : 0)
+    const x = clamp(p.x, WORLD_BOUNDS.minX + 3, WORLD_BOUNDS.maxX - 3)
+    const y = clamp(p.y, WORLD_BOUNDS.minY + 3, WORLD_BOUNDS.maxY - 3)
+    this.hero.action = 'nova'
+    this.hero.actionTimer = 0.4
+    this.hero.actionDuration = 0.4
+    soundEngine.playNova()
+    this.hero.aimAngle = Math.atan2(y - this.hero.y, x - this.hero.x)
+    // duration covers the fall (delay) plus ~0.55 s of impact
+    this._spawnVfx({ type: 'meteor', x, y, radius, color: skill.color, duration: delay + 0.55, delay })
+    this._spawnFloatingText('☄ 星隕術！', x, y - 6, skill.color, 15, true, false)
+    this._delayedEvents.push({
+      delay,
+      fn: () => {
+        if (this.scene !== 'combat') return
+        this._spawnParticles(x, y, 24, skill.color, 'spark', 26)
+        this._addShake(0.55)
+        soundEngine.playNova()
+        for (const mob of this.mobs.slice()) {
+          if (mob.alive && dist(x, y, mob.x, mob.y) <= radius + mob.radius) {
+            this._damageMob(mob, skill.mult * levelMult, {
+              isSkill: true,
+              staggerDmg: 22,
+              color: skill.color,
+              statuses: { burn: 2 },
+              srcX: x,
+              srcY: y,
+            })
+          }
+        }
+      },
+    })
+    ctx.echo = { x, y, radius, mult: skill.mult, delay }
+  }
+
+  // 雷鏈: up to 5 targets (7 at Lv.10), 0.9x per hop, 1 shock per hop.
+  _castArcChain(ctx) {
+    const { skill, lvl, levelMult, target } = ctx
+    const jumps = 5 + (lvl >= 10 ? 2 : 0)
+    const maxFirst = skill.range + 6
+    this.hero.action = 'nova'
+    this.hero.actionTimer = 0.36
+    this.hero.actionDuration = 0.36
+    soundEngine.playLightning()
+    let first = target && target.alive && dist(this.hero.x, this.hero.y, target.x, target.y) <= maxFirst + target.radius ? target : null
+    if (!first) first = this._findNearestMob(this.hero.x, this.hero.y, maxFirst)
+    if (!first) return
+    const hitCount = new Map()
+    let curX = this.hero.x
+    let curY = this.hero.y
+    let last = null
+    let cur = first
+    for (let i = 0; i < jumps && cur; i++) {
+      const fromX = curX
+      const fromY = curY
+      const repeat = hitCount.get(cur.id) || 0
+      this._spawnVfx({
+        type: 'lightning',
+        chain: true,
+        hop: i,
+        fromX,
+        fromY,
+        x: cur.x,
+        y: cur.y,
+        x2: cur.x,
+        y2: cur.y,
+        from: { x: fromX, y: fromY },
+        to: { x: cur.x, y: cur.y },
+        points: this._buildLightningPoints(fromX, fromY, cur.x, cur.y, 6, 2.0),
+        color: skill.color,
+        duration: 0.34,
+      })
+      hitCount.set(cur.id, repeat + 1)
+      curX = cur.x
+      curY = cur.y
+      last = cur
+      this._damageMob(cur, skill.mult * levelMult * (repeat > 0 ? 0.5 : 1), {
+        isSkill: true,
+        staggerDmg: 8,
+        color: skill.color,
+        statuses: { shock: 1 },
+        srcX: fromX,
+        srcY: fromY,
+      })
+      // next hop: nearest unhit enemy, otherwise (rebound) the nearest other one at half power
+      const pool = this.mobs.filter((m) => m.alive && m.id !== last.id && dist(curX, curY, m.x, m.y) <= 22 + m.radius)
+      const fresh = pool.filter((m) => !hitCount.has(m.id))
+      const choices = fresh.length > 0 ? fresh : pool
+      choices.sort((a, b) => dist(curX, curY, a.x, a.y) - dist(curX, curY, b.x, b.y))
+      cur = choices[0] || (last.alive && this.mobs.filter((m) => m.alive).length === 1 ? last : null)
+    }
+    ctx.echo = { x: first.x, y: first.y, radius: 12, mult: skill.mult }
+  }
+
+  _castThunderField(ctx) {
+    const { skill, lvl, levelMult } = ctx
+    this.hero.action = 'nova'
+    this.hero.actionTimer = 0.4
+    this.hero.actionDuration = 0.4
+    const life = 4.0 + (lvl >= 10 ? 1 : 0)
+    soundEngine.playLightning()
+    this._addShake(0.3)
+    this.zones.push({
+      id: nextId('zone'),
+      kind: 'thunder_field',
+      x: this.hero.x,
+      y: this.hero.y,
+      radius: skill.range,
+      life,
+      maxLife: life,
+      color: skill.color,
+      _tickTimer: 0.12,
+      _dmgMult: skill.mult * levelMult,
+    })
+    this._spawnFloatingText('⚡ 雷暴場！', this.hero.x, this.hero.y - 5, skill.color, 15, true, false)
+    ctx.echo = { x: this.hero.x, y: this.hero.y, radius: skill.range * 0.6, mult: skill.mult }
+  }
+
+  _castGravityWell(ctx) {
+    const { skill, levelMult, target, opts } = ctx
+    const p = this._resolveSkillAim(opts, skill.range, target)
+    const spawn = () => {
+      if (this.scene !== 'combat') return
+      const zx = clamp(p.x, WORLD_BOUNDS.minX + 6, WORLD_BOUNDS.maxX - 6)
+      const zy = clamp(p.y, WORLD_BOUNDS.minY + 6, WORLD_BOUNDS.maxY - 6)
+      soundEngine.playNova()
+      this._addShake(0.34)
+      this.zones.push({
+        id: nextId('zone'),
+        kind: 'black_hole',
+        x: zx,
+        y: zy,
+        radius: skill.range,
+        life: 3.6,
+        maxLife: 3.6,
+        color: skill.color,
+        _tickTimer: 0.12,
+        _dmgMult: skill.mult * levelMult,
+      })
+      this._spawnFloatingText('◉ 重力井展開！', zx, zy - 5, '#b88aff', 15, true, false)
+    }
+    this.hero.action = 'summon'
+    this.hero.actionTimer = 0.4
+    this.hero.actionDuration = 0.4
+    if (opts.auto && !opts.exact) this._delayedEvents.push({ delay: 0.3, fn: spawn }) // auto-battle aims ~0.3 s late
+    else spawn()
+  }
+
+  _castSanctuary({ skill, levelMult }) {
+    this.hero.action = 'heal'
+    this.hero.actionTimer = 0.38
+    this.hero.actionDuration = 0.38
+    soundEngine.playHeal()
+    // No instant heal: stand inside the 5 s circle for 6% HP/s & +26% ATK
+    this.zones.push({
+      id: nextId('zone'),
+      kind: 'sanctuary',
+      x: this.hero.x,
+      y: this.hero.y,
+      radius: skill.range,
+      life: 5.0,
+      maxLife: 5.0,
+      color: '#71e0a0',
+      _tickTimer: 0.5,
+      _healMult: levelMult,
+    })
+    this._spawnVfx({ type: 'heal', x: this.hero.x, y: this.hero.y, radius: skill.range, color: skill.color, duration: 0.55 })
+    this._spawnParticles(this.hero.x, this.hero.y, 16, skill.color, 'cross', 16)
+    this._spawnFloatingText(`✚ 星靈聖域展開 (+${Math.round(SKILL_TUNING.sanctuaryAtk * 100)}% 攻擊)`, this.hero.x, this.hero.y - 5, skill.color, 15, true, false)
+  }
+
+  _castBloodFury({ skill }) {
+    this.hero.action = 'heal'
+    this.hero.actionTimer = 0.38
+    this.hero.actionDuration = 0.38
+    soundEngine.playHeal()
+    // Trade-off: sacrifices 18% current HP & -25% DEF for 6s!
+    const hpCost = Math.floor(this.hero.hp * 0.18)
+    this.hero.hp = Math.max(1, this.hero.hp - hpCost)
+    this._bloodFuryTimer = 6.0
+    this._spawnVfx({ type: 'nova', x: this.hero.x, y: this.hero.y, radius: 14, color: skill.color, duration: 0.45 })
+    this._spawnParticles(this.hero.x, this.hero.y, 18, skill.color, 'spark', 20)
+    this._spawnFloatingText(`🩸 血怒超載 (-${hpCost} HP / DEF -25%)`, this.hero.x, this.hero.y - 5, skill.color, 14, true, false)
+  }
+
+  // 反擊架式: 0.6 s stance. Cooldown drops to 3 s total if nothing was parried (see _updateParry).
+  _castParry({ k, skill, lvl, levelMult, cdFactor }) {
+    const dur = 0.6 + (lvl >= 10 ? 0.15 : 0)
+    this.hero.parryTimer = dur
+    this._parryState = { slotKey: k, success: false, mult: skill.mult * levelMult, cdFactor, dur, color: skill.color }
+    this.hero.action = 'shield'
+    this.hero.actionTimer = dur
+    this.hero.actionDuration = dur
+    soundEngine.playShield()
+    this._spawnVfx({ type: 'parry_stance', x: this.hero.x, y: this.hero.y, color: skill.color, duration: dur })
+    const v = this.vfx[this.vfx.length - 1]
+    this._parryVfx = v && v.type === 'parry_stance' ? v : null
+  }
+
+  _updateParry(dt) {
+    const h = this.hero
+    if (!(h.parryTimer > 0)) return
+    h.parryTimer = Math.max(0, h.parryTimer - dt)
+    if (this._parryVfx) {
+      this._parryVfx.x = h.x
+      this._parryVfx.y = h.y
+    }
+    if (h.isDead) h.parryTimer = 0
+    if (h.parryTimer <= 0) {
+      const st = this._parryState
+      if (st && !st.success) {
+        // Whiff: the cooldown only counts 3 s from the cast
+        const left = Math.max(0, 3 * st.cdFactor - st.dur)
+        if (this.cooldowns[st.slotKey] > left) this.cooldowns[st.slotKey] = left
+        const id = this._slotSkillId(st.slotKey)
+        if (id) this.skillCooldowns[id] = this.cooldowns[st.slotKey]
+      }
+      this._parryState = null
+      this._parryVfx = null
+    }
+  }
+
+  // Called when an enemy telegraph / projectile would hit the hero. True = cancelled by the stance.
+  // attackerId: owner mob of the telegraph (null for projectiles -> the nearest enemy takes the counter).
+  _tryParry(attackerId = null) {
+    if (!(this.hero.parryTimer > 0) || this.hero.isDead) return false
+    const st = this._parryState
+    if (st && !st.success) {
+      st.success = true
+      let victim = attackerId ? this.mobs.find((m) => m.id === attackerId && m.alive) : null
+      if (!victim) victim = this._findNearestMob(this.hero.x, this.hero.y, 60)
+      this._gainResonance(15)
+      this.hero.iFrames = Math.max(this.hero.iFrames, 0.35)
+      this._hitStop(0.07)
+      this._flashScreen('#ffe08a', 0.3)
+      this._addShake(0.4)
+      soundEngine.playPerfectDodge()
+      this._spawnVfx({ type: 'parry_success', x: this.hero.x, y: this.hero.y, color: st.color, duration: 0.45 })
+      this._spawnParticles(this.hero.x, this.hero.y, 16, st.color, 'spark', 24)
+      this._spawnFloatingText('⛨ 格擋成功！', this.hero.x, this.hero.y - 6, st.color, 17, true, false, 'status')
+      if (victim) {
+        this._damageMob(victim, st.mult, {
+          isSkill: true,
+          staggerDmg: 40,
+          color: st.color,
+          applyMark: true,
+        })
+      }
+    }
+    return true
+  }
+
+  // 相位分身: leaves a decoy for 4 s; mobs chase it. Explodes 1.2x + 2 chill when it expires.
+  _castDecoy({ skill, lvl, levelMult }) {
+    const life = 4 + (lvl >= 10 ? 1 : 0)
+    this.hero.action = 'shield'
+    this.hero.actionTimer = 0.3
+    this.hero.actionDuration = 0.3
+    this._decoyHasteTimer = 1.5
+    soundEngine.playDash()
+    this.decoys = [
+      {
+        id: nextId('decoy'),
+        x: this.hero.x,
+        y: this.hero.y,
+        life,
+        maxLife: life,
+        facing: this.hero.facing,
+        color: skill.color,
+        radius: skill.range,
+        _mult: skill.mult * levelMult,
+      },
+    ]
+    this._spawnVfx({ type: 'ring', x: this.hero.x, y: this.hero.y, radius: 10, color: skill.color, duration: 0.4 })
+    this._spawnParticles(this.hero.x, this.hero.y, 14, skill.color, 'diamond', 20)
+    for (let i = 0; i < 3; i++) {
+      this.afterimages.push({
+        x: this.hero.x,
+        y: this.hero.y,
+        facing: this.hero.facing,
+        alpha: 0.6,
+        life: 0.3,
+        maxLife: 0.3,
+        color: skill.color,
+      })
+    }
+    this._spawnFloatingText('❖ 相位分身', this.hero.x, this.hero.y - 5, skill.color, 14, true, false)
+  }
+
+  _updateDecoys(dt) {
+    for (let i = this.decoys.length - 1; i >= 0; i--) {
+      const d = this.decoys[i]
+      d.life -= dt
+      if (d.life > 0) continue
+      this.decoys.splice(i, 1)
+      soundEngine.playNova()
+      this._addShake(0.3)
+      this._spawnVfx({ type: 'nova', x: d.x, y: d.y, radius: d.radius, color: d.color, duration: 0.45 })
+      this._spawnParticles(d.x, d.y, 16, d.color, 'diamond', 22)
+      for (const mob of this.mobs.slice()) {
+        if (mob.alive && dist(d.x, d.y, mob.x, mob.y) <= d.radius + mob.radius) {
+          this._damageMob(mob, d._mult, {
+            isSkill: true,
+            staggerDmg: 14,
+            color: d.color,
+            statuses: { chill: 2 },
+            srcX: d.x,
+            srcY: d.y,
+          })
+        }
+      }
+    }
   }
 
   castUltimate() {
@@ -5002,6 +5573,10 @@ export class GameEngine {
         this.cooldowns[key] = Math.max(0, this.cooldowns[key] - dt * cdTickRate)
       }
     }
+    for (const id of Object.keys(this.skillCooldowns)) {
+      if (this.skillCooldowns[id] > 0) this.skillCooldowns[id] = Math.max(0, this.skillCooldowns[id] - dt * cdTickRate)
+    }
+    this._syncSkillCooldowns()
 
     if (this._critBuffTimer > 0) this._critBuffTimer = Math.max(0, this._critBuffTimer - dt)
     if (this._dashCritTimer > 0) this._dashCritTimer = Math.max(0, this._dashCritTimer - dt)
@@ -5009,6 +5584,7 @@ export class GameEngine {
     if (this._bloodFuryTimer > 0) this._bloodFuryTimer = Math.max(0, this._bloodFuryTimer - dt)
     if (this._furyShrineTimer > 0) this._furyShrineTimer = Math.max(0, this._furyShrineTimer - dt)
     if (this._shadowVulnTimer > 0) this._shadowVulnTimer = Math.max(0, this._shadowVulnTimer - dt)
+    if (this._decoyHasteTimer > 0) this._decoyHasteTimer = Math.max(0, this._decoyHasteTimer - dt)
 
     if (this._flameThornsTimer > 0) {
       this._flameThornsTimer = Math.max(0, this._flameThornsTimer - dt)
@@ -5021,8 +5597,7 @@ export class GameEngine {
         if (burnNow) this._flameThornsBurn += 1.0
         if (this._flameThornsTick <= 0 && !this.hero.isDead) {
           this._flameThornsTick = 0.7
-          const lvl = this.skillLevels['3'] || 1
-          const levelMult = 1 + (lvl - 1) * 0.14
+          const levelMult = this._skillLevelMult('shield')
           this._spawnVfx({ type: 'ring', x: this.hero.x, y: this.hero.y, radius: 13.5, color: '#ff8a5c', duration: 0.34 })
           for (const mob of this.mobs.slice()) {
             if (mob.alive && dist(this.hero.x, this.hero.y, mob.x, mob.y) <= 13.5 + mob.radius) {
@@ -5069,6 +5644,9 @@ export class GameEngine {
     this._updateMeteorRain(dt)
     this._updateUltStrikes(dt)
     this._updateHeroCombat(dt)
+    this._updateWhirl(dt)
+    this._updateParry(dt)
+    this._updateDecoys(dt)
     this._updateZones(dt)
     this._updateSentinels(dt)
     this._updateOrbitBlades(dt)
@@ -5270,7 +5848,7 @@ export class GameEngine {
         if (z._tickTimer <= 0 && !this.hero.isDead) {
           z._tickTimer = 0.5
           if (dist(this.hero.x, this.hero.y, z.x, z.y) <= z.radius) {
-            const healAmt = Math.max(1, Math.round(this.hero.maxHp * 0.03)) // 6% maxHp/sec
+            const healAmt = Math.max(1, Math.round(this.hero.maxHp * 0.03 * (z._healMult || 1))) // 6% maxHp/sec
             if (this.hero.hp < this.hero.maxHp) {
               this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + healAmt)
               this._spawnFloatingText(`+${healAmt}`, this.hero.x, this.hero.y - 4.5, '#71e0a0', 12, false, false, 'heal')
@@ -5362,6 +5940,7 @@ export class GameEngine {
       if (!(threat.id in this._expertRolls)) this._expertRolls[threat.id] = Math.random() < this._expertSkill
       if (!this._expertRolls[threat.id]) threat = null // a missed read: stays in and takes the hit
     }
+    if (threat && autoOn && !threat.noDamage && this._autoParryPlanned(threat)) threat = null // holds ground for the parry
     if (threat) {
       this._autoTelegraphTime += dt
     } else {
@@ -5499,31 +6078,96 @@ export class GameEngine {
     }
 
     // Assisted Auto-Skills inside combat (when toggled on)
+    if (autoOn && this.hero.parryTimer <= 0) this._autoParry()
     if (this._autoActive() && target && this.waveState === 'combat') {
       this._autoSkillTimer -= dt
       if (this._autoSkillTimer <= 0) {
         this._autoSkillTimer = 0.38
-        const d = dist(this.hero.x, this.hero.y, target.x, target.y)
-        const s1Range = this._getSkillRune('1') === 'tri_wave' ? 34 : 19
-        const s2Range = this._getSkillRune('2') === 'default' ? 22 : 30
-        if (this.resonance >= 100 && this.cooldowns.ult <= 0) {
-          this.castUltimate()
-        } else if (
-          this.cooldowns['4'] <= 0 &&
-          ((this._getSkillRune('4') === 'default' && this.hero.hp < this.hero.maxHp * 0.58) ||
-            (this._getSkillRune('4') === 'sanctuary' && d <= 20) ||
-            (this._getSkillRune('4') === 'blood_fury' && this.hero.hp > this.hero.maxHp * 0.45 && d <= 20))
-        ) {
-          this.castSkill('4')
-        } else if (this.hero.shield <= 0 && this.cooldowns['3'] <= 0 && d <= 22) {
-          this.castSkill('3')
-        } else if (this.cooldowns['5'] <= 0 && this.sentinels.length === 0 && this.orbitBlades.length === 0) {
-          this.castSkill('5')
-        } else if (d <= s1Range && this.cooldowns['1'] <= 0) {
-          this.castSkill('1')
-        } else if (d <= s2Range && this.cooldowns['2'] <= 0) {
-          this.castSkill('2')
-        }
+        this._autoCastSkills(target, expert)
+      }
+    }
+  }
+
+  // Auto-battle skill AI (v6 phase B): every equipped skill is used by its own rule from SKILLS_V6 §2,
+  // regardless of which slot it sits in. One cast per call (every 0.38 s).
+  _autoCastSkills(target, expert) {
+    const hero = this.hero
+    const slotOf = (id) => this._slotKeyOf(id)
+    const ready = (id) => {
+      const k = slotOf(id)
+      return k !== null && (this.cooldowns[k] || 0) <= 0
+    }
+    const cast = (id) => this.castSkill(slotOf(id), { auto: true, exact: expert })
+    const d = dist(hero.x, hero.y, target.x, target.y)
+    const hpPct = hero.maxHp > 0 ? hero.hp / hero.maxHp : 1
+    const alive = this.mobs.filter((m) => m.alive)
+    const countWithin = (r) => alive.filter((m) => dist(hero.x, hero.y, m.x, m.y) <= r + m.radius).length
+    const strong = target.kind === 'boss' || Boolean(target.affix) || target.kind === 'guardian' || target.kind === 'warden'
+
+    if (this.resonance >= 100 && this.cooldowns.ult <= 0) {
+      this.castUltimate()
+      return
+    }
+    if (ready('heal') && hpPct < 0.55) return void cast('heal')
+    if (ready('sanctuary') && d <= 20) return void cast('sanctuary')
+    if (ready('blood_fury') && hpPct > 0.6 && strong && d <= 20) return void cast('blood_fury')
+    if (ready('shield') && hero.shield <= 0 && d <= 22) return void cast('shield')
+    if (ready('decoy') && countWithin(14) >= 4) return void cast('decoy')
+    if (ready('summon') && this.sentinels.length === 0) return void cast('summon')
+    if (ready('blade_orbit') && this.orbitBlades.length === 0 && d <= 22) return void cast('blade_orbit')
+    if (ready('gravity_well') || ready('meteor')) {
+      const cl = this._densestClusterPoint(13)
+      if (cl && dist(hero.x, hero.y, cl.x, cl.y) <= 48) {
+        if (ready('gravity_well') && cl.count >= 3) return void cast('gravity_well')
+        if (ready('meteor') && (cl.count >= 2 || strong)) return void cast('meteor')
+      }
+    }
+    if (ready('thunder_field') && d <= 18) return void cast('thunder_field')
+    if (ready('whirl') && countWithin(13) >= 3) return void cast('whirl')
+    if (ready('arc_chain') && (countWithin(34) >= 2 || target.kind === 'boss')) return void cast('arc_chain')
+    if (ready('rift_pierce')) {
+      // gap closer: only when the target is not already in melee range, or when a line of enemies is worth piercing
+      const ang = Math.atan2(target.y - hero.y, target.x - hero.x)
+      const ex = hero.x + Math.cos(ang) * 16
+      const ey = hero.y + Math.sin(ang) * 16
+      const line = alive.filter((m) => pointToSegmentDist(m.x, m.y, hero.x, hero.y, ex, ey) <= 4 + m.radius).length
+      if ((d >= 8 && d <= 30) || line >= 2) return void cast('rift_pierce')
+    }
+    // 裂界爆 goes first against a marked target (it detonates the mark), otherwise 星蝕斬 leads
+    if (ready('nova') && d <= 22 && target.markTimer > 0) return void cast('nova')
+    if (ready('slash') && d <= (this._getSkillRune('slash') === 'tri_wave' ? 34 : 19)) return void cast('slash')
+    if (ready('nova') && d <= 22) return void cast('nova')
+  }
+
+  // True when auto-battle decided (30% roll, once per telegraph) to stand and parry this telegraph
+  // instead of walking out of it.
+  _autoParryPlanned(t) {
+    const slot = this._slotKeyOf('parry')
+    if (slot === null) return false
+    if (this.hero.parryTimer > 0 && this._autoParryRolls[t.id]) return true // mid-stance: keep standing
+    if ((this.cooldowns[slot] || 0) > 0 || this.hero.parryTimer > 0) return false
+    if (!(t.id in this._autoParryRolls)) {
+      const chance = this._autoPlayStyle === 'expert' ? this._expertSkill : 0.3
+      this._autoParryRolls[t.id] = Math.random() < chance
+      const keys = Object.keys(this._autoParryRolls)
+      if (keys.length > 60) delete this._autoParryRolls[keys[0]]
+    }
+    return this._autoParryRolls[t.id]
+  }
+
+  // 反擊架式 for auto-battle: rolls once per incoming telegraph and only then casts at the right moment
+  // (30% for the AFK AI; the 'expert' test stand-in uses its read skill).
+  _autoParry() {
+    const slot = this._slotKeyOf('parry')
+    if (slot === null || (this.cooldowns[slot] || 0) > 0 || this.hero.parryTimer > 0) return
+    for (const t of this.telegraphs) {
+      if (t.noDamage || t.shape === 'safezone') continue
+      const remaining = t.duration - t.elapsed
+      if (remaining > 0.4 || remaining < 0.06) continue
+      if (!pointInTelegraph(t, this.hero.x, this.hero.y, 0.5)) continue
+      if (this._autoParryPlanned(t)) {
+        this.castSkill(slot, { auto: true, exact: true })
+        return
       }
     }
   }
@@ -5758,8 +6402,11 @@ export class GameEngine {
         continue
       }
 
-      const dx = this.hero.x - mob.x
-      const dy = this.hero.y - mob.y
+      // 相位分身: mobs chase the decoy while one exists
+      const focus = this.decoys.length > 0 ? this.decoys[0] : this.hero
+      this._mobFocus = focus
+      const dx = focus.x - mob.x
+      const dy = focus.y - mob.y
       const d = Math.max(0.01, Math.hypot(dx, dy))
       const nx = dx / d
       const ny = dy / d
@@ -5800,14 +6447,14 @@ export class GameEngine {
             }
             cx /= others.length
             cy /= others.length
-            const ax = cx - this.hero.x
-            const ay = cy - this.hero.y
+            const ax = cx - focus.x
+            const ay = cy - focus.y
             const al = Math.max(0.01, Math.hypot(ax, ay))
             tx = cx + (ax / al) * MOB_ATTACKS.warden.behindDist
             ty = cy + (ay / al) * MOB_ATTACKS.warden.behindDist
           } else {
-            tx = this.hero.x - nx * mob._preferredDist
-            ty = this.hero.y - ny * mob._preferredDist
+            tx = focus.x - nx * mob._preferredDist
+            ty = focus.y - ny * mob._preferredDist
           }
           tx = clamp(tx, WORLD_BOUNDS.minX + 4, WORLD_BOUNDS.maxX - 4)
           ty = clamp(ty, WORLD_BOUNDS.minY + 4, WORLD_BOUNDS.maxY - 4)
@@ -5862,8 +6509,8 @@ export class GameEngine {
             this.telegraphs.push({
               id: nextId('tel'),
               shape: 'circle',
-              x: this.hero.x,
-              y: this.hero.y,
+              x: focus.x,
+              y: focus.y,
               radius: 5.2,
               elapsed: 0,
               duration: 1.05,
@@ -5907,6 +6554,8 @@ export class GameEngine {
 
   _updateMobAttack(mob, d) {
     if (mob.windupTimer > 0) return
+    const fx = this._mobFocus ? this._mobFocus.x : this.hero.x
+    const fy = this._mobFocus ? this._mobFocus.y : this.hero.y
     const ang = mob.lungeAngle
     if (mob.kind === 'boss') {
       const BA = MOB_ATTACKS.boss
@@ -5944,8 +6593,8 @@ export class GameEngine {
         soundEngine.playTelegraph()
         this._pushMobTelegraph(mob, G.windup, {
           shape: 'circle',
-          x: this.hero.x,
-          y: this.hero.y,
+          x: fx,
+          y: fy,
           radius: G.radius,
           color: '#ff607c',
           _dmg: mob._baseAtk * G.dmg,
@@ -6049,8 +6698,8 @@ export class GameEngine {
         mob._atkCd = A.cd
         this._pushMobTelegraph(mob, A.windup, {
           shape: 'circle',
-          x: this.hero.x,
-          y: this.hero.y,
+          x: fx,
+          y: fy,
           radius: A.radius,
           color: '#8f7bff',
           _dmg: mob._baseAtk * A.dmg,
@@ -6298,8 +6947,11 @@ export class GameEngine {
   }
 
   _updateTelegraphs(dt) {
-    for (let i = this.telegraphs.length - 1; i >= 0; i--) {
-      const t = this.telegraphs[i]
+    // Snapshot: resolving a telegraph can cancel others (parry counters / stagger breaks filter the array)
+    const pending = this.telegraphs.slice().reverse()
+    for (const t of pending) {
+      const i = this.telegraphs.indexOf(t)
+      if (i < 0) continue
       t.elapsed += dt
       if (t.elapsed < t.duration) continue
 
@@ -6395,8 +7047,11 @@ export class GameEngine {
 
       if (!t.noDamage) this._addShake(t._kind === 'bite' || t._kind === 'deathBurst' ? 0.14 : 0.32)
       if (hitHero) {
-        this._lastResolvedKind = t._kind
-        this._damageHero(t._dmg || 35)
+        // 反擊架式: a telegraph landing during the stance is cancelled and countered
+        if (!this._tryParry(t.ownerId || null)) {
+          this._lastResolvedKind = t._kind
+          this._damageHero(t._dmg || 35)
+        }
       }
     }
   }
@@ -6485,7 +7140,7 @@ export class GameEngine {
           }
         }
       } else if (!this.hero.isDead && dist(p.x, p.y, this.hero.x, this.hero.y) <= 3.2) {
-        this._damageHero(p._dmg || 20)
+        if (!this._tryParry(null)) this._damageHero(p._dmg || 20)
         this.projectiles.splice(i, 1)
       }
     }
@@ -6886,7 +7541,7 @@ export class GameEngine {
       activeBuffs.push({ id: 'fury_shrine', label: '狂暴星柱', timer: Number(this._furyShrineTimer.toFixed(1)), color: '#ff945e' })
     }
     if (this._isHeroInSanctuary()) {
-      activeBuffs.push({ id: 'sanctuary', label: '星靈聖域 +26%攻', timer: 1.0, color: '#8cf5c8' })
+      activeBuffs.push({ id: 'sanctuary', label: `星靈聖域 +${Math.round(SKILL_TUNING.sanctuaryAtk * 100)}%攻`, timer: 1.0, color: '#8cf5c8' })
     }
     for (const elId of this.combatElixirs) {
       const def = SHOP_ITEMS.find((s) => s.id === elId)
@@ -6912,6 +7567,8 @@ export class GameEngine {
     for (const k of Object.keys(this.unlockedRunes)) {
       unlockedRunesCopy[k] = [...this.unlockedRunes[k]]
     }
+    const skillsState = {}
+    for (const def of SKILL_LIBRARY) skillsState[def.id] = this.getSkillState(def.id)
 
     return {
       scene: this.scene,
@@ -6967,6 +7624,8 @@ export class GameEngine {
         shield: this.hero.shield,
         maxShield: this.hero.maxShield,
         resonance: Math.round(this.resonance),
+        whirlTimer: Number((this.hero.whirlTimer || 0).toFixed(2)),
+        parryTimer: Number((this.hero.parryTimer || 0).toFixed(2)),
         isDead: this.hero.isDead,
         x: this.hero.x,
         y: this.hero.y,
@@ -6977,6 +7636,10 @@ export class GameEngine {
       combo: this.combo,
       comboRank: getComboRank(this.combo),
       cooldowns: { ...this.cooldowns },
+      cooldownMax: { ...this._cooldownMax }, // last full cooldown of each slot (haste / Lv.5 included)
+      loadout: [...this.loadout],
+      skills: skillsState,
+      canEditLoadout: this._canEditLoadout(),
       skillLevels: { ...this.skillLevels },
       skillRunes: { ...this.skillRunes },
       unlockedRunes: unlockedRunesCopy,
@@ -6987,6 +7650,7 @@ export class GameEngine {
       chestsCount: this.chests.length,
       shrinesCount: this.shrines.length,
       orbitBladesCount: this.orbitBlades.length,
+      decoysCount: this.decoys.length,
       sentinelsCount: this.sentinels.length,
       targetMob: target
         ? {

@@ -36,6 +36,7 @@ const REACTION_ORDER = ['shatter', 'detonate', 'overload', 'melt']
 
 /** Merged status definition: constants first, local fallback for gaps. */
 export function getStatusMeta(id) {
+  if (id === 'freeze') return FREEZE_META
   const fb = FALLBACK_STATUS[id] || { name: id || '狀態', icon: '◆', color: '#c4bddb', maxStacks: 0, duration: 0, desc: '' }
   const def = (C.STATUS_DEFS || {})[id] || {}
   return {
@@ -149,7 +150,7 @@ function statusFootnote(meta) {
   return bits.join(' · ')
 }
 
-function StatusTag({ id }) {
+export function StatusTag({ id }) {
   const m = getStatusMeta(id)
   return (
     <span className="glossary-tag" style={{ '--st-color': m.color }}>

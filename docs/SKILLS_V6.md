@@ -352,3 +352,118 @@
 | 反擊架式的 AI | 30% 機率抓對時機 |
 | 頭目抗性與弱點 | 要做 |
 | 分期 | 照 A → D 依序做 |
+
+---
+
+## 14. Phase B implementation contract (for the engine / UI / renderer agents)
+
+Phase B = §2 skill pool + 5-slot loadout + the 11 new/promoted skills, §5.5 passives + core talents + loadout presets, §8 save migration.
+Not in phase B: §3 dual runes (phase C), §4 charge/chain/cancel and §5 AI strategy (phase D).
+Charge-capable skills (斷空突刺, 星隕術) cast uncharged in phase B.
+
+Phase B runs in two waves so two agents never edit `engine.js` at the same time:
+- **Wave 1:** skill pool, loadout, new skills, migration of skills/runes (engine + UI + renderer in parallel).
+- **Wave 2:** passives, core talents, presets (engine + UI in parallel), built on top of wave 1.
+
+### B1. Skill data (`constants.js`)
+
+```js
+export const SKILL_TYPES = { slash: '斬擊', spell: '法術', guard: '防禦', summon: '召喚', support: '輔助' }
+export const SKILL_LIBRARY = [ // 16 entries
+  { id, name, icon, type /* key of SKILL_TYPES */, color, cd, range, mult, desc,
+    targeting /* 'self' | 'target' | 'mouse' */, statuses /* status ids it applies, e.g. ['shock'] */,
+    unlock: { kind: 'start' | 'level' | 'boss' | 'tower', value /* level number, zone id, or floor */ , label /* e.g. '第 1 區頭目首殺' */ },
+    unlockCost: { sp, gold }, // { sp: 0, gold: 0 } for start skills
+    legacyKey /* '1'..'5' for the 5 original skills, else undefined */ },
+]
+export const SKILL_MAP = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, s]))
+```
+
+Skill ids:
+
+| id | name | origin |
+|---|---|---|
+| `slash` | 星蝕斬 | existing (legacyKey '1') |
+| `nova` | 裂界爆 | existing ('2') |
+| `shield` | 虛空盾 | existing ('3') |
+| `heal` | 靈能脈衝 | existing ('4') |
+| `summon` | 星光哨兵 | existing ('5') |
+| `rift_pierce` | 斷空突刺 | promoted from rune `shadow_pierce` |
+| `whirl` | 旋刃風暴 | new |
+| `meteor` | 星隕術 | new |
+| `arc_chain` | 雷鏈 | new |
+| `thunder_field` | 雷暴場 | promoted from rune `thunder_field` |
+| `parry` | 反擊架式 | new |
+| `decoy` | 相位分身 | new |
+| `blade_orbit` | 星刃陣 | promoted from rune `blade_orbit` |
+| `gravity_well` | 重力井 | promoted from rune `black_hole` |
+| `sanctuary` | 星靈聖域 | promoted from rune `sanctuary` |
+| `blood_fury` | 血怒超載 | promoted from rune `blood_fury` |
+
+- `SKILL_RUNES` becomes keyed by **skill id** and keeps only the old runes that were not promoted:
+  `slash: [default, tri_wave]`, `shield: [default, flame_thorns, chrono_haste]`, `summon: [default, railgun]`, every other skill `[default]`.
+  (Phase C replaces this with dual runes.)
+- Keep exporting `SKILLS` as the 5 original skills (with `key`) for any code not yet migrated, but new code uses `SKILL_LIBRARY`.
+
+### B2. Engine state and methods (wave 1)
+
+- `engine.loadout`: array of 5 skill ids; slot index 0–4 ↔ keys '1'–'5'. Default `['slash','nova','shield','heal','summon']`.
+- `engine.unlockedSkills`: `{ [skillId]: true }`; `engine.skillLevels`: `{ [skillId]: 1..10 }` (now keyed by id).
+- `engine.skillRunes` / `engine.unlockedRunes`: keyed by skill id.
+- `engine.cooldowns`: still keyed by slot key `'1'..'5'` plus `dash`, `ult` (so existing HUD code keeps working). Cooldown follows the skill: on `equipSkill` the slot gets that skill's remaining cooldown (track per id in `engine.skillCooldowns`).
+- `castSkill(key)`: key `'1'..'5'` → `loadout[key-1]`. Mouse-targeted skills (`meteor`, `gravity_well`) use the last `setPointerWorld` position; auto-battle aims at the densest cluster.
+- `unlockSkill(id)` → bool (checks unlock condition, SP, gold).
+- `equipSkill(slotIndex, id)` → bool. Only when `scene === 'hub'` or `waveState` is not `'combat'`; if the skill is already in another slot, swap the two slots.
+- `upgradeSkill(idOrLegacyKey)`, `setSkillRune(skillId, runeId)`, `unlockSkillRune(skillId, runeId)` accept skill ids (legacy keys map through `legacyKey`).
+- Auto-battle uses each skill per the "AI 用法" column in §2, regardless of slot.
+- `parry` (反擊架式): `hero.parryTimer` > 0 during the 0.6 s stance; a telegraph or projectile that would hit the hero during the stance is cancelled → counter hit 2.2×, +15 resonance, +40 stagger, applies mark; if nothing was parried, the cooldown is set to 3 s. Auto-battle succeeds 30% of the time (it casts at the right moment only on a 30% roll).
+- `decoy` (相位分身): `engine.decoys = [{ id, x, y, life, maxLife }]`; mobs target the decoy while it exists; on expiry it explodes 1.2× and applies 2 chill.
+
+### B3. New VFX entries (`engine.vfx`, aged like existing entries)
+
+| type | fields | used by |
+|---|---|---|
+| `whirl` | `x, y, radius, color` — follows the hero while `hero.whirlTimer > 0` | 旋刃風暴 |
+| `pierce` | `x1, y1, x2, y2, width, color` | 斷空突刺 dash trail |
+| `meteor` (existing) | reuse; add `delay` (seconds before impact) so the renderer can show a falling star and a landing marker | 星隕術 |
+| `lightning` (existing) | reuse for each 雷鏈 jump | 雷鏈 |
+| `parry_stance` | `x, y, color` — while `hero.parryTimer > 0` | 反擊架式 |
+| `parry_success` | `x, y, color` | 反擊架式 on a successful parry |
+| existing black-hole / thunder-field / sanctuary / blade-orbit / blood-fury visuals | keep, now triggered by the promoted skills | promoted skills |
+
+Decoys are drawn from `engine.decoys` (translucent hero sprite with a fading timer ring).
+
+### B4. HUD (wave 1)
+
+```js
+loadout: ['slash', ...],                 // 5 ids
+skills: { [id]: { unlocked, level, equippedSlot /* 0..4 or -1 */, canUnlock, lockReason /* string or null */, rune } },
+skillRunes, unlockedRunes,               // keyed by skill id
+canEditLoadout: boolean,                 // false during combat waves
+cooldowns: { '1'..'5', dash, ult },      // unchanged keys
+```
+
+### B5. Passives, core talents, presets (wave 2)
+
+```js
+export const PASSIVE_LIBRARY = [ // 15, per §5.5
+  { id, name, icon, category /* 'status'|'combat'|'survival'|'summon'|'afk' */, desc, afkOnly /* bool */,
+    unlock: { kind, value, label }, unlockCost: { sp: 2, gold } } ]
+export const CORE_TALENTS = [ // 5, per §5.5
+  { id, name, icon, desc, cost /* downside text */, unlock: { kind, value, label }, unlockCost: { sp: 2, gold } } ]
+```
+
+Passive ids: `ember, permafrost, conductor, brand, chain_master, perfectionist, executioner, focus, undying, shield_convert, rejuvenate, commander, automation, scavenger, power_saving`.
+Core talent ids: `glass_cannon, elemental_affinity, lone_wolf, night_watch, resonance_core`.
+
+Engine:
+- `engine.unlockedPassives`, `engine.passives` (3 ids or null), `engine.coreTalent` (id or null), `engine.coreSlotOpen` (Lv.10 or zone 2 boss cleared).
+- `unlockPassive(id)`, `equipPassive(slotIndex 0..2, id|null)`, `unlockCoreTalent(id)`, `equipCoreTalent(id|null)`; same out-of-combat rule as `equipSkill`.
+- `lone_wolf` blocks equipping summon-type skills (and refuses to equip while one is equipped).
+- AFK passives also apply to the offline / background estimate in `idle.js` (`automation` +12% kills, `scavenger` +15% materials, `power_saving` raises the offline cap from 12 h to 16 h).
+- Presets: `engine.presets = [{ id, name, autoApply /* 'explore' | 'combat' | null */, loadout, skillRunes, passives, coreTalent }]` (max 3), `engine.activePresetId`. Editing the loadout/passives edits the active preset. `selectPreset(id)`, `renamePreset(id, name)`, `setPresetAutoApply(id, mode)`, `createPreset(name)` (copy of active, max 3), `deletePreset(id)` (not the last one). Entering an explore zone switches to the preset marked `explore`; entering a zone boss / tower / trial switches to the one marked `combat`.
+- New saves start with two presets: 「掛機」 (`explore`) and 「討伐」 (`combat`), identical contents.
+- HUD adds: `passives, coreTalent, coreSlotOpen, passiveState: { [id]: { unlocked, canUnlock, lockReason, equippedSlot } }, coreState: { [id]: { unlocked, canUnlock, lockReason, equipped } }, presets, activePresetId`.
+
+### B6. Save migration
+Bump the save version. v4 → v5 per §8: legacy key-based levels/runes → id-based; promoted runes the player had unlocked → `unlockedSkills`; default loadout = the 5 original skills in their original keys; presets created from the current config. Never lose SP, gold or unlocks.

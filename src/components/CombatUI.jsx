@@ -97,7 +97,7 @@ export function CollapsedLeftRail({ level, hpPct, shieldPct, hp, maxHp, claimabl
         {claimable > 0 && <em className="rail-expand-badge">{claimable}</em>}
       </button>
       <div className="rail-mini-avatar">
-        <img src="/sprites/hero.png" alt="曙光劍士" />
+        <img src={`${import.meta.env.BASE_URL || '/'}sprites/hero.png`} alt="曙光劍士" />
         <small>Lv.{level}</small>
       </div>
       <div className="rail-mini-meters" title={`生命 ${Math.round(hp)} / ${Math.round(maxHp)}`}>

@@ -27,6 +27,26 @@ import {
   mobShieldSourceId,
 } from './render/mobState'
 import { drawReactionFx, drawStatusPips, readMobStatus, renderMobStatusFx, statusSpriteTint } from './render/statusFx'
+import {
+  chainEnvelope,
+  drawChainNode,
+  drawDecoyGlow,
+  drawDecoyGround,
+  drawMeteorFx,
+  drawMeteorGlow,
+  drawParryStance,
+  drawParryStanceGlow,
+  drawParrySuccess,
+  drawParrySuccessGlow,
+  drawPierce,
+  drawPierceGlow,
+  drawWhirl,
+  drawWhirlGlow,
+  edgeFade,
+  followHeroAnchor,
+  isNum,
+  strokeLine,
+} from './render/skillFx'
 
 const SPRITE_CONFIG = {
   hero: { size: 106, anchorX: 0.5, anchorY: 0.85 },
@@ -1131,14 +1151,29 @@ function renderGlows(g, w, h, engine, time) {
       drawAdditiveGlow(g, fp.x, fp.y, 70 * scaleFactor, fx.color || '#ffd670', 0.42 * fade)
     } else if (kind === 'meteor') {
       const fp = worldToScreen(fx.x, fx.y, w, h, camera)
-      const prog = getProgressFromTimed(fx)
-      const fade = Math.sin(clamp(prog) * Math.PI)
-      const dropY = fp.y - 180 * scaleFactor * (1 - prog)
-      const dropX = fp.x - 32 * scaleFactor * (1 - prog)
-      drawAdditiveGlow(g, dropX, dropY, 44 * scaleFactor, '#ff7840', 0.45 * fade)
-      if (prog > 0.55) {
-        const blast = clamp((prog - 0.55) / 0.45)
-        drawAdditiveGlow(g, fp.x, fp.y, (48 + blast * 56) * scaleFactor, '#ff944d', 0.46 * Math.sin(blast * Math.PI))
+      drawMeteorGlow(g, fx, fp, scaleFactor, getProgressFromTimed(fx))
+    } else if (kind === 'whirl') {
+      const an = followHeroAnchor(fx, engine.hero, 'whirlTimer')
+      if (an.active) {
+        const wp = worldToScreen(an.x, an.y, w, h, camera)
+        drawWhirlGlow(g, wp, ((fx.radius || 10) / 100) * w, scaleFactor, fx.color || '#ffb36b', edgeFade(getProgressFromTimed(fx), 10, 6))
+      }
+    } else if (kind === 'pierce') {
+      if (isNum(fx.x1) && isNum(fx.x2)) {
+        const a = worldToScreen(fx.x1, fx.y1, w, h, camera)
+        const b = worldToScreen(fx.x2, fx.y2, w, h, camera)
+        drawPierceGlow(g, a.x, a.y, b.x, b.y, scaleFactor, getProgressFromTimed(fx), fx.color || '#7deeff')
+      }
+    } else if (kind === 'parry_stance') {
+      const an = followHeroAnchor(fx, engine.hero, 'parryTimer')
+      if (an.active) {
+        const sp = worldToScreen(an.x, an.y, w, h, camera)
+        drawParryStanceGlow(g, sp, scaleFactor, fx.color || '#ffe9a0', edgeFade(getProgressFromTimed(fx), 12, 8))
+      }
+    } else if (kind === 'parry_success') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const sp = worldToScreen(fx.x, fx.y, w, h, camera)
+        drawParrySuccessGlow(g, sp, scaleFactor, getProgressFromTimed(fx), fx.color || '#ffe9a0')
       }
     } else if (kind === 'lightning') {
       const prog = getProgressFromTimed(fx)
@@ -1151,6 +1186,18 @@ function renderGlows(g, w, h, engine, time) {
         drawAdditiveGlow(g, tp.x, tp.y, 44 * scaleFactor, fx.color || '#6ceeff', 0.36 * fade)
       }
     }
+  }
+
+  // Phase-decoy ground ring + soft glow (the translucent sprite itself is drawn in renderSprites)
+  const decoys = engine.decoys || []
+  for (let i = 0; i < decoys.length; i += 1) {
+    const d = decoys[i]
+    if (!d || !isNum(d.x) || !isNum(d.y) || !(d.life > 0)) continue
+    const dp = worldToScreen(d.x, d.y, w, h, camera)
+    const ds = (0.86 + clamp(dp.y / h) * 0.24) * scaleFactor
+    const maxLife = d.maxLife > 0 ? d.maxLife : Math.max(d.life, 0.01)
+    drawDecoyGround(g, dp, ds, clamp(d.life / maxLife), d.life, time, i)
+    drawDecoyGlow(g, dp, ds, d.life)
   }
 }
 
@@ -1778,6 +1825,88 @@ function renderDeathSprites(spritePool, textures, w, h, engine, anim, depthScale
   }
 }
 
+// Pierce dash echoes (additive hero ghosts along the dash line) and phase-decoy copies of the hero.
+function renderSkillSprites(spritePool, textures, w, h, engine, time, depthScale, camera) {
+  const cfg = SPRITE_CONFIG.hero
+  const heroFlip = getFacingSign(engine.hero)
+
+  const vfxList = engine.vfx || []
+  let echoFx = 0
+  for (let i = vfxList.length - 1; i >= 0 && echoFx < 2; i -= 1) {
+    const fx = vfxList[i]
+    if ((fx.type || fx.kind) !== 'pierce') continue
+    if (!isNum(fx.x1) || !isNum(fx.y1) || !isNum(fx.x2) || !isNum(fx.y2)) continue
+    const prog = getProgressFromTimed(fx)
+    if (prog > 0.85) continue
+    echoFx += 1
+    const dirFlip = fx.x2 < fx.x1 ? -1 : 1
+    for (let k = 0; k < 4; k += 1) {
+      const t = (k + 1) / 5
+      const wx = fx.x1 + (fx.x2 - fx.x1) * t
+      const wy = fx.y1 + (fx.y2 - fx.y1) * t
+      const gp = worldToScreen(wx, wy, w, h, camera)
+      const s = depthScale(gp.y)
+      const baseScale = (cfg.size * s) / Math.max(1, textures.hero.width || 512)
+      const alpha = clamp(1 - prog * 1.2) * (0.16 + 0.34 * t)
+      if (alpha <= 0.01) continue
+      spritePool.acquire(
+        textures.hero,
+        gp.x,
+        gp.y,
+        baseScale * dirFlip * 1.08,
+        baseScale * 0.94,
+        cfg.anchorX,
+        cfg.anchorY,
+        wy - 0.08,
+        { tint: parseColor(fx.color || '#7deeff'), alpha, skewX: -0.28 * dirFlip, blendMode: 'add' }
+      )
+    }
+  }
+
+  const decoys = engine.decoys || []
+  for (let i = 0; i < decoys.length; i += 1) {
+    const d = decoys[i]
+    if (!d || !isNum(d.x) || !isNum(d.y) || !(d.life > 0)) continue
+    const dp = worldToScreen(d.x, d.y, w, h, camera)
+    const s = depthScale(dp.y)
+    const baseScale = (cfg.size * s) / Math.max(1, textures.hero.width || 512)
+    const flip = d.facing != null || isNum(d.aimAngle) ? getFacingSign(d) : heroFlip
+    const maxLife = d.maxLife > 0 ? d.maxLife : Math.max(d.life, 0.01)
+    const age = Math.max(0, maxLife - d.life)
+    const fadeIn = clamp(age / 0.18)
+    const fadeOut = clamp(d.life / 0.6)
+    const flicker = d.life < 0.9 ? 0.65 + 0.35 * (Math.floor(time * 16) % 2) : 1
+    const shimmer = 0.88 + 0.12 * Math.sin(time * 9 + i * 2.3)
+    const alpha = 0.56 * fadeIn * fadeOut * shimmer * flicker
+    const bob = Math.sin(time * 3.1 + i) * 1.6 * s
+    const breathe = Math.sin(time * 3.8 + i) * 0.022
+    // Slight jittering horizontal skew gives a holographic shimmer
+    const skewX = Math.sin(time * 23 + i) * 0.035 * flip
+    spritePool.acquire(
+      textures.hero,
+      dp.x,
+      dp.y + bob,
+      baseScale * flip * (1 + breathe),
+      baseScale * (1 - breathe),
+      cfg.anchorX,
+      cfg.anchorY,
+      d.y - 0.02,
+      { tint: 0x9cc8ff, alpha, skewX }
+    )
+    spritePool.acquire(
+      textures.hero,
+      dp.x + Math.sin(time * 7 + i) * 2.2 * s,
+      dp.y + bob,
+      baseScale * flip * 1.05,
+      baseScale * 1.02,
+      cfg.anchorX,
+      cfg.anchorY,
+      d.y - 0.019,
+      { tint: 0x5fd4ff, alpha: (0.14 + 0.1 * Math.sin(time * 11 + i)) * fadeIn * fadeOut * flicker, blendMode: 'add' }
+    )
+  }
+}
+
 function renderSprites(spritePool, textures, w, h, engine, time, anim) {
   spritePool.beginFrame()
   const camera = engine.camera || { x: 50, y: 50 }
@@ -1809,6 +1938,11 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
         { tint: 0x62ecff, alpha, skewX: -0.18 * flip, blendMode: 'add' }
       )
     }
+  }
+
+  // Skills v6: pierce dash echoes + phase decoys (translucent blue-tinted hero copies)
+  if (textures.hero) {
+    renderSkillSprites(spritePool, textures, w, h, engine, time, depthScale, camera)
   }
 
   // Dissolving corpses (behind living actors at the same depth)
@@ -2196,8 +2330,43 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     let rot = 0
     let skewX = 0
     let tint = 0xffffff
+    const parryOn = (hero.parryTimer || 0) > 0
+    const whirlOn = !parryOn && (hero.whirlTimer || 0) > 0
 
-    if (act === 'attack' || act === 'slash') {
+    if (parryOn) {
+      // Braced guard stance: crouched, leaning into the block, with a faint tremble
+      const brace = Math.min(1, (hero.parryTimer || 0) * 14)
+      ox -= Math.cos(aim) * 3 * s * brace
+      oy += 2.5 * s * brace + Math.sin(time * 60) * 0.5 * s
+      sxMul = 1 + 0.07 * brace
+      syMul = 1 - 0.07 * brace
+      skewX = 0.1 * brace * flip
+      rot = -0.05 * brace * flip
+      tint = 0xe6f4ff
+    } else if (whirlOn) {
+      // Spin about the vertical axis (width flips through a thin edge-on frame) + additive spin ghosts
+      const spin = time * 18
+      const cs = Math.cos(spin)
+      const width = 0.3 + 0.7 * Math.abs(cs)
+      sxMul = width * (cs < 0 ? -1 : 1)
+      syMul = 1 + (1 - Math.abs(cs)) * 0.04
+      oy -= 3 * s
+      tint = 0xffe2c0
+      for (let k = 1; k <= 2; k += 1) {
+        const gcs = Math.cos(spin - k * 0.9)
+        spritePool.acquire(
+          textures.hero,
+          hp.x,
+          hp.y + oy,
+          baseScale * flip * (0.3 + 0.7 * Math.abs(gcs)) * (gcs < 0 ? -1 : 1),
+          baseScale,
+          cfg.anchorX,
+          cfg.anchorY,
+          hero.y - 0.04 * k,
+          { tint: k === 1 ? 0xffc27a : 0xff8a5a, alpha: 0.34 / k, blendMode: 'add' }
+        )
+      }
+    } else if (act === 'attack' || act === 'slash') {
       // 3-Stage Anticipation (0..0.20) -> Explosive Strike (0.20..0.64) -> Recovery (0.64..1.0)
       const isSkillSlash = act === 'slash'
       const combo = hero.comboStep || 0
@@ -2933,57 +3102,53 @@ function renderVfx(g, w, h, engine, time) {
         const to = fx.to ? worldToScreen(fx.to.x, fx.to.y, w, h, camera)
           : fx.x2 != null ? worldToScreen(fx.x2, fx.y2, w, h, camera)
             : p
-        drawLightningSegment(g, from.x, from.y, to.x, to.y, boltCol, 4.2 * scaleFactor * (1 - progress * 0.35), fade, tickSeed, 7, 16 * scaleFactor)
-        drawFourPointStar(g, to.x, to.y, 16 * scaleFactor * fade, 4 * scaleFactor, progress * 3, '#e8fbff', fade)
-        drawEllipseOutline(g, to.x, to.y, 20 * scaleFactor * (0.4 + progress * 0.8), 9 * scaleFactor * (0.4 + progress * 0.8), boltCol, 2 * scaleFactor, fade * 0.8)
+        const hopped = Boolean(fx.from || fx.fromX != null)
+        if (hopped) {
+          // Chain hop: snappy zap + a faint tether that lingers, with a node ring on both ends
+          // so several hops in a row read as one connected chain.
+          const zap = chainEnvelope(progress)
+          strokeLine(g, from.x, from.y, to.x, to.y, boltCol, 5 * scaleFactor, (1 - progress) * 0.28)
+          drawLightningSegment(g, from.x, from.y, to.x, to.y, boltCol, 4.2 * scaleFactor * (1 - progress * 0.3), zap, tickSeed, 7, 16 * scaleFactor)
+          drawLightningSegment(g, from.x, from.y, to.x, to.y, '#ffffff', 1.6 * scaleFactor, zap * 0.7, tickSeed + 311, 5, 9 * scaleFactor)
+          drawChainNode(g, from.x, from.y, scaleFactor, progress, boltCol, false)
+          drawChainNode(g, to.x, to.y, scaleFactor, progress, boltCol, true)
+        } else {
+          drawLightningSegment(g, from.x, from.y, to.x, to.y, boltCol, 4.2 * scaleFactor * (1 - progress * 0.35), fade, tickSeed, 7, 16 * scaleFactor)
+          drawFourPointStar(g, to.x, to.y, 16 * scaleFactor * fade, 4 * scaleFactor, progress * 3, '#e8fbff', fade)
+          drawEllipseOutline(g, to.x, to.y, 20 * scaleFactor * (0.4 + progress * 0.8), 9 * scaleFactor * (0.4 + progress * 0.8), boltCol, 2 * scaleFactor, fade * 0.8)
+        }
       }
     } else if (kind === 'meteor') {
-      // Fiery descending molten orb streak from sky slamming into p.y with expanding crater ring!
-      const dropY = p.y - 180 * scaleFactor * (1 - progress)
-      const dropX = p.x - 32 * scaleFactor * (1 - progress)
-      const mCol = fx.color || '#ff7840'
-
-      if (progress < 0.94) {
-        const tailFade = clamp((1 - progress) * 2.2)
-        const tx = dropX - 18 * scaleFactor
-        const ty = dropY - 76 * scaleFactor
-        const orbR = (13 + progress * 5) * scaleFactor
-        // Comet streak polygon
-        drawPolygon(
-          g,
-          [[dropX - orbR * 0.85, dropY], [tx, ty], [dropX + orbR * 0.85, dropY]],
-          mCol,
-          0.62 * tailFade
-        )
-        drawPolygon(
-          g,
-          [[dropX - orbR * 0.42, dropY], [dropX - 10 * scaleFactor, dropY - 52 * scaleFactor], [dropX + orbR * 0.42, dropY]],
-          '#ffd66b',
-          0.8 * tailFade
-        )
-        // Molten orb head
-        g.circle(dropX, dropY, orbR * 1.15).fill({ color: parseColor(mCol), alpha: 0.78 })
-        g.circle(dropX, dropY, orbR * 0.75).fill({ color: 0xffb84d, alpha: 0.95 })
-        g.circle(dropX, dropY, orbR * 0.4).fill({ color: 0xfff8dc, alpha: 0.98 })
+      // Falling molten star + landing marker (when `delay` is set) and the crater impact.
+      drawMeteorFx(g, fx, p, w, h, scaleFactor, progress, time)
+    } else if (kind === 'whirl') {
+      // Blade storm that sticks to the hero while hero.whirlTimer runs.
+      const an = followHeroAnchor(fx, engine.hero, 'whirlTimer')
+      if (an.active) {
+        const wp = worldToScreen(an.x, an.y, w, h, camera)
+        const rWorld = fx.radius || 10
+        drawWhirl(g, wp, (rWorld / 100) * w, (rWorld / 100) * h, scaleFactor, time, fx.color || '#ffb36b', edgeFade(progress, 10, 6), i * 1.7)
       }
-
-      // Ground impact target tightening + fiery expanding crater ring
-      const rWorld = fx.radius || 12
-      const rxBase = Math.max(36 * scaleFactor, (rWorld / 100) * w)
-      const ryBase = Math.max(18 * scaleFactor, (rWorld / 100) * h)
-      if (progress < 0.65) {
-        const shrink = 1 - progress * 0.75
-        drawEllipseOutline(g, p.x, p.y, rxBase * shrink, ryBase * shrink, '#ff8e54', 1.8 * scaleFactor, 0.55)
+    } else if (kind === 'pierce') {
+      if (isNum(fx.x1) && isNum(fx.y1) && isNum(fx.x2) && isNum(fx.y2)) {
+        const pa = worldToScreen(fx.x1, fx.y1, w, h, camera)
+        const pb = worldToScreen(fx.x2, fx.y2, w, h, camera)
+        const widthPx = clamp(((fx.width || 3) / 100) * h * 1.4, 8, 44)
+        drawPierce(g, pa.x, pa.y, pb.x, pb.y, widthPx, scaleFactor, progress, fx.color || '#7deeff', time)
       }
-      if (progress > 0.45) {
-        const blast = clamp((progress - 0.45) / 0.55)
-        const bFade = Math.sin(blast * Math.PI)
-        const crRx = rxBase * (0.28 + blast * 0.95)
-        const crRy = ryBase * (0.28 + blast * 0.95)
-        drawEllipseOutline(g, p.x, p.y, crRx, crRy, mCol, 3.6 * scaleFactor, bFade * 0.95)
-        drawEllipseOutline(g, p.x, p.y, crRx * 0.78, crRy * 0.78, '#ffe07a', 2 * scaleFactor, bFade * 0.88)
-        drawSegmentedArc(g, p.x, p.y, crRx * 1.08, crRy * 1.08, blast * 2.5, blast * 2.5 + Math.PI * 2, '#ff5c38', 2.4 * scaleFactor, bFade * 0.8, 16)
-        drawFourPointStar(g, p.x, p.y, 28 * scaleFactor * bFade, 6 * scaleFactor, blast * 2, '#fff5cc', bFade)
+    } else if (kind === 'parry_stance') {
+      const hero = engine.hero
+      const an = followHeroAnchor(fx, hero, 'parryTimer')
+      if (an.active) {
+        const sp = worldToScreen(an.x, an.y, w, h, camera)
+        const ss = (0.86 + clamp(sp.y / h) * 0.24) * scaleFactor
+        const aim = hero && isNum(hero.aimAngle) ? hero.aimAngle : (isNum(fx.angle) ? fx.angle : 0)
+        drawParryStance(g, sp, ss, time, aim, fx.color || '#ffe9a0', edgeFade(progress, 12, 8))
+      }
+    } else if (kind === 'parry_success') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const ss = (0.86 + clamp(p.y / h) * 0.24) * scaleFactor
+        drawParrySuccess(g, p, (14 / 100) * w, (14 / 100) * h, ss, progress, fx.color || '#ffe9a0', i * 3.1)
       }
     } else if (kind === 'reaction') {
       drawReactionFx(g, fx, p, w, h, scaleFactor, progress)
@@ -4154,7 +4319,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       glowGraphics.blendMode = 'add'
       const spriteLayer = new Container()
       spriteLayer.sortableChildren = true
-      const spritePool = new SpritePool(spriteLayer, 200)
+      const spritePool = new SpritePool(spriteLayer, 240)
       const textures = {}
       const anim = new ActorAnimator()
       let lastSceneKey = ''

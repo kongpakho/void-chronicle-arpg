@@ -4,7 +4,12 @@
     "warden"
   ],
   "hero": [
-    "windup"
+    "windup",
+    "attack"
+  ],
+  "crawler": [
+    "windup",
+    "hurt"
   ],
   "hound": [
     "windup",
@@ -16,9 +21,19 @@
     "hurt"
   ],
   "boss": [
-    "windup"
+    "windup",
+    "attack"
   ],
   "sentinel": [
     "attack"
+  ],
+  "archer": [
+    "windup",
+    "attack"
+  ],
+  "warden": [
+    "windup",
+    "attack",
+    "hurt"
   ]
 }

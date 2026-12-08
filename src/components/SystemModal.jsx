@@ -9,12 +9,12 @@ import {
   getZoneMaterials,
   isZoneUnlocked,
 } from './AfkUI.jsx'
-import { BossAffinityChips, StatusGlossary, getBossAffinity } from './StatusUI.jsx'
+import { BossAffinityChips, getBossAffinity } from './StatusUI.jsx'
+import SkillsPanel from './SkillsPanel.jsx'
 import {
   BLESSINGS,
   EQUIP_SLOTS,
   EXPLORE_ZONES,
-  EXTRA_SKILLS,
   GEAR_SETS,
   GEAR_SET_LIST,
   GUILD_BUFFS,
@@ -23,8 +23,6 @@ import {
   MOB_TEMPLATES,
   RARITIES,
   SHOP_ITEMS,
-  SKILLS,
-  SKILL_RUNES,
   TRIAL_MODES,
   getItemPower,
 } from '../game/constants.js'
@@ -815,7 +813,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
             <div className="character-sheet-wrap">
               <div className="character-sheet">
                 <div className="sheet-portrait">
-                  <img src="/sprites/hero.png" alt="曙光劍士" className="modal-hero-art" />
+                  <img src={`${import.meta.env.BASE_URL || '/'}sprites/hero.png`} alt="曙光劍士" className="modal-hero-art" />
                   <strong>mumu</strong>
                   <small>Lv.{hud.level} 曙光劍士</small>
                   <div className="portrait-record-pill">🗼 最高高塔紀錄：第 {highestTowerFloor} 層</div>
@@ -1924,180 +1922,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
           {/* ==============================================================
               6. 技能 (SKILL TRAINER — TRADE-OFF RUNES & PROGRESSIVE UNLOCKS)
               ============================================================== */}
-          {activePanel === '技能' && (
-            <div className="skills-sheet-list">
-              <div className="trainer-header-bar">
-                <div className="trainer-resources">
-                  <span>
-                    可用技能點：<b className="gold">{hud.skillPoints} SP</b>
-                  </span>
-                  <span>
-                    🪙 <b className="gold">{gold.toLocaleString()}</b>
-                  </span>
-                  <span>
-                    ❖ <b className="core">{cores}</b>
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="respec-btn"
-                  disabled={gold < 200}
-                  onClick={() => {
-                    engine.respecSkills?.()
-                    onSyncHud()
-                  }}
-                >
-                  🔄 重置技能點 (🪙 200 星幣)
-                </button>
-              </div>
-
-              <StatusGlossary />
-
-              {SKILLS.map((skill) => {
-                const lvl = hud.skillLevels?.[skill.key] || 1
-                const multScale = 1 + (lvl - 1) * 0.16
-                const effectiveMult =
-                  skill.type === '護盾' || skill.type === '治療'
-                    ? `${Math.round(skill.mult * multScale * 100)}% 最大生命`
-                    : `${(skill.mult * multScale).toFixed(2)}x 攻擊`
-                const effectiveCd = (skill.cd / (1 + (hud.stats?.haste || 0) / 140)).toFixed(1)
-                const runes = SKILL_RUNES[skill.key] || []
-                const activeRuneId = hud.skillRunes?.[skill.key] || 'default'
-                const unlockedList = hud.unlockedRunes?.[skill.key] || ['default']
-                const activeRune = runes.find((r) => r.id === activeRuneId) || runes[0] || null
-
-                return (
-                  <div key={skill.key} className="skill-upgrade-card">
-                    <div className="skill-upgrade-row">
-                      <div
-                        className="skill-upgrade-icon"
-                        style={{
-                          color: activeRune?.color || skill.color,
-                          borderColor: `${activeRune?.color || skill.color}66`,
-                        }}
-                      >
-                        {skill.icon}
-                      </div>
-                      <div className="skill-upgrade-info">
-                        <strong>
-                          <span className="skill-key-chip">{skill.key}</span>
-                          {skill.name}
-                          <span className="lv-tag">Lv.{lvl} / 10</span>
-                          <span className="lv-tag" style={{ color: '#ffd870', borderColor: '#ffd87066' }}>
-                            {effectiveMult} · {effectiveCd}s
-                          </span>
-                        </strong>
-                        <p>{skill.desc}</p>
-                      </div>
-                      <button
-                        type="button"
-                        className="upgrade-btn"
-                        disabled={hud.skillPoints <= 0 || lvl >= 10}
-                        onClick={() => {
-                          engine.upgradeSkill?.(skill.key)
-                          onSyncHud()
-                        }}
-                      >
-                        {lvl >= 10 ? '已滿級' : '升級技能 (-1 SP)'}
-                      </button>
-                    </div>
-
-                    {/* 3 Trade-Off Rune Cards */}
-                    <div className="rune-cards-grid" role="group" aria-label={`${skill.name}符文專精`}>
-                      {runes.map((rune) => {
-                        const isUnlocked = rune.unlockCost === null || unlockedList.includes(rune.id)
-                        const isActive = rune.id === activeRuneId
-                        const cost = rune.unlockCost || { sp: 0, gold: 0, cores: 0 }
-                        const canUnlock =
-                          hud.skillPoints >= (cost.sp || 0) &&
-                          gold >= (cost.gold || 0) &&
-                          cores >= (cost.cores || 0)
-
-                        return (
-                          <div
-                            key={rune.id}
-                            className={`rune-tradeoff-card ${isActive ? 'active' : ''} ${
-                              !isUnlocked ? 'locked' : ''
-                            }`}
-                            style={{ '--rune-color': rune.color }}
-                          >
-                            <div className="rune-card-head">
-                              <b>
-                                {!isUnlocked && '🔒 '}
-                                {rune.name}
-                              </b>
-                              <small>{rune.tag}</small>
-                            </div>
-
-                            <div className="rune-pro-line">
-                              <span>✓ 優點</span>
-                              <p>{rune.pro}</p>
-                            </div>
-
-                            <div className="rune-con-line">
-                              <span>✕ 代價</span>
-                              <p>{rune.con}</p>
-                            </div>
-
-                            {isUnlocked ? (
-                              <button
-                                type="button"
-                                className={`rune-action-btn ${isActive ? 'equipped' : ''}`}
-                                disabled={isActive}
-                                onClick={() => {
-                                  engine.setSkillRune?.(skill.key, rune.id)
-                                  onSyncHud()
-                                }}
-                              >
-                                {isActive ? '✓ 使用中' : '切換符文'}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="rune-action-btn unlock"
-                                disabled={!canUnlock}
-                                onClick={() => {
-                                  engine.unlockSkillRune?.(skill.key, rune.id)
-                                  onSyncHud()
-                                }}
-                              >
-                                🔒 解鎖 ({cost.sp}SP · 🪙{cost.gold}
-                                {cost.cores > 0 ? ` · ❖${cost.cores}` : ''})
-                              </button>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })}
-
-              {/* Ultimate Skill Info Row */}
-              <div className="skill-upgrade-card ult-card">
-                <div className="skill-upgrade-row">
-                  <div
-                    className="skill-upgrade-icon"
-                    style={{ color: EXTRA_SKILLS.ult.color, borderColor: `${EXTRA_SKILLS.ult.color}66` }}
-                  >
-                    {EXTRA_SKILLS.ult.icon}
-                  </div>
-                  <div className="skill-upgrade-info">
-                    <strong>
-                      <span className="skill-key-chip">R</span>
-                      {EXTRA_SKILLS.ult.name}
-                      <span className="lv-tag">終極共鳴 (R)</span>
-                      <span className="lv-tag" style={{ color: '#ffd870', borderColor: '#ffd87066' }}>
-                        隨攻擊力與星核共振祝福成長
-                      </span>
-                    </strong>
-                    <p>{EXTRA_SKILLS.ult.desc}</p>
-                  </div>
-                  <span className="lv-tag">100% 共鳴啟動</span>
-                </div>
-              </div>
-            </div>
-          )}
+          {activePanel === '技能' && <SkillsPanel hud={hud} engine={engine} onSyncHud={onSyncHud} />}
 
           {/* ==============================================================
               7. 懸賞 (BOUNTY BOARD)

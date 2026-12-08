@@ -19,13 +19,15 @@ export const KIND_FALLBACK = {
   turret: { keys: ['sentinel', 'guardian'], tint: 0xffb36b, scale: 1.25 },
 }
 
-function spriteUrl(name) {
-  return `/sprites/${name}.png`
+const BASE_URL = import.meta.env.BASE_URL || '/'
+
+export function spriteUrl(name) {
+  return `${BASE_URL}sprites/${name}.png`
 }
 
 async function fetchManifest() {
   try {
-    const res = await fetch('/sprites/poses.json', { cache: 'no-cache' })
+    const res = await fetch(`${BASE_URL}sprites/poses.json`, { cache: 'no-cache' })
     if (!res.ok) return {}
     const data = await res.json()
     return data && typeof data === 'object' ? data : {}
@@ -80,6 +82,8 @@ export function getMobPose(mob) {
 }
 
 export function getHeroPose(hero, phase) {
+  // Parry stance: hold the braced "windup" art for the whole guard window.
+  if ((hero.parryTimer || 0) > 0) return 'windup'
   const s = hero.animState
   if (s === 'windup' || s === 'attack' || s === 'hurt') return s
   const act = hero.action || 'idle'

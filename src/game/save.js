@@ -1,11 +1,17 @@
-// Save / load / migration. v4 adds materials, zone progression and AFK state.
+// Save / load / migration. v4 adds materials, zone progression and AFK state;
+// v5 (skills v6 phase B) moves skills / runes to skill ids and adds the 5-slot loadout.
 import {
+  DEFAULT_LOADOUT,
   EQUIP_SLOTS,
   EXPLORE_ZONES,
   GUILD_BUFFS,
   INITIAL_QUESTS,
+  LEGACY_SKILL_KEYS,
   MATERIALS,
+  PROMOTED_RUNES,
   SHOP_ITEMS,
+  SKILL_LIBRARY,
+  SKILL_MAP,
   SKILL_RUNES,
   clamp,
   expForLevel,
@@ -13,8 +19,9 @@ import {
 } from './constants.js'
 import { normalizeItem } from './items.js'
 
-export const SAVE_VERSION = 4
-export const SAVE_KEY = 'void_chronicle_save_v4'
+export const SAVE_VERSION = 5
+export const SAVE_KEY = 'void_chronicle_save_v5'
+export const V4_SAVE_KEY = 'void_chronicle_save_v4'
 export const V3_SAVE_KEY = 'void_chronicle_save_v3'
 export const LEGACY_SAVE_KEY = 'void_chronicle_save_v1'
 
@@ -54,9 +61,51 @@ export function migrateV3toV4(data) {
   }
 }
 
+// v4 -> v5 (skills v6 phase B, SKILLS_V6.md §8 / §14 B6). Keys '1'..'5' become skill ids, the old runes
+// that were promoted to skills unlock those skills, and the loadout is the 5 original skills in their
+// original keys. SP, gold, cores and every unlock are kept. Loadout presets are created by the engine
+// (wave 2) from the migrated config when the save has none.
+export function migrateV4toV5(data) {
+  const oldLevels = data.skillLevels && typeof data.skillLevels === 'object' ? data.skillLevels : {}
+  const oldRunes = data.skillRunes && typeof data.skillRunes === 'object' ? data.skillRunes : {}
+  const oldUnlocked = data.unlockedRunes && typeof data.unlockedRunes === 'object' ? data.unlockedRunes : {}
+
+  const unlockedSkills = Object.fromEntries(SKILL_LIBRARY.filter((s) => s.unlock.kind === 'start').map((s) => [s.id, true]))
+  const skillLevels = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, 1]))
+  const skillRunes = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, 'default']))
+  const unlockedRunes = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, ['default']]))
+
+  for (const [key, sid] of Object.entries(LEGACY_SKILL_KEYS)) {
+    const lvl = Math.floor(Number(oldLevels[key]))
+    if (Number.isFinite(lvl)) skillLevels[sid] = clamp(lvl, 1, 10)
+    const validIds = new Set((SKILL_RUNES[sid] || []).map((r) => r.id))
+    const list = Array.isArray(oldUnlocked[key]) ? oldUnlocked[key] : []
+    for (const runeId of list) {
+      const promoted = PROMOTED_RUNES[runeId]
+      if (promoted && promoted.from === key) unlockedSkills[promoted.skillId] = true
+      else if (validIds.has(runeId) && !unlockedRunes[sid].includes(runeId)) unlockedRunes[sid].push(runeId)
+    }
+    const equipped = oldRunes[key]
+    const eqPromoted = PROMOTED_RUNES[equipped]
+    if (eqPromoted && eqPromoted.from === key) unlockedSkills[eqPromoted.skillId] = true
+    else if (unlockedRunes[sid].includes(equipped)) skillRunes[sid] = equipped
+  }
+
+  return {
+    ...data,
+    version: 5,
+    loadout: [...DEFAULT_LOADOUT],
+    unlockedSkills,
+    skillLevels,
+    skillRunes,
+    unlockedRunes,
+    _migratedFromV4: true,
+  }
+}
+
 /**
  * Reads the newest save available.
- * @returns {{ data: object|null, migratedFrom: 3|null, legacyV1: boolean }}
+ * @returns {{ data: object|null, migratedFrom: 3|4|null, legacyV1: boolean }}
  */
 export function readSave(storage = getStorage()) {
   const result = { data: null, migratedFrom: null, legacyV1: false }
@@ -68,11 +117,21 @@ export function readSave(storage = getStorage()) {
       if (data && typeof data === 'object') result.data = data
       return result
     }
+    // The v4 / v3 keys are left in place as a backup; the engine writes v5 from now on.
+    const rawV4 = storage.getItem(V4_SAVE_KEY)
+    if (rawV4) {
+      const data = JSON.parse(rawV4)
+      if (data && typeof data === 'object') {
+        result.data = migrateV4toV5(data)
+        result.migratedFrom = 4
+      }
+      return result
+    }
     const rawV3 = storage.getItem(V3_SAVE_KEY)
     if (rawV3) {
       const data = JSON.parse(rawV3)
       if (data && typeof data === 'object') {
-        result.data = migrateV3toV4(data)
+        result.data = migrateV4toV5(migrateV3toV4(data))
         result.migratedFrom = 3
       }
       return result
@@ -96,7 +155,7 @@ export function writeSave(payload, storage = getStorage()) {
 
 export function clearSave(storage = getStorage()) {
   if (!storage) return
-  for (const key of [SAVE_KEY, V3_SAVE_KEY]) {
+  for (const key of [SAVE_KEY, V4_SAVE_KEY, V3_SAVE_KEY]) {
     try {
       storage.removeItem(key)
     } catch {
@@ -124,6 +183,8 @@ export function buildSavePayload(engine) {
     settings: engine.settings,
     equipment: engine.equipment,
     inventory: engine.inventory,
+    loadout: engine.loadout,
+    unlockedSkills: engine.unlockedSkills,
     skillLevels: engine.skillLevels,
     skillRunes: engine.skillRunes,
     unlockedRunes: engine.unlockedRunes,
@@ -143,7 +204,7 @@ export function buildSavePayload(engine) {
   }
 }
 
-/** Applies a (v4-shaped) save object onto a freshly defaulted engine. */
+/** Applies a (v5-shaped) save object onto a freshly defaulted engine. */
 export function applySaveData(engine, data) {
   if (!data || typeof data !== 'object') return
 
@@ -199,11 +260,23 @@ export function applySaveData(engine, data) {
     engine.inventory = data.inventory.slice(0, engine.maxInventory).map((it) => normalizeItem(it))
   }
 
+  if (data.unlockedSkills && typeof data.unlockedSkills === 'object') {
+    for (const def of SKILL_LIBRARY) {
+      if (data.unlockedSkills[def.id]) engine.unlockedSkills[def.id] = true
+    }
+  }
+
   if (data.skillLevels && typeof data.skillLevels === 'object') {
     for (const k of Object.keys(engine.skillLevels)) {
       const val = Number(data.skillLevels[k])
       if (Number.isFinite(val)) engine.skillLevels[k] = clamp(Math.floor(val), 1, 10)
     }
+  }
+
+  if (Array.isArray(data.loadout)) {
+    const ids = data.loadout.slice(0, 5)
+    const valid = ids.length === 5 && ids.every((id) => SKILL_MAP[id] && engine.unlockedSkills[id]) && new Set(ids).size === 5
+    engine.loadout = valid ? [...ids] : [...DEFAULT_LOADOUT]
   }
 
   if (data.unlockedRunes && typeof data.unlockedRunes === 'object') {
