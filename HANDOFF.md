@@ -1,6 +1,6 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-08　｜　最新進度：存檔安全（匯出／匯入、本機備份、損毀保護、多分頁鎖）
+> 最後更新：2026-12-08　｜　最新進度：前期內容擴充（4 種新敵人、波次事件、波次里程碑、4 個新懸賞）
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件。
 
 ## 1. 專案是什麼
@@ -16,7 +16,7 @@
 ```powershell
 npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
 npx vite build                # 正式建置（輸出到 dist/）
-npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13，全綠才算通過（約 5～8 分鐘）
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14，全綠才算通過（約 5～8 分鐘）
 python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
 ```
 
@@ -66,12 +66,13 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | 裝備與套裝 v7：統一部位強化、總強化套裝共鳴、8 大套裝與全關卡漸進品質掉落 | ✅ | `17b1be7` |
 | 高塔從最高樓層續打、探索區記住波次 | ✅ | `5d411b2`、`3e557eb` |
 | v7.1：套裝價值計入 CP、換裝整體 CP 預覽；技能頁改版 | ✅ | `2a207e4` |
-| 存檔安全：匯出／匯入、本機備份、損毀保護、多分頁鎖、寫入失敗提示 | ✅ | 本次提交 |
+| 存檔安全：匯出／匯入、本機備份、損毀保護、多分頁鎖、寫入失敗提示 | ✅ | `a2d6883` |
+| 前期內容：4 種新敵人、波次事件、波次里程碑、4 個新懸賞 | ✅ | 本次提交 |
 
 ## 6. 待辦（建議順序）
 
 1. **下一步建議（開發商角度評估，2026-12-08）：** 暫停新增系統，依序做 ① 前 30 分鐘體驗（新手引導、核心循環提示、死因顯示、探索波次退回）② 內容（每區一個新頭目機制、2～3 種新敵人）③ 找沒玩過的人試玩前 30 分鐘。另外待決定：要不要做行動裝置版、商業模式（買斷／F2P／免費作品集）。
-2. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
+2. **缺的姿勢圖（5 張，另有 4 種前期新怪物的底圖與姿勢圖，提示詞都在 `docs/ART_PROMPTS.md`）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
 3. **後續體驗打磨（選做）：** 依實際遊玩回饋微調手動技巧手感、擴充掛機策略條件或加入新區域／高塔層級。2026-12-08 試玩記下但尚未處理的小問題：
    - 探索區波次只增不減，打不過的波次會一直陣亡（可考慮連續陣亡就退回幾波）；
    - 陣亡／討伐失敗時看不出被什麼打死；
@@ -80,6 +81,13 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
    - 技能頁切到「掛機 AI」分頁時視窗會變矮。
 
 ### 已完成／已決定事項（2026-12-08）
+- ✅ **前期內容擴充**（第 1 區約 40 分鐘、第 2 區約 2～3 小時，原本只有 3～4 種重複敵人）：
+  - 新敵人（`MOB_TEMPLATES` / `MOB_ATTACKS`）：第 1 區 `bomber` 爆裂爬獸（1 秒引信圓圈後自爆，也炸傷周圍怪物 35% 最大生命；引信中被擊殺則取消）、`spore_nest` 孢囊巢（不移動，每 6 秒孵一隻迷你爬獸，最多 3 隻；掛機 AI 優先打）；第 2 區 `sniper` 斷層狙擊手（保持距離，1.35 秒瞄準線後貫穿光束）、`charger` 裂地衝鋒者（衝到牆邊後暈眩 1.5 秒，受傷 +50%，暈眩算「倒地」所以必定暴擊）。目前借圖換色（`render/poses.js` 的 `KIND_FALLBACK`），生圖提示詞在 `docs/ART_PROMPTS.md`。
+  - 區域設定新增 `specialMobs`（第 1 區 40% 加一個孢囊巢、第 2 區 45% 加一個射手）與 `waveEvents`；`EXPLORE_WAVE_EVENTS`（伏擊、孢囊巢穴、星盜潮、菁英雙人組、衝鋒陣列），第 4 波起普通波次 30% 觸發（`WAVE_EVENT_TUNING`），測試可用 `engine._forceWaveEvent` 固定或關閉。
+  - `EXPLORE_WAVE_MILESTONES`：每區首次清除第 5／10／15 波給星晶（× 區域 tier）＋保底套裝（史詩／傳說），第 15 波再 +1 技能點；跳過的會在下次清波時補發；記錄在 `zoneProgress[zone].milestones`（存檔已處理），傳送門卡片顯示。
+  - 新懸賞：`break_nest`、`wave_push`、`flawless_elite`、`punish_charger`（`unlockZoneId: 'frontier_azure'`，未解鎖時顯示鎖定）。
+  - `idle.js`：波次組成加入 `specialMobs` 與孢囊幼獸（迷你獎勵），第 1 區 `KILLS_PER_MIN_BY_TIER` 32 → 35；`live8.mjs` 量測第 1～2 區估算／實際 0.90～1.07。第 2 區在 1.0× 建議戰力掛機約每 4 分鐘陣亡 0.7 次（改版前沒量過，無從比較）。
+  - 新增 `tests/engine/h14.mjs`（53 項）。
 - ✅ **存檔安全**（以遊戲開發商角度評估後的第一優先：進度只綁在一個瀏覽器、損毀或多分頁都會默默丟進度）：
   - `save.js`：`encodeSaveCode` / `encodeSaveFile` / `decodeSaveText`（`VC5.<base64url>.<FNV-1a 校驗碼>` 或 `.json` 檔，也接受原始存檔 JSON；v3／v4 自動遷移；較新版本、校驗碼不符、缺欄位都會拒絕並給玩家看得懂的訊息）、`writeBackup` / `listBackups`（3 個自動槽輪替 + 1 個安全槽）、`readSave` 讀到損毀主存檔時先 `quarantineCorruptSave` 再改用最新備份、`claimTabLock` / `releaseTabLock`（localStorage 心跳，TTL 15 秒）。
   - 引擎：`exportSave()`、`previewImportSave(text)`、`importSave(text)`、`getSaveBackups()`、`restoreSaveBackup(key)`、`getSaveSafetyInfo()`、`setSaveGuard(fn)`、`blockSaves()`；匯入／還原會先備份、把 `lastSeen` 設成現在（不發離線收益），然後停止存檔等頁面重新載入；`_saveState()` 寫入失敗會提示一次；每 10 分鐘自動備份；`resetSave()` 前先備份。

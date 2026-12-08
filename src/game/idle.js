@@ -25,7 +25,8 @@ import { createRng } from './rng.js'
 // auto-battle sim after the v5 combat pass (telegraphed enemy attacks, guardians / archers /
 // wardens; the AFK AI reacts late and never perfect-dodges, so it is slower than good manual play).
 // v6 phase B ult-share rebalance (lower ult frequency, higher active skill multipliers).
-export const KILLS_PER_MIN_BY_TIER = [32.0, 34.0, 42.5, 40.5]
+// Early content pass (zones 1-2: bombers, spore nests + hatchlings, chargers, snipers, wave events): zone 1 re-measured 35.
+export const KILLS_PER_MIN_BY_TIER = [35.0, 34.0, 42.5, 40.5]
 // Below recCp, kill pace falls off as efficiency^exp (low zones punish under-gearing harder).
 const PACE_EXP_BY_TIER = [2.0, 1.1, 0.75, 0.65]
 const PACE_OVER_SLOPE = 0.7
@@ -96,6 +97,11 @@ function exploreCycle(zone) {
       kills.push({ kind, weight: 1, eliteChance })
     }
     kills.push({ kind: 'treasure_imp', weight: Math.min(1, 0.18 + zone.tier * 0.04), eliteChance: 0 })
+    // early content: extra spawns; a spore nest also hatches ~1.5 mini crawlers before it dies
+    for (const sp of zone.specialMobs || []) {
+      kills.push({ kind: sp.kind, weight: sp.chance, eliteChance: 0 })
+      if (sp.kind === 'spore_nest') kills.push({ kind: 'crawler', weight: sp.chance * 1.5, eliteChance: 0, mini: true })
+    }
   }
   // Boss wave: boss + 2 escorts + 2 phase-2 crawlers
   kills.push({ kind: 'boss', weight: 1, eliteChance: 0 })
@@ -116,9 +122,12 @@ export function expectedPerKill(zone, { lootLevel = 0 } = {}) {
     const tpl = MOB_TEMPLATES[entry.kind] || MOB_TEMPLATES.crawler
     const w = entry.weight
     totalWeight += w
-    const exp = Math.max(1, Math.round(tpl.exp * ECONOMY.killExpMult * (1 + (tierNum - 1) * 0.22)))
-    const gold = Math.max(1, Math.round((tpl.gold || 16) * ECONOMY.killGoldMult * (1 + (tierNum - 1) * 0.2)))
-    const crystals = Math.max(1, Math.round((tpl.crystals || 3) * ECONOMY.killCrystalMult * (1 + (tierNum - 1) * 0.18)))
+    // mini (nest-hatched) crawlers pay reduced rewards, same as engine _spawnMob isMini
+    const mExp = entry.mini ? 0.45 : 1
+    const mLoot = entry.mini ? 0.4 : 1
+    const exp = Math.max(1, Math.round(tpl.exp * ECONOMY.killExpMult * (1 + (tierNum - 1) * 0.22) * mExp))
+    const gold = Math.max(1, Math.round((tpl.gold || 16) * ECONOMY.killGoldMult * (1 + (tierNum - 1) * 0.2) * mLoot))
+    const crystals = Math.max(1, Math.round((tpl.crystals || 3) * ECONOMY.killCrystalMult * (1 + (tierNum - 1) * 0.18) * mLoot))
     acc.exp += exp * w
 
     if (entry.kind === 'treasure_imp') {

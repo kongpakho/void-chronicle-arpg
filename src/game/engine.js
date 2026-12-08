@@ -50,6 +50,9 @@ import {
   DEFAULT_AI_STRATEGY,
   ECONOMY,
   EXPLORE_DROPS,
+  EXPLORE_WAVE_EVENTS,
+  EXPLORE_WAVE_MILESTONES,
+  WAVE_EVENT_TUNING,
   ELITE_AFFIXES,
   EQUIP_SLOTS,
   EXPLORE_ZONES,
@@ -273,6 +276,7 @@ export class GameEngine {
     this.riftDepth = 1
     this.zoneThemeIndex = 1
     this.wave = 1
+    this.waveEvent = null
     this.maxWave = 0
     this._waveTimer = 0
     this.stageTimer = 0
@@ -2605,11 +2609,13 @@ export class GameEngine {
     const maxStagger =
       kind === 'boss'
         ? Math.round(170 + tierNum * 28)
-        : kind === 'guardian'
+        : kind === 'guardian' || kind === 'charger'
           ? 75
           : kind === 'treasure_imp'
             ? 35
-            : 40
+            : kind === 'spore_nest'
+              ? 60
+              : 40
 
     let name = tpl.name
     let color = tpl.color
@@ -2720,6 +2726,11 @@ export class GameEngine {
       enraged: false,
       _shieldCd: tpl.kind === 'warden' ? 2.5 + Math.random() * 1.5 : 0,
       _lastPattern: null,
+      // early content kinds
+      _spawnCd: tpl.kind === 'spore_nest' ? MOB_ATTACKS.spore_nest.firstSpawn : 0,
+      _parentNestId: opts.parentNestId || null,
+      _staggerDmgMult: null,
+      _punishCounted: false,
     }
   }
 
@@ -2759,6 +2770,10 @@ export class GameEngine {
       boss.name = zone.eliteName || `${bossCfg.name}的先遣`
       boss.bossTitle = 'Zone Elite'
       this.mobs.push(boss)
+      this.waveEvent = null
+      // 試煉｜無傷菁英: any damage taken while this elite lives breaks the streak
+      this._flawlessEliteId = boss.id
+      this._flawlessEliteHit = false
       const escorts = zone.mobs.slice(0, 2)
       escorts.forEach((k, idx) => {
         this.mobs.push(
@@ -2775,20 +2790,165 @@ export class GameEngine {
       this._setBanner(`⚠ 區域菁英｜${boss.name}`, `${zone.name} 第 ${this.wave} 波・${bossCfg.name}的先遣部隊`, 3.0, true)
     } else {
       const count = 5 + (zone.tier >= 3 ? 1 : 0)
-      for (let i = 0; i < count; i++) {
-        const k = zone.mobs[i % zone.mobs.length]
-        const rollAffix = (zone.tier >= 2 && k === 'guardian') || (zone.tier >= 3 && Math.random() < 0.35)
-        this.mobs.push(this._spawnEdgeMob(k, i, count, { scaleMode: 'explore', rollAffix }))
+      const event = this._rollWaveEvent(zone)
+      this.waveEvent = event ? { id: event.id, name: event.name, color: event.color } : null
+      const spawnNormal = (n, forceAffix = false) => {
+        // random start in the roster so short event waves still rotate through every kind
+        const offset = n < zone.mobs.length ? Math.floor(Math.random() * zone.mobs.length) : 0
+        for (let i = 0; i < n; i++) {
+          const k = zone.mobs[(i + offset) % zone.mobs.length]
+          const rollAffix = forceAffix || (zone.tier >= 2 && k === 'guardian') || (zone.tier >= 3 && Math.random() < 0.35)
+          this.mobs.push(this._spawnEdgeMob(k, i, n, { scaleMode: 'explore', rollAffix }))
+        }
       }
-      if (Math.random() < 0.18 + zone.tier * 0.04) {
-        this.mobs.push(this._spawnEdgeMob('treasure_imp', 0, 1, { scaleMode: 'explore' }))
-        this._notify('💎 虛空星盜出沒！快擊倒它搶奪秘寶！', '#ffd670')
+      const spawnImp = () => this.mobs.push(this._spawnEdgeMob('treasure_imp', Math.floor(Math.random() * 6), 6, { scaleMode: 'explore' }))
+
+      if (!event) {
+        spawnNormal(count)
+        for (const sp of zone.specialMobs || []) {
+          if (this.wave >= (sp.minWave || 1) && Math.random() < sp.chance) {
+            this.mobs.push(this._spawnEdgeMob(sp.kind, Math.floor(Math.random() * 6), 6, { scaleMode: 'explore' }))
+          }
+        }
+        if (Math.random() < 0.18 + zone.tier * 0.04) {
+          spawnImp()
+          this._notify('💎 虛空星盜出沒！快擊倒它搶奪秘寶！', '#ffd670')
+        }
+        this._setBanner(`${zone.name}｜第 ${this.wave} 波`, `${zone.qualityLabel || '全系列套裝掉落'}・隨時可撤回據點`, 2.4)
+      } else {
+        if (event.id === 'ambush') {
+          // tight ring around the hero
+          const n = count + 2
+          for (let i = 0; i < n; i++) {
+            const k = zone.mobs[i % zone.mobs.length]
+            const a = (i / n) * Math.PI * 2 + Math.random() * 0.3
+            const r = 15 + Math.random() * 3
+            this.mobs.push(
+              this._spawnMob(k, this.hero.x + Math.cos(a) * r, this.hero.y + Math.sin(a) * r * 0.8, {
+                scaleMode: 'explore',
+                rollAffix: zone.tier >= 2 && k === 'guardian',
+              })
+            )
+          }
+        } else if (event.id === 'nest_cluster') {
+          for (let i = 0; i < 2; i++) this.mobs.push(this._spawnEdgeMob('spore_nest', i * 3, 6, { scaleMode: 'explore' }))
+          spawnNormal(3)
+        } else if (event.id === 'imp_rush') {
+          spawnNormal(3)
+          for (let i = 0; i < 3; i++) spawnImp()
+        } else if (event.id === 'elite_duo') {
+          spawnNormal(2)
+          spawnNormal(2, true)
+        } else if (event.id === 'charge_line') {
+          for (let i = 0; i < 3; i++) this.mobs.push(this._spawnEdgeMob('charger', i * 2, 6, { scaleMode: 'explore' }))
+          spawnNormal(2)
+        } else {
+          spawnNormal(count)
+        }
+        soundEngine.playTelegraph()
+        this._setBanner(`⚡ 波次事件｜${event.name}`, `${zone.name} 第 ${this.wave} 波・${event.desc}`, 2.8, true)
+        this._pushChat('戰鬥', `波次事件「${event.name}」：${event.desc}`, 'combat')
       }
       soundEngine.setBossIntensity(false)
-      this._setBanner(`${zone.name}｜第 ${this.wave} 波`, `${zone.qualityLabel || '全系列套裝掉落'}・隨時可撤回據點`, 2.4)
     }
 
     this._ensureValidTarget()
+  }
+
+  // A wave event for this explore wave, or null (EXPLORE_WAVE_EVENTS / zone.waveEvents).
+  // Tests can force one with engine._forceWaveEvent = 'ambush' (or false to disable events).
+  _rollWaveEvent(zone) {
+    const list = Array.isArray(zone?.waveEvents) ? zone.waveEvents : []
+    if (this._forceWaveEvent === false || list.length === 0) return null
+    if (typeof this._forceWaveEvent === 'string') return EXPLORE_WAVE_EVENTS[this._forceWaveEvent] || null
+    if (this.wave < WAVE_EVENT_TUNING.minWave || Math.random() >= WAVE_EVENT_TUNING.chance) return null
+    return EXPLORE_WAVE_EVENTS[list[Math.floor(Math.random() * list.length)]] || null
+  }
+
+  // First-time wave milestones for the active explore zone (skipped ones pay out too).
+  _checkWaveMilestones() {
+    const zone = this._getZone(this.activeZoneId)
+    const prog = zone ? this.zoneProgress[zone.id] : null
+    if (!prog) return []
+    if (!Array.isArray(prog.milestones)) prog.milestones = []
+    const paid = []
+    for (const ms of EXPLORE_WAVE_MILESTONES) {
+      if (this.wave < ms.wave || prog.milestones.includes(ms.wave)) continue
+      prog.milestones.push(ms.wave)
+      const crystals = ms.crystalsPerTier * zone.tier
+      this.crystals += crystals
+      if (ms.skillPoints) this.skillPoints += ms.skillPoints
+      let item = null
+      for (let i = 0; i < 12 && (!item || !item.setId); i++) item = generateItem(zone.dropTier, ms.rarity, null, 0, null)
+      this._storeItemOrSalvage(item)
+      const rarityInfo = RARITIES[item.rarity] || RARITIES.rare
+      const spTxt = ms.skillPoints ? ` / +${ms.skillPoints} 技能點` : ''
+      const msg = `🏁 ${zone.name} 第 ${ms.wave} 波里程碑：+${crystals} 星晶${spTxt}，獲得 [${rarityInfo.label}] ${item.name}`
+      this._notify(msg, '#ffd670')
+      this._pushChat('系統', msg, 'system')
+      this._pushLootFeed(`🏁 第 ${ms.wave} 波里程碑：${item.name}`, rarityInfo.color, item.rarity)
+      soundEngine.playLoot(item.rarity)
+      paid.push({ wave: ms.wave, crystals, skillPoints: ms.skillPoints || 0, itemId: item.id })
+    }
+    if (paid.length) this._saveState()
+    return paid
+  }
+
+  _updateSporeNest(mob, dt) {
+    const A = MOB_ATTACKS.spore_nest
+    mob.vx = 0
+    mob.vy = 0
+    mob.stridePhase = (mob.stridePhase || 0) + dt * 2.2
+    mob._spawnCd -= dt
+    if (mob._spawnCd <= 0) {
+      mob._spawnCd = A.spawnCd
+      const children = this.mobs.filter((m) => m.alive && m._parentNestId === mob.id).length
+      if (children < A.maxChildren) {
+        const a = Math.random() * Math.PI * 2
+        const scaleOpts = this._isZoneScaledMode()
+          ? { scaleMode: this.stageModeId }
+          : { scaleMode: 'tower', floor: this.towerFloor || this.riftDepth }
+        const child = this._spawnMob('crawler', mob.x + Math.cos(a) * 5, mob.y + Math.sin(a) * 5, {
+          ...scaleOpts,
+          hpMult: A.childHpMult,
+          scale: A.childScale,
+          isMini: true,
+          parentNestId: mob.id,
+        })
+        child.name = '孢囊幼獸'
+        this.mobs.push(child)
+        mob.attackAnim = 0.45
+        mob.attackDuration = 0.45
+        this._spawnVfx({ type: 'ring', x: mob.x, y: mob.y, radius: 7, color: mob.color, duration: 0.4 })
+        if (this.settings.effects) this._spawnParticles(mob.x, mob.y, 8, '#d59bff', 'diamond', 14)
+      }
+    }
+    // pulses faster right before it hatches
+    mob.animState = mob.attackAnim > 0 ? 'attack' : mob._spawnCd < 0.8 ? 'windup' : 'idle'
+    mob.windupTimer = 0
+  }
+
+  // 爆裂爬獸: the blast also hurts nearby mobs (not elites / imps), then the bomber is gone.
+  _resolveBomberBlast(t, owner) {
+    const A = MOB_ATTACKS.bomber
+    this._spawnVfx({ type: 'nova', x: t.x, y: t.y, radius: t.radius * 1.15, color: '#ffb36b', duration: 0.5 })
+    if (this.settings.effects) this._spawnParticles(t.x, t.y, 22, '#ff7a3d', 'spark', 28)
+    for (const m of this.mobs) {
+      if (!m.alive || m === owner || m.kind === 'boss' || m.kind === 'treasure_imp') continue
+      if (dist(m.x, m.y, t.x, t.y) > t.radius + m.radius) continue
+      const dmg = Math.max(1, Math.round(m.maxHp * A.mobDmgPct))
+      m.hp -= dmg
+      m.hitFlash = 0.12
+      this._spawnFloatingText(`-${dmg}`, m.x, m.y - m.radius - 2, '#ff9a5c', 12, false, false)
+      if (m.hp <= 0) {
+        m.hp = 0
+        this._handleMobDeath(m)
+      }
+    }
+    if (owner && owner.alive) {
+      owner.hp = 0
+      this._handleMobDeath(owner)
+    }
   }
 
   _spawnTowerWave(waveNum) {
@@ -3019,10 +3179,11 @@ export class GameEngine {
       }
     }
 
-    const warden = alive.find((m) => m.kind === 'warden')
+    // Priority targets: wardens shield everything, spore nests keep hatching
+    const warden = alive.find((m) => m.kind === 'warden') || alive.find((m) => m.kind === 'spore_nest')
     if (existing) {
-      // Auto-battle switches to a warden (it shields everything else); manual keeps its target
-      if (warden && existing.kind !== 'warden' && this._autoActive()) {
+      // Auto-battle switches to a priority target; manual keeps its target
+      if (warden && existing.kind !== warden.kind && this._autoActive()) {
         this.targetId = warden.id
         return warden
       }
@@ -3388,6 +3549,12 @@ export class GameEngine {
       this._spawnFloatingText('無敵', mob.x, mob.y - mob.radius - 2, '#c4bddb', 12, false, false, 'status')
       return 0
     }
+    // 破綻反擊: the first hit on a dazed charger counts once per daze
+    if (mob.kind === 'charger' && mob.staggeredTimer > 0 && !mob._punishCounted) {
+      mob._punishCounted = true
+      this._incrementQuest('punish_charger', 1)
+      this._spawnFloatingText('破綻反擊！', mob.x, mob.y - mob.radius - 4, '#ffd36b', 14, true, false, 'status')
+    }
     const stats = this._computeStats()
     const rankInfo = getComboRank(this.combo)
     const comboMult = 1 + rankInfo.bonusPct / 100
@@ -3402,7 +3569,7 @@ export class GameEngine {
       ? BA.brokenDmgTaken + shatterStacks * 0.25
       : mob.stunTimer > 0 ? 1.45 + shatterStacks * 0.25 : 1.0
     const executeMult = this._hasAspect('execute') && downed ? 1.38 : 1.0
-    const staggeredMult = mob.staggeredTimer > 0 ? MOB_ATTACKS.hound.staggerDmgTaken : 1.0
+    const staggeredMult = mob.staggeredTimer > 0 ? mob._staggerDmgMult || MOB_ATTACKS.hound.staggerDmgTaken : 1.0
     const ultBrokenMult = isUlt && mob.brokenTimer > 0 ? BA.brokenUltBonus : 1.0
     // Guardian frontal guard (dropped while stunned): hits from the guarded side are reduced
     let guardMult = 1.0
@@ -3886,7 +4053,7 @@ export class GameEngine {
     const stunMult = mob.brokenTimer > 0
       ? BA.brokenDmgTaken + shatterStacks * 0.25
       : mob.stunTimer > 0 ? 1.45 + shatterStacks * 0.25 : 1.0
-    const staggeredMult = mob.staggeredTimer > 0 ? MOB_ATTACKS.hound.staggerDmgTaken : 1.0
+    const staggeredMult = mob.staggeredTimer > 0 ? mob._staggerDmgMult || MOB_ATTACKS.hound.staggerDmgTaken : 1.0
     let dmg = Math.max(1, Math.round(stats.atk * mult * stats.afkDmgMult * markMult * meltMult * stunMult * staggeredMult))
     if (mob.wardShield > 0) {
       const soak = Math.min(mob.wardShield, dmg)
@@ -3955,6 +4122,17 @@ export class GameEngine {
     this.stageKills += 1
     this._incrementQuest('slay_mobs', 1)
     this._onDeathPassives(mob)
+    if (mob.kind === 'spore_nest') {
+      this._incrementQuest('break_nest', 1)
+      this._spawnFloatingText('孢囊巢擊破！', mob.x, mob.y - mob.radius - 3, '#d59bff', 15, true, false, 'status')
+    }
+    if (mob._isZoneElite && this._flawlessEliteId === mob.id) {
+      if (!this._flawlessEliteHit) {
+        this._incrementQuest('flawless_elite', 1)
+        this._spawnFloatingText('✦ 無傷擊破菁英！', mob.x, mob.y - mob.radius - 6, '#ffe27a', 17, true, true, 'status')
+      }
+      this._flawlessEliteId = null
+    }
 
     // Execute Aspect: refund 0.9s off all skill CDs
     if (this._hasAspect('execute')) this._reduceSkillCooldowns(0.9)
@@ -4199,6 +4377,7 @@ export class GameEngine {
 
   _damageHero(rawDmg) {
     if (this.scene !== 'combat' || this.hero.isDead || this.hero.iFrames > 0) return
+    if (this._flawlessEliteId) this._flawlessEliteHit = true
 
     const stats = this._computeStats()
     const scaledRaw = rawDmg * stats.dmgTakenMult
@@ -8477,6 +8656,11 @@ export class GameEngine {
         ? Math.max(0.1, 1 - chillStacks * STATUS_RULES.chill.slowPerStack * (this._getAffinityMods(mob).chillSlow ?? 1))
         : 1.0
 
+      if (mob.kind === 'spore_nest') {
+        this._updateSporeNest(mob, dt)
+        continue
+      }
+
       if (mob.kind === 'treasure_imp') {
         let fx = mob.x - this.hero.x
         let fy = mob.y - this.hero.y
@@ -8543,8 +8727,8 @@ export class GameEngine {
       let mvy = 0
       let wantsMove = false
       if (mob.windupTimer <= 0) {
-        if (mob.kind === 'archer') {
-          if (d < MOB_ATTACKS.archer.retreatDist) {
+        if (mob.kind === 'archer' || mob.kind === 'sniper') {
+          if (d < MOB_ATTACKS[mob.kind].retreatDist) {
             mvx = -nx
             mvy = -ny
             wantsMove = true
@@ -8700,6 +8884,76 @@ export class GameEngine {
           color: mob.color,
           _dmg: mob._baseAtk * BA.dmg,
           _kind: 'bossMelee',
+        })
+      }
+      return
+    }
+
+    if (mob.kind === 'bomber') {
+      const A = MOB_ATTACKS.bomber
+      // one-shot fuse: once lit it never re-arms (the blast kills it)
+      if (!mob._fuseLit && d <= mob.radius + A.trigger) {
+        mob._fuseLit = true
+        soundEngine.playTelegraph()
+        this._pushMobTelegraph(mob, A.windup, {
+          shape: 'circle',
+          x: mob.x,
+          y: mob.y,
+          radius: A.radius,
+          color: '#ff6a2b',
+          _dmg: mob._baseAtk * A.dmg,
+          _kind: 'bomberBlast',
+        })
+        this._spawnFloatingText('⚠ 引信點燃！', mob.x, mob.y - mob.radius - 3, '#ff9a5c', 13, false, false, 'status')
+      }
+      return
+    }
+
+    if (mob.kind === 'sniper') {
+      const A = MOB_ATTACKS.sniper
+      if (d <= A.trigger && mob._atkCd <= 0) {
+        mob._atkCd = A.cd * (mob.affix === 'swift' ? 0.8 : 1.0)
+        soundEngine.playTelegraph()
+        this._pushMobTelegraph(mob, A.windup, {
+          shape: 'line',
+          x: mob.x,
+          y: mob.y,
+          x2: mob.x + Math.cos(ang) * A.length,
+          y2: mob.y + Math.sin(ang) * A.length,
+          angle: ang,
+          length: A.length,
+          width: A.width,
+          color: mob.color,
+          _dmg: mob._baseAtk * A.dmg,
+          _kind: 'sniperBeam',
+        })
+      }
+      return
+    }
+
+    if (mob.kind === 'charger') {
+      const A = MOB_ATTACKS.charger
+      if (d <= A.trigger && mob._atkCd <= 0) {
+        mob._atkCd = A.cd * (mob.affix === 'swift' ? 0.8 : 1.0)
+        // the charge runs all the way to the arena wall
+        const cx = Math.cos(ang)
+        const cy = Math.sin(ang)
+        const toX = cx > 1e-6 ? (WORLD_BOUNDS.maxX - 3 - mob.x) / cx : cx < -1e-6 ? (WORLD_BOUNDS.minX + 3 - mob.x) / cx : Infinity
+        const toY = cy > 1e-6 ? (WORLD_BOUNDS.maxY - 3 - mob.y) / cy : cy < -1e-6 ? (WORLD_BOUNDS.minY + 3 - mob.y) / cy : Infinity
+        const length = Math.max(6, Math.min(toX, toY))
+        soundEngine.playTelegraph()
+        this._pushMobTelegraph(mob, A.windup, {
+          shape: 'line',
+          x: mob.x,
+          y: mob.y,
+          x2: mob.x + cx * length,
+          y2: mob.y + cy * length,
+          angle: ang,
+          length,
+          width: A.width,
+          color: mob.color,
+          _dmg: mob._baseAtk * A.dmg,
+          _kind: 'chargerRush',
         })
       }
       return
@@ -9125,7 +9379,33 @@ export class GameEngine {
       } else if (t.shape === 'cone') {
         this._spawnVfx({ type: 'slash', x: t.x, y: t.y, angle: t.angle, radius: t.radius, color: t.color, duration: 0.26 })
       } else if (t.shape === 'line') {
-        if (t._kind === 'houndDash' && owner) {
+        if (t._kind === 'chargerRush' && owner) {
+          for (let k = 0; k < 4; k++) {
+            const f = k / 4
+            this.afterimages.push({
+              x: t.x + (t.x2 - t.x) * f,
+              y: t.y + (t.y2 - t.y) * f,
+              facing: owner.facing,
+              alpha: 0.55 - k * 0.1,
+              life: 0.3,
+              maxLife: 0.3,
+              color: owner.color,
+              mobId: owner.id,
+            })
+          }
+          owner.x = t.x2
+          owner.y = t.y2
+          const C = MOB_ATTACKS.charger
+          owner.staggeredTimer = C.stunOnWall
+          owner.staggered = true
+          owner._staggerDmgMult = C.stunDmgTaken
+          owner._punishCounted = false
+          owner._atkCd = Math.max(owner._atkCd, C.stunOnWall + 0.8)
+          this._addShake(0.4)
+          this._spawnVfx({ type: 'ring', x: t.x2, y: t.y2, radius: 9, color: '#ffb36b', duration: 0.45 })
+          this._spawnParticles(t.x2, t.y2, 16, '#ffb36b', 'spark', 22)
+          this._spawnFloatingText('撞牆暈眩！必定暴擊・傷害 +50%', owner.x, owner.y - owner.radius - 3, '#ffd36b', 14, true, false, 'status')
+        } else if (t._kind === 'houndDash' && owner) {
           // The hound lunges along its line; a miss leaves it staggered and vulnerable
           for (let k = 0; k < 3; k++) {
             const f = k / 3
@@ -9163,6 +9443,8 @@ export class GameEngine {
       } else if (t.shape === 'ring') {
         this._spawnVfx({ type: 'ring', x: t.x, y: t.y, radius: t.radius, color: t.color, duration: 0.45 })
       }
+
+      if (t._kind === 'bomberBlast') this._resolveBomberBlast(t, owner)
 
       if (!t.noDamage) this._addShake(t._kind === 'bite' || t._kind === 'deathBurst' ? 0.14 : 0.32)
       if (hitHero) {
@@ -9413,6 +9695,8 @@ export class GameEngine {
         if (aliveCount === 0) {
           this.waveState = 'transition'
           this._waveTimer = 1.8 * (this._passiveOn('automation') ? PASSIVE_TUNING.automationWaveDelay : 1)
+          if (this.wave >= 10) this._incrementQuest('wave_push', 1)
+          this._checkWaveMilestones()
           const nextW = this.wave + 1
           this._setBanner(
             `第 ${this.wave} 波肅清！`,
@@ -9723,6 +10007,7 @@ export class GameEngine {
       stageKills: this.stageKills,
       anomaly: RIFT_ANOMALIES.find((a) => a.id === this.anomalyId) || RIFT_ANOMALIES[0],
       wave: this.wave,
+      waveEvent: this.waveEvent || null,
       maxWave: this.maxWave,
       waveState: this.waveState,
       lastClearSummary: this.lastClearSummary ? { ...this.lastClearSummary } : null,
@@ -9938,6 +10223,7 @@ export class GameEngine {
               cleared: Boolean(p.cleared),
               clears: p.clears || 0,
               wave: Math.max(1, Math.floor(Number(p.wave) || 1)),
+              milestones: Array.isArray(p.milestones) ? [...p.milestones] : [],
             },
           ]
         })

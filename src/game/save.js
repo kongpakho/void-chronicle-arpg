@@ -60,7 +60,7 @@ function deepClone(obj) {
 export function defaultZoneProgress() {
   const out = {}
   for (const z of EXPLORE_ZONES) {
-    out[z.id] = { unlocked: !z.unlockAfter, cleared: false, clears: 0, wave: 1 }
+    out[z.id] = { unlocked: !z.unlockAfter, cleared: false, clears: 0, wave: 1, milestones: [] }
   }
   return out
 }
@@ -994,6 +994,10 @@ export function applySaveData(engine, data) {
           cleared: Boolean(saved.cleared),
           clears: Math.max(0, Math.floor(saved.clears || 0)),
           wave: Math.max(1, Math.floor(Number(saved.wave) || 1)),
+          // first-time wave milestones already paid out (EXPLORE_WAVE_MILESTONES)
+          milestones: Array.isArray(saved.milestones)
+            ? [...new Set(saved.milestones.map((w) => Math.floor(Number(w))).filter((w) => w > 0))]
+            : [],
         }
       }
     }

@@ -17,6 +17,11 @@ export const KIND_FALLBACK = {
   archer: { keys: ['hound', 'crawler'], tint: 0x8fe3ff, scale: 0.9 },
   warden: { keys: ['guardian', 'crawler'], tint: 0xd4a2ff, scale: 0.82 },
   turret: { keys: ['sentinel', 'guardian'], tint: 0xffb36b, scale: 1.25 },
+  // early content kinds (placeholder art until their own sprites exist; prompts in docs/ART_PROMPTS.md)
+  spore_nest: { keys: ['crawler', 'guardian'], tint: 0xd08cff, scale: 1.3 },
+  bomber: { keys: ['crawler', 'hound'], tint: 0xff8a4a, scale: 0.92 },
+  sniper: { keys: ['archer', 'hound'], tint: 0x9ff8ff, scale: 1.0 },
+  charger: { keys: ['hound', 'guardian'], tint: 0xffa860, scale: 1.22 },
 }
 
 const BASE_URL = import.meta.env.BASE_URL || '/'

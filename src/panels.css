@@ -6348,3 +6348,48 @@ button.loadout-row > .loadout-row-key,
   font-size: 11px;
   color: var(--text-muted);
 }
+
+/* ==========================================================================
+   前期內容：波次里程碑 + 區域鎖定懸賞
+   ========================================================================== */
+.zone-milestones {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 2px 0 6px;
+}
+
+.zone-milestones > small {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  margin-right: 2px;
+}
+
+.zone-ms-chip {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px dashed rgba(235, 199, 125, 0.45);
+  background: rgba(40, 32, 18, 0.4);
+  color: var(--gold);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.zone-ms-chip.done {
+  border-style: solid;
+  border-color: rgba(110, 231, 168, 0.5);
+  background: rgba(16, 40, 32, 0.45);
+  color: var(--emerald);
+}
+
+.quest-card.locked,
+.bounty-card.locked {
+  opacity: 0.6;
+}
+
+.quest-lock-note {
+  margin: 2px 0 4px;
+  font-size: 10.5px;
+  color: var(--gold-strong);
+}

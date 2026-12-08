@@ -74,6 +74,10 @@ const SPRITE_CONFIG = {
   archer: { size: 80, anchorX: 0.5, anchorY: 0.84 },
   warden: { size: 96, anchorX: 0.5, anchorY: 0.78 },
   turret: { size: 70, anchorX: 0.5, anchorY: 0.6 },
+  spore_nest: { size: 82, anchorX: 0.5, anchorY: 0.8 },
+  bomber: { size: 74, anchorX: 0.5, anchorY: 0.84 },
+  sniper: { size: 82, anchorX: 0.5, anchorY: 0.84 },
+  charger: { size: 92, anchorX: 0.5, anchorY: 0.84 },
 }
 
 const SHRINE_DEFAULTS = {

@@ -965,8 +965,11 @@ export default function App() {
                   {quests.map((q) => {
                     const done = !q.claimed && q.progress >= q.goal
                     const pct = Math.min(100, (q.progress / Math.max(1, q.goal)) * 100)
+                    const lockedZone = q.unlockZoneId && !hud.zoneProgress?.[q.unlockZoneId]?.unlocked
+                      ? EXPLORE_ZONES.find((z) => z.id === q.unlockZoneId)
+                      : null
                     return (
-                      <div key={q.id} className={`quest-card ${done ? 'completed' : ''}`}>
+                      <div key={q.id} className={`quest-card ${done ? 'completed' : ''} ${lockedZone ? 'locked' : ''}`}>
                         <div className="quest-top">
                           <b>
                             {q.title} · T{q.tier || 1}
@@ -976,6 +979,7 @@ export default function App() {
                           </span>
                         </div>
                         <p className="quest-desc">{q.desc}</p>
+                        {lockedZone && <p className="quest-lock-note">🔒 解鎖「{lockedZone.name}」後開放</p>}
                         <div className="quest-bar">
                           <i style={{ width: `${pct}%` }} />
                         </div>

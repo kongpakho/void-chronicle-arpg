@@ -84,6 +84,42 @@ Use the attached image as the character reference. Draw the SAME character: same
 | `warden_attack.png` | 前綴 + `Pose: casting a protective shield. Staff thrust forward toward the viewer, a translucent teal hexagonal barrier blooming from the crystal, robe billowing outward.` |
 | `warden_hurt.png` | 前綴 + `Pose: hit. The priest jerks backward, staff knocked aside, mask cracked with teal light leaking, runes scattered.` |
 
+## 前期新怪物（第 1～2 區）
+
+這 4 種目前借用其他怪物的圖並換色（`src/game/render/poses.js` 的 `KIND_FALLBACK`），補上底圖後就會自動改用。底圖不要附參考圖；姿勢圖用新底圖當參考，並貼上共用前綴。
+
+### 孢囊巢 spore_nest（不會移動，會孵出小爬獸，正面）
+
+| 檔名 | 提示詞 |
+|---|---|
+| `spore_nest.png` | `Game sprite, bold clean dark ink outlines, cel-shaded, glossy highlights, dark sci-fi fantasy style. A pulsing alien spore nest rooted in the ground: a bulbous violet organic sac covered in dark chitin plates, with glowing magenta egg pods and thin crystal veins, a few small claws twitching inside half-open pods. Front view, low and wide. Full body, centered, about 8% margin, nothing cropped. Transparent background (if not possible: flat pure white #FFFFFF). No ground shadow, no text. Square 1:1.` |
+| `spore_nest_windup.png` | 前綴 + `Pose: about to hatch. The sac swells larger, the egg pods glow bright magenta and bulge outward, cracks of light across the chitin plates.` |
+| `spore_nest_attack.png` | 前綴 + `Pose: hatching. One pod bursts open at the top with a puff of violet spores, the sac contracting.` |
+| `spore_nest_hurt.png` | 前綴 + `Pose: hit. The sac caves in on one side, plates cracked, a pod deflated, violet fluid sparks.` |
+
+### 爆裂爬獸 bomber（衝過來自爆，面向右）
+
+| 檔名 | 提示詞 |
+|---|---|
+| `bomber.png` | `Game sprite, bold clean dark ink outlines, cel-shaded, glossy highlights, dark sci-fi fantasy style. A small fast insect creature with a swollen glowing orange abdomen full of unstable energy, dark charcoal chitin legs, cracked shell leaking orange light, tiny angry red eyes. Running pose, three-quarter view facing right. Full body, centered, about 8% margin, nothing cropped. Transparent background (if not possible: flat pure white #FFFFFF). No ground shadow, no text. Square 1:1.` |
+| `bomber_windup.png` | 前綴 + `Pose: fuse lit. The creature stops and crouches, abdomen swelling and glowing white-hot orange, cracks widening, legs braced.` |
+
+### 斷層狙擊手 sniper（遠距離光束，面向右）
+
+| 檔名 | 提示詞 |
+|---|---|
+| `sniper.png` | `Game sprite, bold clean dark ink outlines, cel-shaded, glossy highlights, dark sci-fi fantasy style. A tall thin void marksman: pale cyan crystal armor plates over a dark navy body, a long crystal rifle-like lance with a glowing cyan lens, a visor with a single targeting eye. Standing, three-quarter view facing right. Full body, centered, about 8% margin, nothing cropped. Transparent background (if not possible: flat pure white #FFFFFF). No ground shadow, no text. Square 1:1.` |
+| `sniper_windup.png` | 前綴 + `Pose: aiming. Kneeling on one knee, lance leveled to the right at shoulder height, the lens glowing bright cyan, visor eye narrowed.` |
+| `sniper_attack.png` | 前綴 + `Pose: firing. Lance recoiling backward, a bright cyan flash at the lens tip only (no beam in the image).` |
+
+### 裂地衝鋒者 charger（直線衝鋒、撞牆暈眩，面向右）
+
+| 檔名 | 提示詞 |
+|---|---|
+| `charger.png` | `Game sprite, bold clean dark ink outlines, cel-shaded, glossy highlights, dark sci-fi fantasy style. A heavy armored beast like a rhino crossed with a beetle: thick burnt-orange and black armor plates, a huge crystal ram horn on the head, glowing amber cracks along the back, short powerful legs. Standing, three-quarter view facing right. Full body, centered, about 8% margin, nothing cropped. Transparent background (if not possible: flat pure white #FFFFFF). No ground shadow, no text. Square 1:1.` |
+| `charger_windup.png` | 前綴 + `Pose: preparing to charge. Head lowered with the horn pointed right, front legs scraping the ground, back arched, amber cracks glowing brighter.` |
+| `charger_hurt.png` | 前綴 + `Pose: dazed after hitting a wall. Head tilted down and to the side, horn chipped, legs wobbly, small stars of light circling above the head.` |
+
 ## 檢查清單
 
 - [ ] 角色大小、方向和原圖一致（換姿勢時不會忽大忽小、左右翻轉）

@@ -15,6 +15,7 @@ import SaveManager from './SaveManager.jsx'
 import {
   BLESSINGS,
   EQUIP_SLOTS,
+  EXPLORE_WAVE_MILESTONES,
   EXPLORE_ZONES,
   GEAR_SETS,
   GEAR_SET_LIST,
@@ -691,6 +692,23 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                             <small className="zone-afk-hint">
                               {isAfkZone ? '⟳ 上次在此掛機 · ' : ''}進入後按 T 開啟自動戰鬥即可掛機刷素材
                             </small>
+
+                            <div className="zone-milestones" aria-label="波次里程碑">
+                              <small>首次清除波次獎勵</small>
+                              {EXPLORE_WAVE_MILESTONES.map((ms) => {
+                                const got = Array.isArray(prog?.milestones) && prog.milestones.includes(ms.wave)
+                                const reward = `◆${(ms.crystalsPerTier * zone.tier).toLocaleString()}＋${ms.rarity === 'legendary' ? '傳說' : '史詩'}套裝${ms.skillPoints ? `＋${ms.skillPoints} 技能點` : ''}`
+                                return (
+                                  <span
+                                    key={ms.wave}
+                                    className={`zone-ms-chip ${got ? 'done' : ''}`}
+                                    title={got ? `已領取：${reward}` : `首次清除第 ${ms.wave} 波：${reward}`}
+                                  >
+                                    第 {ms.wave} 波 {got ? '✓' : reward}
+                                  </span>
+                                )
+                              })}
+                            </div>
 
                             <div className={`zone-boss-box ${bossCleared ? 'cleared' : ''}`}>
                               <div className="zone-boss-head">
@@ -2291,8 +2309,11 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                 {quests.map((q) => {
                   const done = !q.claimed && q.progress >= q.goal
                   const pct = Math.min(100, (q.progress / Math.max(1, q.goal)) * 100)
+                  const lockedZone = q.unlockZoneId && !hud.zoneProgress?.[q.unlockZoneId]?.unlocked
+                    ? EXPLORE_ZONES.find((z) => z.id === q.unlockZoneId)
+                    : null
                   return (
-                    <article key={q.id} className={`bounty-card ${done ? 'completed' : ''}`}>
+                    <article key={q.id} className={`bounty-card ${done ? 'completed' : ''} ${lockedZone ? 'locked' : ''}`}>
                       <div className="bounty-card-top">
                         <span className="bounty-tier-chip">TIER {q.tier || 1}</span>
                         <b>{q.title}</b>
@@ -2301,6 +2322,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                         </span>
                       </div>
                       <p>{q.desc}</p>
+                      {lockedZone && <p className="quest-lock-note">🔒 解鎖「{lockedZone.name}」後開放</p>}
                       <div className="quest-bar">
                         <i style={{ width: `${pct}%` }} />
                       </div>

@@ -168,8 +168,11 @@ export const EXPLORE_ZONES = [
     qualityLabel: '全套裝 · 普通～史詩（低傳說率）',
     qualityColor: '#5ed8ff',
     color: '#9f75ff',
-    desc: '裂界邊緣地帶，出沒爬獸與獵犬；全系列 8 大套裝皆可掉落，適合初期開荒與部位強化起步。',
-    mobs: ['crawler', 'hound', 'archer'],
+    desc: '裂界邊緣地帶，出沒爬獸、獵犬與會自爆的爆裂爬獸，孢囊巢不斷孵出幼獸；全系列 8 大套裝皆可掉落，適合初期開荒與部位強化起步。',
+    mobs: ['crawler', 'hound', 'archer', 'bomber'],
+    // early content: extra spawns on normal waves + wave events (EXPLORE_WAVE_EVENTS)
+    specialMobs: [{ kind: 'spore_nest', chance: 0.4, minWave: 2 }],
+    waveEvents: ['ambush', 'nest_cluster', 'imp_rush', 'elite_duo'],
     bossId: 'forgelord',
     goldBonus: 1.0,
     dropTier: 1,
@@ -191,8 +194,10 @@ export const EXPLORE_ZONES = [
     qualityLabel: '全套裝 · T3 史詩為主（傳說 10% / 開放神話）',
     qualityColor: '#c47dff',
     color: '#5bc7ff',
-    desc: '充斥殘響守衛與護盾菁英的高壓遺跡，全套裝掉落品質躍升至 T3 並開放高機率傳說與神話。',
-    mobs: ['hound', 'guardian', 'archer'],
+    desc: '殘響守衛、遠距狙擊與撞牆衝鋒者盤據的高壓遺跡，全套裝掉落品質躍升至 T3 並開放高機率傳說與神話。',
+    mobs: ['hound', 'guardian', 'charger', 'sniper'],
+    specialMobs: [{ kind: 'archer', chance: 0.45, minWave: 1 }],
+    waveEvents: ['ambush', 'charge_line', 'imp_rush', 'elite_duo'],
     bossId: 'arbiter',
     goldBonus: 1.05,
     dropTier: 3,
@@ -2036,6 +2041,60 @@ export const INITIAL_QUESTS = [
     tier: 1,
     claimed: false,
   },
+  // ---- early content bounties ----
+  {
+    id: 'break_nest',
+    title: '懸賞｜孢囊清除',
+    desc: '在紫曜外圍荒野擊破孢囊巢，阻止幼獸繼續孵化。',
+    goal: 3,
+    progress: 0,
+    rewardGold: 1800,
+    rewardCrystals: 260,
+    rewardCores: 0,
+    rewardExp: 1300,
+    tier: 1,
+    claimed: false,
+  },
+  {
+    id: 'wave_push',
+    title: '推進｜深入邊境',
+    desc: '在任一探索區清除第 10 波（含）以後的波次。',
+    goal: 3,
+    progress: 0,
+    rewardGold: 2400,
+    rewardCrystals: 340,
+    rewardCores: 1,
+    rewardExp: 1700,
+    tier: 1,
+    claimed: false,
+  },
+  {
+    id: 'flawless_elite',
+    title: '試煉｜無傷菁英',
+    desc: '區域菁英出現後，在完全不受到傷害的情況下擊敗它。',
+    goal: 1,
+    progress: 0,
+    rewardGold: 2600,
+    rewardCrystals: 380,
+    rewardCores: 1,
+    rewardExp: 1800,
+    tier: 1,
+    claimed: false,
+  },
+  {
+    id: 'punish_charger',
+    title: '試煉｜破綻反擊',
+    desc: '在裂地衝鋒者撞牆暈眩時擊中它（每次暈眩計 1 次）。',
+    goal: 3,
+    progress: 0,
+    rewardGold: 3000,
+    rewardCrystals: 420,
+    rewardCores: 1,
+    rewardExp: 2000,
+    tier: 1,
+    claimed: false,
+    unlockZoneId: 'frontier_azure',
+  },
 ]
 
 // Grounded Mob Templates tuned for real combat tension (3-5 hits for mobs, real threat from Elites & Bosses!)
@@ -2131,6 +2190,63 @@ export const MOB_TEMPLATES = {
     gold: 140,
     crystals: 28,
   },
+  // ---- early content (zones 1-2) ----
+  // 孢囊巢: stationary, hatches small crawlers until destroyed (teaches target priority)
+  spore_nest: {
+    name: '孢囊巢',
+    kind: 'spore_nest',
+    color: '#b45cff',
+    baseHp: 520,
+    baseAtk: 12,
+    speed: 0,
+    preferredDist: 0,
+    radius: 4.8,
+    exp: 30,
+    gold: 26,
+    crystals: 5,
+  },
+  // 爆裂爬獸: rushes in, lights a 1 s fuse circle, then explodes (hurts other mobs too)
+  bomber: {
+    name: '爆裂爬獸',
+    kind: 'bomber',
+    color: '#ff7a3d',
+    baseHp: 150,
+    baseAtk: 30,
+    speed: 16.5,
+    preferredDist: 4,
+    radius: 3.2,
+    exp: 16,
+    gold: 14,
+    crystals: 3,
+  },
+  // 斷層狙擊手: keeps its distance, long aim line then a piercing beam (step off the line)
+  sniper: {
+    name: '斷層狙擊手',
+    kind: 'sniper',
+    color: '#7ff0ff',
+    baseHp: 210,
+    baseAtk: 32,
+    speed: 11,
+    preferredDist: 30,
+    radius: 3.3,
+    exp: 26,
+    gold: 24,
+    crystals: 5,
+  },
+  // 裂地衝鋒者: telegraphed charge to the wall, then dazed and vulnerable (punish window)
+  charger: {
+    name: '裂地衝鋒者',
+    kind: 'charger',
+    color: '#ff9d4a',
+    baseHp: 480,
+    baseAtk: 42,
+    speed: 9.2,
+    preferredDist: 18,
+    radius: 4.4,
+    exp: 40,
+    gold: 38,
+    crystals: 8,
+  },
 }
 
 // ============================================================================
@@ -2165,6 +2281,10 @@ export const MOB_ATTACKS = {
     brokenDuration: 4, brokenDmgTaken: 1.5, brokenUltBonus: 1.5,
     enrageAt: 150, enrageAtk: 1.4, enragePatternCd: 0.75,
   },
+  spore_nest: { firstSpawn: 2.5, spawnCd: 6.0, maxChildren: 3, childHpMult: 0.45, childScale: 0.7 },
+  bomber: { trigger: 6.5, windup: 1.0, radius: 7.5, dmg: 2.2, mobDmgPct: 0.35 },
+  sniper: { windup: 1.35, cd: 3.8, trigger: 48, length: 64, width: 3.4, dmg: 1.9, retreatDist: 18 },
+  charger: { windup: 1.1, cd: 4.2, trigger: 38, width: 5.4, dmg: 1.6, stunOnWall: 1.5, stunDmgTaken: 1.5 },
   // Auto-battle (AFK) reaction: how long it stands in a telegraph before stepping out
   autoReaction: 0.25,
   autoDashChance: 0.5,
@@ -2172,6 +2292,28 @@ export const MOB_ATTACKS = {
   hitStop: 0.065,
   hitStopScale: 0.05,
 }
+
+// ============================================================================
+// Early content: explore wave events + first-time wave milestones
+// ============================================================================
+// Zones list their events in EXPLORE_ZONES[].waveEvents; from WAVE_EVENT_TUNING.minWave on, a normal
+// (non-elite) wave turns into an event with WAVE_EVENT_TUNING.chance.
+export const EXPLORE_WAVE_EVENTS = {
+  ambush: { id: 'ambush', name: '伏擊', desc: '異獸從四面八方包圍上來！', color: '#ff7a95' },
+  nest_cluster: { id: 'nest_cluster', name: '孢囊巢穴', desc: '兩座孢囊巢正在孵化，先拆巢！', color: '#b45cff' },
+  imp_rush: { id: 'imp_rush', name: '星盜潮', desc: '一群虛空星盜帶著秘寶出沒！', color: '#ffd670' },
+  elite_duo: { id: 'elite_duo', name: '菁英雙人組', desc: '兩隻帶詞綴的菁英聯手出擊！', color: '#ffad5c' },
+  charge_line: { id: 'charge_line', name: '衝鋒陣列', desc: '裂地衝鋒者列陣衝來，閃開後趁暈眩反擊！', color: '#ff9d4a' },
+}
+export const WAVE_EVENT_TUNING = { minWave: 4, chance: 0.3 }
+
+// First time a zone's wave N is cleared: crystals (× zone tier), one guaranteed set item, maybe a skill point.
+// Clearing any later wave also pays out milestones that were skipped (e.g. saves that resume past wave 10).
+export const EXPLORE_WAVE_MILESTONES = [
+  { wave: 5, crystalsPerTier: 120, rarity: 'epic', skillPoints: 0 },
+  { wave: 10, crystalsPerTier: 260, rarity: 'legendary', skillPoints: 0 },
+  { wave: 15, crystalsPerTier: 450, rarity: 'legendary', skillPoints: 1 },
+]
 
 // Fake MMO allies were removed in v4 (single-player). Kept as an empty export for compatibility.
 export const ALLY_CONFIGS = []
