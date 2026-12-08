@@ -4641,3 +4641,396 @@
     padding: 6px 12px;
   }
 }
+
+/* ==========================================================================
+   Skills v6 phase C: Dual Rune Slots, Ranking & Clear-Summary Rune Drops
+   ========================================================================== */
+
+.loadout-rune-dots {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.loadout-rune-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rune-color, var(--cyan));
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 6px var(--rune-color, var(--cyan));
+}
+
+.skill-card-runes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.skill-rune-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rune-color, #b680ff) 52%, transparent);
+  background: color-mix(in srgb, var(--rune-color, #b680ff) 14%, rgba(14, 15, 32, 0.88));
+  color: color-mix(in srgb, var(--rune-color, #d49cff) 82%, #ffffff);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.skill-rune-mini-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--rune-color, #d49cff);
+  box-shadow: 0 0 5px var(--rune-color, #d49cff);
+}
+
+.dual-rune-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(110, 102, 160, 0.28);
+}
+
+.dual-rune-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dual-rune-head b {
+  font-size: 12px;
+  color: var(--gold-strong);
+  letter-spacing: 0.04em;
+}
+
+.dual-rune-slots-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dual-rune-slot-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.dual-rune-slot-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(114, 106, 164, 0.44);
+  background: linear-gradient(155deg, rgba(28, 29, 58, 0.92), rgba(14, 15, 32, 0.96));
+  color: var(--text-main);
+  text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.dual-rune-slot-wrap.filled .dual-rune-slot-btn {
+  padding-right: 28px;
+}
+
+.dual-rune-slot-btn:hover {
+  border-color: color-mix(in srgb, var(--rune-color, var(--cyan)) 70%, transparent);
+}
+
+.dual-rune-slot-btn.empty {
+  border-style: dashed;
+}
+
+.dual-rune-slot-btn.filled {
+  border-color: color-mix(in srgb, var(--rune-color, var(--gold)) 58%, transparent);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--rune-color, var(--gold)) 15%, rgba(28, 29, 58, 0.94)),
+    rgba(13, 14, 30, 0.97)
+  );
+}
+
+.dual-rune-slot-btn.open {
+  border-color: var(--rune-color, var(--gold-strong));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--rune-color, var(--gold-strong)) 70%, transparent),
+    0 0 14px color-mix(in srgb, var(--rune-color, var(--gold-strong)) 24%, transparent);
+}
+
+.dual-rune-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.dual-rune-slot-chevron {
+  font-size: 11px;
+  color: var(--gold-strong);
+}
+
+.dual-rune-slot-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dual-rune-slot-icon {
+  flex: none;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--rune-color, var(--gold-strong));
+  text-shadow: 0 0 8px color-mix(in srgb, var(--rune-color, var(--gold)) 65%, transparent);
+}
+
+.dual-rune-slot-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fff3da;
+}
+
+.dual-rune-slot-rank {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rune-color, var(--gold)) 45%, transparent);
+  background: rgba(10, 12, 26, 0.78);
+  color: var(--gold-strong);
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dual-rune-slot-empty {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.dual-rune-slot-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 138, 168, 0.55);
+  background: rgba(44, 14, 28, 0.92);
+  color: #ff9cb0;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.dual-rune-slot-x:hover {
+  border-color: #ff9cb0;
+  background: rgba(82, 24, 46, 0.96);
+}
+
+.dual-rune-global-note {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.dual-rune-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(102, 94, 148, 0.34);
+  background: rgba(9, 11, 24, 0.72);
+}
+
+.dual-rune-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cyan);
+}
+
+.rune-card-head {
+  flex-wrap: wrap;
+}
+
+.rune-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rune-card-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.rune-card-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.rune-tag-pill {
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(12, 14, 28, 0.8);
+  color: var(--text-muted);
+}
+
+.rune-rank-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--font-num);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rune-rank-badge.rank-1 {
+  border: 1px solid rgba(106, 230, 247, 0.48);
+  background: rgba(16, 44, 58, 0.75);
+  color: var(--cyan);
+}
+
+.rune-rank-badge.rank-2 {
+  border: 1px solid rgba(182, 128, 255, 0.55);
+  background: rgba(44, 24, 68, 0.78);
+  color: #ddb8ff;
+}
+
+.rune-rank-badge.rank-3 {
+  border: 1px solid rgba(255, 214, 112, 0.68);
+  background: linear-gradient(135deg, rgba(78, 56, 22, 0.88), rgba(44, 28, 42, 0.9));
+  color: var(--gold-strong);
+  box-shadow: 0 0 8px rgba(255, 214, 112, 0.2);
+}
+
+.rune-rank-badge.locked {
+  border: 1px solid rgba(130, 124, 168, 0.35);
+  background: rgba(18, 20, 38, 0.8);
+  color: var(--text-dim);
+}
+
+.rune-source-hint {
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px dashed rgba(114, 106, 164, 0.38);
+  background: rgba(16, 18, 36, 0.72);
+  font-size: 10px;
+  line-height: 1.35;
+  color: #b7b0d6;
+}
+
+.rune-action-btn.locked {
+  border-color: rgba(112, 102, 158, 0.34);
+  background: rgba(18, 19, 38, 0.78);
+  color: var(--text-dim);
+}
+
+/* Hotbar dual-rune dots */
+.skill-rune-dots {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.skill-rune-dot-item {
+  display: block;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: var(--rune-color, var(--cyan));
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 0 7px var(--rune-color, var(--cyan));
+}
+
+/* Clear-summary rune drop banner */
+.result-rune-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--rune-color, #d49cff) 62%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--rune-color, #d49cff) 18%, rgba(16, 18, 38, 0.94)),
+    rgba(12, 13, 28, 0.95)
+  );
+  box-shadow: 0 0 16px color-mix(in srgb, var(--rune-color, #d49cff) 22%, transparent);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.draft-header .result-rune-drop {
+  margin: 10px auto 0;
+  max-width: 420px;
+}
+
+.result-rune-drop b {
+  color: color-mix(in srgb, var(--rune-color, #ffd989) 75%, #ffffff);
+  font-weight: 700;
+}
+
+.result-rune-drop.overflow {
+  border-color: rgba(106, 230, 247, 0.62);
+}
+
+.result-rune-drop.overflow b {
+  color: var(--cyan);
+}
+
+.result-rune-slot-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rune-color, #d49cff) 55%, transparent);
+  background: rgba(10, 12, 26, 0.85);
+  color: var(--rune-color, #d49cff);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .dual-rune-slots-strip {
+    grid-template-columns: 1fr;
+  }
+}

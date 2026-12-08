@@ -1,5 +1,6 @@
-// Skills v6 phase B visuals (docs/SKILLS_V6.md section 14 B3):
-// whirl, pierce, delayed meteor, parry stance / success, decoy ring, chain-lightning nodes.
+// Skills v6 phase B & C visuals (docs/SKILLS_V6.md section 14 B3 + Dual Rune VFX):
+// whirl, pierce, delayed meteor, parry stance / success, decoy ring, chain-lightning nodes,
+// whirlwind_slash, aftershock, guard_burst, support_share, guardian_summon taunt aura.
 // Pure drawing helpers; PixiArena.jsx decides when to call them. Every field is read
 // defensively: a missing field means "draw less", never a crash.
 import { clamp } from '../constants'
@@ -46,6 +47,19 @@ function fillBlade(g, ix, iy, tx, ty, halfW, color, alpha) {
   const mx = ix + dx * 0.4
   const my = iy + dy * 0.4
   fillQuad(g, ix, iy, mx + nx, my + ny, tx, ty, mx - nx, my - ny, color, alpha)
+}
+
+function fillDiamond(g, cx, cy, rx, ry, color, alpha) {
+  if (alpha <= 0.005 || rx <= 0 || ry <= 0) return
+  fillQuad(g, cx, cy - ry, cx + rx, cy, cx, cy + ry, cx - rx, cy, color, alpha)
+}
+
+// Resolves elapsed/age time defensively for timed fx objects.
+export function vfxAge(fx, progress) {
+  if (isNum(fx?.age)) return fx.age
+  if (isNum(fx?.elapsed)) return fx.elapsed
+  const dur = isNum(fx?.duration) && fx.duration > 0 ? fx.duration : 1
+  return clamp(progress) * dur
 }
 
 // ---------------------------------------------------------------------------
@@ -452,4 +466,290 @@ export function drawChainNode(g, x, y, sf, progress, color, big) {
   drawEllipseOutline(g, x, y, r * (0.7 + progress * 0.9), r * (0.7 + progress * 0.9) * 0.62, color, 2 * sf, e * 0.85)
   g.circle(x, y, r * 0.38).fill({ color: 0xffffff, alpha: e * 0.9 })
   drawFourPointStar(g, x, y, r * 1.4 * e, r * 0.32, progress * 5, '#e8fbff', e * 0.85)
+}
+
+// ---------------------------------------------------------------------------
+// 旋風斬 whirlwind_slash: 360-degree full-circle slash ring (twin sweeping arcs + glints)
+// ---------------------------------------------------------------------------
+export function drawWhirlwindSlash(g, p, rx, ry, sf, progress, time, color, seed = 0) {
+  if (!isNum(p?.x) || !isNum(p?.y)) return
+  const prog = clamp(progress)
+  const fade = Math.pow(clamp(1 - prog), 0.85) * clamp(prog * 10, 0.25, 1)
+  if (fade <= 0.01) return
+
+  const col = color || '#7deeff'
+  const R = Math.max(28 * sf, (isNum(rx) ? rx : 48 * sf) * (0.76 + prog * 0.34))
+  const Ry = Math.max(15 * sf, (isNum(ry) ? ry : 24 * sf) * (0.76 + prog * 0.34))
+  const cy = p.y - 20 * sf
+  const baseAngle = prog * TAU * 1.4 + seed
+
+  // Ground slash ring
+  drawEllipseOutline(g, p.x, p.y, R * 0.96, Ry * 0.96, col, 2.2 * sf, 0.45 * fade)
+  drawSegmentedArc(g, p.x, p.y, R * 0.78, Ry * 0.78, -prog * 4 + seed, -prog * 4 + seed + TAU, '#ffffff', 1.2 * sf, 0.35 * fade, 14)
+
+  // Sweeping twin 360-degree arcs at body height
+  for (let k = 0; k < 2; k += 1) {
+    const a = baseAngle + k * Math.PI
+    drawCrescentArc(g, p.x, cy, R * 1.02, Ry * 1.02, a - 2.35, a, 0.72, col, 0.52 * fade, 14)
+    drawCrescentArc(g, p.x, cy, R * 0.98, Ry * 0.98, a - 1.5, a, 0.86, '#ffffff', 0.88 * fade, 12)
+    strokeArc(g, p.x, cy, R * 0.9, Ry * 0.9, a - 2.8, a - 0.1, col, 3.4 * sf, 0.55 * fade, 10)
+
+    const cosA = Math.cos(a)
+    const sinA = Math.sin(a)
+    const tipX = p.x + cosA * R * 1.04
+    const tipY = cy + sinA * Ry * 1.04
+    fillBlade(g, p.x + cosA * R * 0.42, cy + sinA * Ry * 0.42, tipX, tipY, 4.8 * sf, '#ffffff', 0.92 * fade)
+    fillBlade(g, p.x + cosA * R * 0.48, cy + sinA * Ry * 0.48, tipX, tipY, 6.4 * sf, col, 0.4 * fade)
+    drawFourPointStar(g, tipX, tipY, 11 * sf * fade, 2.8 * sf, a * 2 + time * 4, '#ffffff', 0.95 * fade)
+  }
+
+  // Radial blade glints
+  for (let k = 0; k < 6; k += 1) {
+    const ga = baseAngle * 0.5 + (k * TAU) / 6 + hashNoise(k * 3.7 + seed) * 0.18
+    const r0 = 0.58 + (k % 2) * 0.12
+    const r1 = 1.1 + (k % 3) * 0.06
+    const cosG = Math.cos(ga)
+    const sinG = Math.sin(ga)
+    strokeLine(
+      g,
+      p.x + cosG * R * r0,
+      cy + sinG * Ry * r0,
+      p.x + cosG * R * r1,
+      cy + sinG * Ry * r1,
+      k % 2 === 0 ? '#ffffff' : col,
+      (k % 2 === 0 ? 2.2 : 1.6) * sf,
+      0.75 * fade
+    )
+  }
+}
+
+export function drawWhirlwindSlashGlow(g, p, rx, sf, progress, color) {
+  if (!isNum(p?.x) || !isNum(p?.y)) return
+  const fade = Math.sin(clamp(progress) * Math.PI)
+  if (fade <= 0.01) return
+  drawAdditiveGlow(g, p.x, p.y - 20 * sf, Math.max(46 * sf, (isNum(rx) ? rx : 44 * sf) * 1.05), color || '#7deeff', 0.34 * fade)
+}
+
+// ---------------------------------------------------------------------------
+// 餘震 aftershock: delayed purple/gold telegraph ring -> expanding double-ring shockwave + diamond sparks
+// ---------------------------------------------------------------------------
+const _afterPh = { waiting: false, charge: 0, burst: 0 }
+
+function aftershockPhase(fx, progress) {
+  const delay = isNum(fx?.delay) && fx.delay > 0 ? fx.delay : 0
+  const dur = isNum(fx?.duration) && fx.duration > 0 ? fx.duration : delay + 0.45
+  const age = vfxAge(fx, progress)
+  if (delay > 0 && age < delay) {
+    _afterPh.waiting = true
+    _afterPh.charge = clamp(age / delay)
+    _afterPh.burst = 0
+  } else {
+    const span = dur - delay
+    _afterPh.waiting = false
+    _afterPh.charge = 1
+    _afterPh.burst = delay > 0 ? clamp((age - delay) / (span > 0.05 ? span : 0.45)) : clamp(progress)
+  }
+  return _afterPh
+}
+
+export function drawAftershock(g, fx, p, w, h, sf, progress, time, seed = 0) {
+  if (!isNum(p?.x) || !isNum(p?.y)) return
+  const col = fx?.color || '#d49cff'
+  const rWorld = isNum(fx?.radius) && fx.radius > 0 ? fx.radius : 12
+  const rxBase = Math.max(28 * sf, (rWorld / 100) * w)
+  const ryBase = Math.max(14 * sf, (rWorld / 100) * h)
+  const ph = aftershockPhase(fx, progress)
+
+  if (ph.waiting) {
+    const c = ph.charge
+    const pulse = 0.5 + 0.5 * Math.sin(time * (10 + c * 18))
+    g.ellipse(p.x, p.y, rxBase, ryBase).fill({ color: parseColor(col), alpha: 0.07 + 0.1 * c })
+    // Pulsing purple & gold dashed telegraph rings
+    drawSegmentedArc(g, p.x, p.y, rxBase, ryBase, time * 2.2, time * 2.2 + TAU, col, (2.2 + 0.6 * pulse) * sf, 0.55 + 0.35 * pulse, 20)
+    drawSegmentedArc(g, p.x, p.y, rxBase * 0.88, ryBase * 0.88, -time * 2.8, -time * 2.8 + TAU, '#ffd870', 1.6 * sf, 0.45 + 0.4 * c, 16)
+    // Shrinking inner charge circle
+    const shrink = Math.max(0.08, 1 - c)
+    drawEllipseOutline(g, p.x, p.y, rxBase * shrink, ryBase * shrink, c > 0.72 ? '#fff0b8' : '#ffd870', (2.0 + 1.2 * c) * sf, 0.65 + 0.35 * pulse)
+    drawFourPointStar(g, p.x, p.y, (7 + 9 * c) * sf, 2 * sf, time * 3, '#f3dcff', 0.45 + 0.5 * c)
+    return
+  }
+
+  const bp = ph.burst
+  const ease = 1 - Math.pow(1 - bp, 3)
+  const fade = clamp(1 - bp * 1.08)
+  if (fade <= 0.01) return
+
+  // Expanding double-ring aftershock shockwave
+  drawEllipseOutline(g, p.x, p.y, rxBase * (0.22 + ease * 0.92), ryBase * (0.22 + ease * 0.92), col, (3.6 - bp * 1.4) * sf, fade * 0.95)
+  drawEllipseOutline(g, p.x, p.y, rxBase * (0.14 + ease * 0.72), ryBase * (0.14 + ease * 0.72), '#ffd870', (2.4 - bp * 0.8) * sf, fade * 0.88)
+  drawSegmentedArc(g, p.x, p.y, rxBase * (0.28 + ease * 0.85), ryBase * (0.28 + ease * 0.85), bp * 2.4, bp * 2.4 + TAU, '#ffffff', 1.6 * sf, fade * 0.7, 16)
+  drawFourPointStar(g, p.x, p.y, 26 * sf * fade, 5 * sf, bp * 2.5, '#f6e4ff', fade)
+
+  // Radial diamond sparks
+  for (let k = 0; k < 8; k += 1) {
+    const a = (k * TAU) / 8 + hashNoise(k * 4.3 + seed) * 0.25
+    const distMul = 0.28 + ease * (0.68 + (hashNoise(k * 7.1 + seed) + 1) * 0.18)
+    const sx = p.x + Math.cos(a) * rxBase * distMul
+    const sy = p.y + Math.sin(a) * ryBase * distMul - bp * 16 * sf
+    const dSize = Math.max(0.5, 4.8 - bp * 2.6) * sf
+    fillDiamond(g, sx, sy, dSize * 0.72, dSize * 1.25, k % 2 === 0 ? '#ffd870' : col, fade * 0.92)
+  }
+}
+
+export function drawAftershockGlow(g, fx, fp, sf, progress) {
+  if (!isNum(fp?.x) || !isNum(fp?.y)) return
+  const col = fx?.color || '#d49cff'
+  const ph = aftershockPhase(fx, progress)
+  if (ph.waiting) {
+    drawAdditiveGlow(g, fp.x, fp.y, (26 + 28 * ph.charge) * sf, col, 0.16 + 0.18 * ph.charge)
+    return
+  }
+  const fade = Math.sin(clamp(ph.burst) * Math.PI)
+  if (fade > 0.01) {
+    drawAdditiveGlow(g, fp.x, fp.y, (46 + 48 * ph.burst) * sf, col, 0.45 * fade)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 護盾爆裂 guard_burst: golden/cyan hexagonal shield shatter burst + radial shards/sparks
+// ---------------------------------------------------------------------------
+export function drawGuardBurst(g, p, rx, ry, sf, progress, color, seed = 0) {
+  if (!isNum(p?.x) || !isNum(p?.y)) return
+  const prog = clamp(progress)
+  const ease = 1 - Math.pow(1 - prog, 3)
+  const fade = clamp(1 - prog * 1.05)
+  if (fade <= 0.01) return
+
+  const col = color || '#ffd166'
+  const R = Math.max(36 * sf, isNum(rx) ? rx : 52 * sf)
+  const Ry = Math.max(18 * sf, isNum(ry) ? ry : 26 * sf)
+  const cy = p.y - 22 * sf
+
+  drawEllipseOutline(g, p.x, p.y, R * (0.25 + ease * 0.85), Ry * (0.25 + ease * 0.85), col, 3.2 * sf * (1 - prog * 0.4), fade * 0.85)
+
+  // Shattering hexagonal shield perimeter (golden outer + cyan inner)
+  const hexRx = R * (0.28 + ease * 0.78)
+  const hexRy = R * 0.68 * (0.28 + ease * 0.78)
+  const rot = prog * 0.45
+  const shatter = ease * 10 * sf
+  for (let k = 0; k < 6; k += 1) {
+    const a0 = rot + (k * TAU) / 6
+    const a1 = rot + ((k + 1) * TAU) / 6
+    const mid = (a0 + a1) * 0.5
+    const ox = Math.cos(mid) * shatter
+    const oy = Math.sin(mid) * shatter * 0.68
+    strokeLine(
+      g,
+      p.x + Math.cos(a0) * hexRx + ox,
+      cy + Math.sin(a0) * hexRy + oy,
+      p.x + Math.cos(a1) * hexRx + ox,
+      cy + Math.sin(a1) * hexRy + oy,
+      col,
+      3.2 * sf * (1 - prog * 0.35),
+      fade * 0.95
+    )
+    strokeLine(
+      g,
+      p.x + Math.cos(a0) * hexRx * 0.82 + ox * 0.6,
+      cy + Math.sin(a0) * hexRy * 0.82 + oy * 0.6,
+      p.x + Math.cos(a1) * hexRx * 0.82 + ox * 0.6,
+      cy + Math.sin(a1) * hexRy * 0.82 + oy * 0.6,
+      '#6ceeff',
+      2.0 * sf,
+      fade * 0.88
+    )
+  }
+
+  // Radial shards & sparks
+  for (let k = 0; k < 10; k += 1) {
+    const a = (k * TAU) / 10 + hashNoise(k * 3.9 + seed) * 0.2
+    const spd = 0.75 + (hashNoise(k * 6.1 + seed) + 1) * 0.22
+    const d = 18 * sf + R * 0.95 * ease * spd
+    const cosA = Math.cos(a)
+    const sinA = Math.sin(a) * 0.65
+    const sx = p.x + cosA * d
+    const sy = cy + sinA * d
+    fillDiamond(g, sx, sy, 3.2 * sf * (1 - prog * 0.5), 5.6 * sf * (1 - prog * 0.4), k % 2 === 0 ? '#72ebff' : col, fade * 0.92)
+    strokeLine(g, p.x + cosA * d * 0.55, cy + sinA * d * 0.55, sx, sy, k % 3 === 0 ? '#ffffff' : '#72ebff', 1.8 * sf, fade * 0.75)
+  }
+
+  const starFade = Math.pow(clamp(1 - prog * 1.4), 1.5)
+  if (starFade > 0.02) {
+    drawFourPointStar(g, p.x, cy, 42 * sf * (0.4 + ease * 0.6), 6 * sf, prog * 2, '#fff6cc', starFade)
+  }
+}
+
+export function drawGuardBurstGlow(g, p, rx, sf, progress, color) {
+  if (!isNum(p?.x) || !isNum(p?.y)) return
+  const fade = Math.sin(clamp(progress) * Math.PI)
+  if (fade <= 0.01) return
+  const R = Math.max(46 * sf, isNum(rx) ? rx : 50 * sf)
+  drawAdditiveGlow(g, p.x, p.y - 22 * sf, R * 0.9, color || '#ffd166', 0.44 * fade)
+  drawAdditiveGlow(g, p.x, p.y - 22 * sf, R * 0.55, '#6ceeff', 0.3 * fade)
+}
+
+// ---------------------------------------------------------------------------
+// 連攜共鳴 support_share: glowing tether beam from hero (x1,y1) to summon (x2,y2) + 3 light motes
+// ---------------------------------------------------------------------------
+export function drawSupportShare(g, x1, y1, x2, y2, sf, progress, time, color) {
+  if (!isNum(x1) || !isNum(y1) || !isNum(x2) || !isNum(y2)) return
+  const fade = edgeFade(clamp(progress), 8, 4)
+  if (fade <= 0.01) return
+
+  const col = color || '#a8f0ff'
+  const ay = y1 - 18 * sf
+  const by = y2 - 16 * sf
+  const dx = x2 - x1
+  const dy = by - ay
+  const len = Math.max(1, Math.hypot(dx, dy))
+  const nx = -dy / len
+  const ny = dx / len
+
+  strokeLine(g, x1, ay, x2, by, col, 5.5 * sf, 0.28 * fade)
+  strokeLine(g, x1, ay, x2, by, col, 2.8 * sf, 0.68 * fade)
+  strokeLine(g, x1, ay, x2, by, '#ffffff', 1.3 * sf, 0.9 * fade)
+
+  drawEllipseOutline(g, x1, ay, 10 * sf, 5 * sf, col, 1.5 * sf, 0.55 * fade)
+  drawFourPointStar(g, x2, by, 10 * sf * fade, 2.5 * sf, time * 4, '#ffffff', 0.85 * fade)
+
+  for (let k = 0; k < 3; k += 1) {
+    const u = (progress * 1.45 + k / 3) % 1
+    const wave = Math.sin(u * Math.PI * 2 + time * 6 + k * 2.1) * 4 * sf * Math.sin(u * Math.PI)
+    const mx = x1 + dx * u + nx * wave
+    const my = ay + dy * u + ny * wave
+    const mAlpha = Math.sin(u * Math.PI) * fade
+    g.circle(mx, my, 4.2 * sf).fill({ color: parseColor(col), alpha: 0.45 * mAlpha })
+    g.circle(mx, my, 2.3 * sf).fill({ color: 0xffffff, alpha: 0.95 * mAlpha })
+  }
+}
+
+export function drawSupportShareGlow(g, x1, y1, x2, y2, sf, progress, color) {
+  if (!isNum(x1) || !isNum(y1) || !isNum(x2) || !isNum(y2)) return
+  const fade = edgeFade(clamp(progress), 8, 4)
+  if (fade <= 0.01) return
+  const col = color || '#a8f0ff'
+  drawAdditiveGlow(g, (x1 + x2) * 0.5, (y1 + y2) * 0.5 - 17 * sf, 28 * sf, col, 0.22 * fade)
+  drawAdditiveGlow(g, x2, y2 - 16 * sf, 24 * sf, col, 0.28 * fade)
+}
+
+// ---------------------------------------------------------------------------
+// 守護嘲諷 guardian_summon: pulsing cyan-blue shield/taunt ground ring around summon
+// ---------------------------------------------------------------------------
+export function drawGuardianAura(g, p, rx, ry, sf, time, alpha = 1) {
+  if (alpha <= 0.01 || !isNum(p?.x) || !isNum(p?.y)) return
+  const a = clamp(alpha)
+  const R = Math.max(24 * sf, isNum(rx) ? rx : 40 * sf)
+  const Ry = Math.max(11 * sf, isNum(ry) ? ry : R * 0.45)
+  const pulse = 0.5 + 0.5 * Math.sin(time * 4.2)
+
+  g.ellipse(p.x, p.y, R, Ry).fill({ color: 0x3aa8ff, alpha: (0.06 + 0.04 * pulse) * a })
+  drawEllipseOutline(g, p.x, p.y, R * (0.98 + 0.04 * pulse), Ry * (0.98 + 0.04 * pulse), '#5ce1ff', 1.8 * sf, (0.42 + 0.25 * pulse) * a)
+  drawSegmentedArc(g, p.x, p.y, R * 0.86, Ry * 0.86, time * 1.8, time * 1.8 + TAU, '#8ceeff', 1.6 * sf, (0.55 + 0.2 * pulse) * a, 12)
+
+  for (let k = 0; k < 4; k += 1) {
+    const ang = time * 0.9 + (k * Math.PI) / 2
+    const px = p.x + Math.cos(ang) * R * 0.96
+    const py = p.y + Math.sin(ang) * Ry * 0.96
+    fillDiamond(g, px, py, 3.2 * sf, 4.2 * sf, '#bfefff', (0.65 + 0.25 * pulse) * a)
+  }
 }

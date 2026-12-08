@@ -5,6 +5,7 @@ import {
   CORE_TALENT_MAP,
   DEFAULT_LOADOUT,
   DEFAULT_PRESETS,
+  DUAL_RUNE_MAP,
   EQUIP_SLOTS,
   EXPLORE_ZONES,
   GUILD_BUFFS,
@@ -16,6 +17,8 @@ import {
   PASSIVE_SLOT_COUNT,
   PRESET_NAME_MAX,
   PROMOTED_RUNES,
+  RUNE_LEGACY_MAP,
+  RUNE_MAX_RANK,
   SHOP_ITEMS,
   SKILL_LIBRARY,
   SKILL_MAP,
@@ -55,8 +58,81 @@ export function defaultZoneProgress() {
 }
 
 // ---------------------------------------------------------------------------
+// Dual rune helpers (skills v6 phase C)
+// ---------------------------------------------------------------------------
+
+export function emptyDualRunes() {
+  return Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, { form: null, effect: null }]))
+}
+
+export function cloneDualRunes(map) {
+  const out = emptyDualRunes()
+  if (!map || typeof map !== 'object') return out
+  for (const def of SKILL_LIBRARY) {
+    const entry = map[def.id]
+    if (entry && typeof entry === 'object') {
+      out[def.id] = { form: entry.form || null, effect: entry.effect || null }
+    }
+  }
+  return out
+}
+
+export function normalizeUnlockedDualRunes(rawDual, legacyUnlockedRunes) {
+  const out = {}
+  if (rawDual && typeof rawDual === 'object') {
+    for (const [id, rank] of Object.entries(rawDual)) {
+      const n = Math.floor(Number(rank))
+      if (DUAL_RUNE_MAP[id] && Number.isFinite(n) && n >= 1) {
+        out[id] = clamp(n, 1, RUNE_MAX_RANK)
+      }
+    }
+  }
+  if (legacyUnlockedRunes && typeof legacyUnlockedRunes === 'object') {
+    for (const list of Object.values(legacyUnlockedRunes)) {
+      if (!Array.isArray(list)) continue
+      for (const oldId of list) {
+        const mapped = RUNE_LEGACY_MAP[oldId]
+        if (mapped && DUAL_RUNE_MAP[mapped.id] && !out[mapped.id]) {
+          out[mapped.id] = 1
+        }
+      }
+    }
+  }
+  return out
+}
+
+export function normalizeSkillDualRunes(rawDual, legacySkillRunes, unlockedDual) {
+  const out = emptyDualRunes()
+  const hasNew = rawDual && typeof rawDual === 'object'
+  for (const def of SKILL_LIBRARY) {
+    let form = null
+    let effect = null
+    const entry = hasNew ? rawDual[def.id] : null
+    if (entry && typeof entry === 'object') {
+      const fDef = DUAL_RUNE_MAP[entry.form]
+      if (fDef && fDef.slot === 'form' && fDef.skillType === def.type && unlockedDual[fDef.id] >= 1) {
+        form = fDef.id
+      }
+      const eDef = DUAL_RUNE_MAP[entry.effect]
+      if (eDef && eDef.slot === 'effect' && unlockedDual[eDef.id] >= 1) {
+        effect = eDef.id
+      }
+    } else if (legacySkillRunes && typeof legacySkillRunes === 'object') {
+      const mapped = RUNE_LEGACY_MAP[legacySkillRunes[def.id]]
+      if (mapped && unlockedDual[mapped.id] >= 1) {
+        const rDef = DUAL_RUNE_MAP[mapped.id]
+        if (rDef && rDef.slot === 'form' && rDef.skillType === def.type) form = rDef.id
+        else if (rDef && rDef.slot === 'effect') effect = rDef.id
+      }
+    }
+    out[def.id] = { form, effect }
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
 // Loadout presets (pure helpers; the engine owns the live copy)
-// preset = { id, name, autoApply: 'explore' | 'combat' | null, loadout[5], skillRunes{}, passives[3], coreTalent }
+// preset = { id, name, autoApply: 'explore' | 'combat' | null, loadout[5], skillRunes{}, skillDualRunes{}, passives[3], coreTalent }
 // ---------------------------------------------------------------------------
 
 export function makePreset(id, name, autoApply, cfg) {
@@ -66,6 +142,7 @@ export function makePreset(id, name, autoApply, cfg) {
     autoApply: autoApply === 'explore' || autoApply === 'combat' ? autoApply : null,
     loadout: [...cfg.loadout],
     skillRunes: { ...cfg.skillRunes },
+    skillDualRunes: cloneDualRunes(cfg.skillDualRunes),
     passives: Array.from({ length: PASSIVE_SLOT_COUNT }, (_, i) => (cfg.passives && cfg.passives[i]) || null),
     coreTalent: cfg.coreTalent || null,
   }
@@ -106,6 +183,11 @@ export function normalizePresets(raw, ctx) {
       const cand = r.skillRunes && r.skillRunes[def.id]
       skillRunes[def.id] = (ctx.unlockedRunes[def.id] || ['default']).includes(cand) ? cand : 'default'
     }
+    const skillDualRunes = normalizeSkillDualRunes(
+      r.skillDualRunes,
+      skillRunes,
+      ctx.unlockedDualRunes || {}
+    )
     const seen = new Set()
     const passives = Array.from({ length: PASSIVE_SLOT_COUNT }, (_, i) => {
       const pid = Array.isArray(r.passives) ? r.passives[i] : null
@@ -115,7 +197,7 @@ export function normalizePresets(raw, ctx) {
     })
     let coreTalent = CORE_TALENT_MAP[r.coreTalent] && ctx.unlockedCore[r.coreTalent] ? r.coreTalent : null
     if (coreTalent === 'lone_wolf' && hasSummonSkill(loadout)) coreTalent = null
-    out.push({ id, name, autoApply: mark, loadout: [...loadout], skillRunes, passives, coreTalent })
+    out.push({ id, name, autoApply: mark, loadout: [...loadout], skillRunes, skillDualRunes, passives, coreTalent })
   }
   return out.length > 0 ? out : null
 }
@@ -165,6 +247,8 @@ export function migrateV4toV5(data) {
   }
 
   const loadout = [...DEFAULT_LOADOUT]
+  const unlockedDualRunes = normalizeUnlockedDualRunes(null, unlockedRunes)
+  const skillDualRunes = normalizeSkillDualRunes(null, skillRunes, unlockedDualRunes)
   return {
     ...data,
     version: 5,
@@ -173,11 +257,13 @@ export function migrateV4toV5(data) {
     skillLevels,
     skillRunes,
     unlockedRunes,
+    unlockedDualRunes,
+    skillDualRunes,
     // wave 2: no passives yet; the two starting presets are built from the migrated config
     unlockedPassives: {},
     passives: Array(PASSIVE_SLOT_COUNT).fill(null),
     coreTalent: null,
-    presets: buildDefaultPresets({ loadout, skillRunes, passives: [], coreTalent: null }),
+    presets: buildDefaultPresets({ loadout, skillRunes, skillDualRunes, passives: [], coreTalent: null }),
     activePresetId: 'p1',
     _migratedFromV4: true,
   }
@@ -269,6 +355,9 @@ export function buildSavePayload(engine) {
     skillLevels: engine.skillLevels,
     skillRunes: engine.skillRunes,
     unlockedRunes: engine.unlockedRunes,
+    // skills v6 phase C: dual runes
+    unlockedDualRunes: engine.unlockedDualRunes,
+    skillDualRunes: engine.skillDualRunes,
     // skills v6 wave 2
     unlockedPassives: engine.unlockedPassives,
     unlockedCoreTalents: engine.unlockedCoreTalents,
@@ -382,6 +471,10 @@ export function applySaveData(engine, data) {
     }
   }
 
+  // ---- skills v6 phase C: dual rune slots (migrates legacy runes on first load) ----
+  engine.unlockedDualRunes = normalizeUnlockedDualRunes(data.unlockedDualRunes, engine.unlockedRunes)
+  engine.skillDualRunes = normalizeSkillDualRunes(data.skillDualRunes, engine.skillRunes, engine.unlockedDualRunes)
+
   // ---- skills v6 wave 2: passives, core talent, presets ----
   if (data.unlockedPassives && typeof data.unlockedPassives === 'object') {
     for (const id of Object.keys(PASSIVE_MAP)) {
@@ -408,10 +501,17 @@ export function applySaveData(engine, data) {
   // lone_wolf never coexists with a summon-type skill: drop the talent (it stays unlocked)
   if (engine.coreTalent === 'lone_wolf' && hasSummonSkill(engine.loadout)) engine.coreTalent = null
 
-  const cfg = { loadout: engine.loadout, skillRunes: engine.skillRunes, passives: engine.passives, coreTalent: engine.coreTalent }
+  const cfg = {
+    loadout: engine.loadout,
+    skillRunes: engine.skillRunes,
+    skillDualRunes: engine.skillDualRunes,
+    passives: engine.passives,
+    coreTalent: engine.coreTalent,
+  }
   const presets = normalizePresets(data.presets, {
     unlockedSkills: engine.unlockedSkills,
     unlockedRunes: engine.unlockedRunes,
+    unlockedDualRunes: engine.unlockedDualRunes,
     unlockedPassives: engine.unlockedPassives,
     unlockedCore: engine.unlockedCoreTalents,
     fallback: cfg,

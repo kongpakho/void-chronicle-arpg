@@ -90,6 +90,47 @@ export function getSkillState(hud, id) {
   }
 }
 
+export const RUNE_MAX_RANK = C.RUNE_MAX_RANK || 3
+export const RUNE_RANK_MULT =
+  Array.isArray(C.RUNE_RANK_MULT) && C.RUNE_RANK_MULT.length > 0 ? C.RUNE_RANK_MULT : [1, 1.25, 1.5]
+export const EFFECT_RUNES = Array.isArray(C.EFFECT_RUNES) ? C.EFFECT_RUNES : []
+export const FORM_RUNES_BY_TYPE = C.FORM_RUNES_BY_TYPE || {}
+export const DUAL_RUNE_MAP = C.DUAL_RUNE_MAP || {}
+
+/** Global unlock rank (0 = locked, 1..RUNE_MAX_RANK = unlocked) for a dual rune. */
+export function getDualRuneRank(hud, runeId) {
+  if (!runeId) return 0
+  return Number(hud?.unlockedDualRunes?.[runeId]) || 0
+}
+
+/** Equipped `{ form, effect }` dual rune ids for a skill, validated against DUAL_RUNE_MAP. */
+export function getSkillDualRunes(hud, skillId) {
+  const pair = skillId ? hud?.skillDualRunes?.[skillId] : null
+  const skill = skillId ? SKILL_BY_ID[skillId] : null
+  const formDef = pair?.form ? DUAL_RUNE_MAP[pair.form] : null
+  const effectDef = pair?.effect ? DUAL_RUNE_MAP[pair.effect] : null
+  const form = formDef && formDef.slot === 'form' && (!skill || formDef.skillType === skill.type) ? pair.form : null
+  const effect = effectDef && effectDef.slot === 'effect' ? pair.effect : null
+  return { form, effect }
+}
+
+/** Resolves equipped dual runes with definitions and ranks (`null` if empty or locked). */
+export function getEquippedDualRuneDetails(hud, skillId) {
+  const pair = getSkillDualRunes(hud, skillId)
+  const hasRankMap = hud?.unlockedDualRunes != null
+  const resolve = (id) => {
+    const def = id ? DUAL_RUNE_MAP[id] : null
+    if (!def) return null
+    const rank = getDualRuneRank(hud, id)
+    if (hasRankMap && rank < 1) return null
+    return { def, rank: Math.max(1, Math.min(RUNE_MAX_RANK, rank || 1)) }
+  }
+  return {
+    form: resolve(pair.form),
+    effect: resolve(pair.effect),
+  }
+}
+
 /** Rune list for a skill (skill-id keyed, legacy key-keyed as fallback). */
 export function getSkillRunes(id) {
   const table = C.SKILL_RUNES || {}
@@ -102,7 +143,7 @@ export function getUnlockedRuneIds(hud, id) {
   return hud?.unlockedRunes?.[id] || (skill?.legacyKey ? hud?.unlockedRunes?.[skill.legacyKey] : null) || ['default']
 }
 
-/** Cooldown shown in UI: prefers live hud.cooldownMax when equipped, else mirrors engine formula (haste + Lv.5 -10%). */
+/** Cooldown shown in UI: prefers live hud.cooldownMax when equipped, else mirrors engine formula (Lv.5 -10%, dual runes, haste). */
 export function effectiveCd(skill, hud) {
   if (!skill || !Number.isFinite(skill.cd)) return 0
   const st = getSkillState(hud, skill.id)
@@ -111,5 +152,24 @@ export function effectiveCd(skill, hud) {
     if (Number.isFinite(slotMax) && slotMax > 0) return slotMax
   }
   const lvMult = (st.level || 1) >= 5 ? 0.9 : 1
-  return (skill.cd * lvMult) / (1 + (hud?.stats?.haste || 0) / 140)
+  const pair = getSkillDualRunes(hud, skill.id)
+  const hasRankMap = hud?.unlockedDualRunes != null
+  const rankOf = (id) => (hasRankMap ? getDualRuneRank(hud, id) : 1)
+
+  let cdMult = 1
+  if (pair.form === 'heavy_strike' && rankOf('heavy_strike') >= 1) {
+    cdMult *= C.DUAL_RUNE_TUNING?.heavyStrikeCdMult ?? 1.3
+  }
+  if (pair.effect === 'mark' && rankOf('mark') >= 1) {
+    cdMult *= C.DUAL_RUNE_TUNING?.markCdPenalty ?? 1.1
+  }
+  if (pair.effect === 'haste') {
+    const rank = rankOf('haste')
+    if (rank >= 1) {
+      const scale = RUNE_RANK_MULT[Math.min(rank, RUNE_MAX_RANK) - 1] ?? 1
+      const reduction = C.DUAL_RUNE_TUNING?.hasteCdReduction ?? 0.2
+      cdMult *= Math.max(0.5, 1 - reduction * scale)
+    }
+  }
+  return (skill.cd * lvMult * cdMult) / (1 + (hud?.stats?.haste || 0) / 140)
 }

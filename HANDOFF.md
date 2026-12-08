@@ -1,6 +1,6 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-08　｜　最新進度：終極技比重平衡調整、UI 小問題修正與 GitHub Pages 上線
+> 最後更新：2026-12-08　｜　最新進度：Skills v6 C 期（符文雙槽、掉落與升階）完成
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件。
 
 ## 1. 專案是什麼
@@ -16,12 +16,12 @@
 ```powershell
 npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
 npx vite build                # 正式建置（輸出到 dist/）
-npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8，全綠才算通過（約 5～8 分鐘）
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9，全綠才算通過（約 5～8 分鐘）
 python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
 ```
 
 - 套件管理用 pnpm 10（CI 用 `pnpm install --frozen-lockfile`）。改依賴後要用 `npx pnpm@10 install` 更新 `pnpm-lock.yaml`，否則 CI 會失敗。
-- 遊戲內除錯：在左下「戰鬥紀錄」輸入框輸入 `/mats` 可以直接取得素材。
+- 遊戲內除錯：在左下「戰鬥紀錄」輸入框輸入 `/mats` 可取得素材，輸入 `/runes` 可解鎖／升階全部 24 顆雙槽符文。
 - 存檔 key：`void_chronicle_save_v5`（`src/game/save.js` 負責 v3 → v4 → v5 遷移）。
 
 ## 3. 檔案地圖
@@ -60,18 +60,18 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | v5 戰鬥（預警、怪物定位、新怪物、戰鬥 UI、姿勢圖） | ✅ | `d88e299` |
 | v6 A 期：狀態、反應、處刑、套裝與威能改版、頭目抗性 | ✅ | `061fd54` |
 | v6 B 期：16 技能庫、5 格配置、11 新技能、15 被動、5 核心天賦、3 組預設、存檔 v5 | ✅ | `222108e`、`22cc518` |
-| v6 C 期：符文雙槽（形態 + 效果）、符文掉落與升階 | ⏳ 未開始 | — |
+| v6 C 期：符文雙槽（形態 + 效果）、符文掉落與升階 | ✅ | 本次提交 |
 | v6 D 期：連攜、蓄力、取消、掛機 AI 策略編輯器 | ⏳ 未開始 | — |
 
 ## 6. 待辦（建議順序）
 
-1. **C 期：符文雙槽（建議下一步）。** 規格在 `docs/SKILLS_V6.md` 第 3 節。目前 `SKILL_RUNES` 依技能 id 存放，只剩未升格的舊符文（三連劍氣、星炎荊棘、時空加速、軌道重砲），C 期要改成「形態 + 效果」兩槽、全域解鎖，並從頭目和高塔掉落、可升階。
-2. **D 期：手動技巧與掛機 AI 策略。** 規格在第 4、5 節。被動「連攜大師」和「蓄能」已經在資料裡，效果掛在標了 `// phase D` 的 no-op hook，D 期要接上。
-3. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
+1. **D 期：手動技巧與掛機 AI 策略（建議下一步）。** 規格在 `docs/SKILLS_V6.md` 第 4、5 節。被動「連攜大師」、「蓄能」與形態符文「重擊」已經在資料裡，效果掛在標了 `// phase D` 的 hook，D 期要接上連攜層數、長按蓄力、閃現取消與掛機策略編輯器。
+2. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
 
 ### 已完成／已決定事項（2026-12-08）
+- ✅ **v6 C 期（符文雙槽、掉落與升階）**：實作 15 顆形態符文 + 9 顆效果符文全域解鎖與 1→2→3 階升階（2 階 +25%、3 階 +50%、代價不變，滿階補償 120 星晶）、區域頭目掉效果符文／高塔每 5 層與試煉掉形態符文、舊符文無損遷移至雙槽、技能頁雙槽選擇器與結算掉落橫幅、5 種形態 VFX（`whirlwind_slash`、`aftershock`、`guard_burst`、`guardian_aura`、`support_share`）與 `tests/engine/c9.mjs`（150 項斷言全綠）。
 - ✅ **終極技比重與主動技重平衡**：`EXTRA_SKILLS.ult.cd` 拉長至 7s（共鳴核心減半）、普攻／擊殺／技能共鳴調降、終極單柱倍率調至 `0.62×`（破韌 `12`），同步提高主動技能倍率與元素親和（狀態／反應傷害 +75%、對帶元素狀態目標傷害 +40%，模擬達 +19～26%），並重新校準 `ZONE_BOSS_CONFIG` 與 `idle.js`（`KILLS_PER_MIN_BY_TIER` 與 `idleKillMult.resonance_core`）。
-- ✅ **UI 小修**：技能頁核心天賦槽改讀 `hud.coreSlotRule`；`skillData.effectiveCd` 優先讀 `hud.cooldownMax` 並補上 Lv.5 `-10%` 冷卻。
+- ✅ **UI 小修**：技能頁核心天賦槽改讀 `hud.coreSlotRule`；`skillData.effectiveCd` 優先讀 `hud.cooldownMax` 並補上 Lv.5 `-10%` 冷卻與雙槽冷卻修正。
 - ✅ **已決定：掛機收益**：暫時維持 v5 後的現狀不調回。
 - ✅ **已決定：GitHub Pages**：已轉為公開倉庫並啟用 GitHub Actions Pages 部署（`https://kongpakho.github.io/void-chronicle-arpg/`）。
 

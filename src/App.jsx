@@ -26,7 +26,15 @@ import {
 } from './components/AfkUI.jsx'
 import { CollapsedLeftRail, LootFeed, NextGoalBar } from './components/CombatUI.jsx'
 import { BossAffinityChips, StatusChips, StatusGlossary, StatusTag, getBossAffinity } from './components/StatusUI.jsx'
-import { SKILL_BY_ID, SKILL_TYPE_LABELS, effectiveCd, getLoadout, getSkillRunes, getSkillState } from './components/skillData.js'
+import {
+  SKILL_BY_ID,
+  SKILL_TYPE_LABELS,
+  effectiveCd,
+  getEquippedDualRuneDetails,
+  getLoadout,
+  getSkillRunes,
+  getSkillState,
+} from './components/skillData.js'
 
 const MOVEMENT_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']
 
@@ -237,6 +245,29 @@ function collectRadarInteractables(hud) {
   addList(hud.shrines, 'shrine')
 
   return items
+}
+
+function RuneDropBanner({ drop }) {
+  if (!drop) return null
+  const slotLabel = drop.slot === 'form' ? '形態符文' : '效果符文'
+  const isOverflow = (drop.overflowCrystals || 0) > 0
+  let text
+  if (isOverflow) {
+    text = `💠 ${drop.name} 已滿階 → +${drop.overflowCrystals} 星晶`
+  } else if (drop.isNew) {
+    text = `${drop.icon || '◈'} 新符文：${drop.name}（1階）`
+  } else {
+    text = `${drop.icon || '◈'} 符文升階：${drop.name}（${drop.prevRank} → ${drop.newRank}階）`
+  }
+  return (
+    <div
+      className={`result-rune-drop ${isOverflow ? 'overflow' : drop.isNew ? 'new' : 'rankup'}`}
+      style={{ '--rune-color': drop.color || '#d49cff' }}
+    >
+      <span className="result-rune-slot-tag">{slotLabel}</span>
+      <b>{text}</b>
+    </div>
+  )
 }
 
 export default function App() {
@@ -1135,6 +1166,7 @@ export default function App() {
                     <small>ABYSS TOWER · 第 {towerFloor} 層淨化獎賞</small>
                     <h3>✦ 選擇一項本趟爬塔祝福</h3>
                     <p>祝福將於本次爬塔全程疊加生效，返回據點時重置。</p>
+                    <RuneDropBanner drop={clearSummary?.runeDrop} />
                   </div>
 
                   <div className="blessing-cards-grid">
@@ -1199,6 +1231,7 @@ export default function App() {
                       )}
                     </div>
                   )}
+                  <RuneDropBanner drop={clearSummary?.runeDrop} />
                   <div className="result-actions-stack">
                     <button
                       type="button"
@@ -1265,6 +1298,7 @@ export default function App() {
                       </div>
                     )}
                   </div>
+                  {hud.waveState !== 'failed' && <RuneDropBanner drop={clearSummary?.runeDrop} />}
                   <div className="result-actions-stack">
                     {activeTrialDef && (
                       <button
@@ -1334,6 +1368,7 @@ export default function App() {
                       })}
                     </div>
                   )}
+                  {!zoneBossFailed && <RuneDropBanner drop={clearSummary?.runeDrop} />}
                   {zoneBossFailed && zoneBossRetryCost && (
                     <div className="cost-strip result-cost-strip">
                       {Object.entries(zoneBossRetryCost).map(([id, need]) => {
@@ -1895,18 +1930,23 @@ export default function App() {
             const cd = isHub ? 0 : hud.cooldowns?.[key] || 0
             const st = getSkillState(hud, skillId)
             const lv = st.level
+            const dual = getEquippedDualRuneDetails(hud, skillId)
+            const hasDual = Boolean(dual.form || dual.effect)
             const runes = getSkillRunes(skillId)
             const activeRune = runes.find((r) => r.id === st.rune) || runes[0] || null
-            const isCustomRune = Boolean(activeRune && activeRune.id !== 'default')
+            const isCustomRune = !hasDual && Boolean(activeRune && activeRune.id !== 'default')
+            const hasAnyRune = hasDual || isCustomRune
+            const accentColor =
+              dual.form?.def?.color || dual.effect?.def?.color || (isCustomRune ? activeRune.color : skill.color)
 
             return (
               <button
                 key={key}
                 type="button"
-                className={`skill-slot ${cd > 0 ? 'cooling' : ''} ${isCustomRune ? 'rune-mod' : ''}`}
+                className={`skill-slot ${cd > 0 ? 'cooling' : ''} ${hasAnyRune ? 'rune-mod' : ''}`}
                 style={{
-                  '--skill': isCustomRune ? activeRune.color : skill.color,
-                  '--rune-color': activeRune?.color || skill.color,
+                  '--skill': accentColor,
+                  '--rune-color': accentColor,
                 }}
                 onClick={() => {
                   if (isHub) {
@@ -1918,7 +1958,26 @@ export default function App() {
                 }}
               >
                 <span className="skill-key">{key}</span>
-                {isCustomRune && <span className="skill-rune-dot" title={`符文：${activeRune.name}`} />}
+                {hasDual ? (
+                  <span className="skill-rune-dots" aria-hidden="true">
+                    {dual.form && (
+                      <i
+                        className="skill-rune-dot-item"
+                        style={{ '--rune-color': dual.form.def.color }}
+                        title={`形態符文：${dual.form.def.name}（${dual.form.rank}階）`}
+                      />
+                    )}
+                    {dual.effect && (
+                      <i
+                        className="skill-rune-dot-item"
+                        style={{ '--rune-color': dual.effect.def.color }}
+                        title={`效果符文：${dual.effect.def.name}（${dual.effect.rank}階）`}
+                      />
+                    )}
+                  </span>
+                ) : (
+                  isCustomRune && <span className="skill-rune-dot" title={`符文：${activeRune.name}`} />
+                )}
                 <span className="skill-glyph">{skill.icon}</span>
                 <span className="skill-lv">Lv.{lv}</span>
                 {cd > 0 && <span className="skill-cd-overlay">{cd.toFixed(1)}</span>}
@@ -1938,6 +1997,24 @@ export default function App() {
                         <StatusTag key={sid} id={sid} />
                       ))}
                     </div>
+                  )}
+                  {dual.form && (
+                    <>
+                      <div className="tooltip-rune-row" style={{ color: dual.form.def.color }}>
+                        ◈ 形態：{dual.form.def.icon} {dual.form.def.name}（{dual.form.rank}階）
+                      </div>
+                      {dual.form.def.pro && <p className="tooltip-pro">✓ {dual.form.def.pro}</p>}
+                      {dual.form.def.con && <p className="tooltip-con">✕ {dual.form.def.con}</p>}
+                    </>
+                  )}
+                  {dual.effect && (
+                    <>
+                      <div className="tooltip-rune-row" style={{ color: dual.effect.def.color }}>
+                        ◈ 效果：{dual.effect.def.icon} {dual.effect.def.name}（{dual.effect.rank}階）
+                      </div>
+                      {dual.effect.def.pro && <p className="tooltip-pro">✓ {dual.effect.def.pro}</p>}
+                      {dual.effect.def.con && <p className="tooltip-con">✕ {dual.effect.def.con}</p>}
+                    </>
                   )}
                   {isCustomRune && (
                     <div className="tooltip-rune-row" style={{ color: activeRune.color }}>

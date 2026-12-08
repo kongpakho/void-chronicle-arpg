@@ -490,3 +490,15 @@ Bump the save version. v4 → v5 per §8: legacy key-based levels/runes → id-b
 | 連攜大師、蓄能 | — | 資料已在，效果待 D 期啟用 | 依賴 D 期機制 |
 
 備註：終極技佔比過高與「元素親和」收益偏低問題已於 2026-12-08 完成重平衡並重新校準 `idle.js` 與區域頭目數值。
+
+---
+
+## 16. Phase C 實作契約與差異紀錄（雙符文槽、掉落與升階）
+
+- **資料常數（`constants.js`）**：新增 `FORM_RUNES`（15 顆，5 類各 3 顆）、`EFFECT_RUNES`（9 顆）、`DUAL_RUNE_LIST` / `DUAL_RUNE_MAP` / `FORM_RUNES_BY_TYPE`、`RUNE_MAX_RANK = 3`、`RUNE_RANK_MULT = [1, 1.25, 1.5]`、`RUNE_OVERFLOW_CRYSTALS = 120`、`RUNE_LEGACY_MAP`、`ZONE_RUNE_POOLS`、`DUAL_RUNE_TUNING`。
+- **引擎狀態與 API（`engine.js`）**：`unlockedDualRunes`（`{ [runeId]: 1..3 }`）、`skillDualRunes`（`{ [skillId]: { form, effect } }`）、`equipSkillRune(skillId, slot, runeId)`、`grantRuneDrop(runeId)`、`getEffectiveSkillMods(skillId)`；HUD 暴露 `unlockedDualRunes`、`skillDualRunes` 與 `lastClearSummary.runeDrop`。
+- **掉落來源**：區域頭目通關掉落 1 顆效果符文（依 `ZONE_RUNE_POOLS` 區域偏向加權）；高塔每 5 層（`floor % 5 === 0`）與限時試煉（`survival` / `treasure` / `boss_rush`）通關掉落 1 顆形態符文；重複掉落升階至 3 階，已滿 3 階補償 120 星晶。
+- **存檔遷移（`save.js`）**：沿用 `void_chronicle_save_v5` 擴充可選欄位，載入舊 v3 / v4 / v5 存檔時自動將 `tri_wave`、`flame_thorns`、`railgun`、`chrono_haste` 遷移為對應新符文 1 階並保留至 preset。
+- **重擊形態（`heavy_strike`）**：長按蓄力屬 D 期範圍；C 期先實作直接生效的高爆發版（`×1.45`、冷卻 `+30%`）並保留 `// phase D` hook。
+- **渲染 VFX（`skillFx.js` / `PixiArena.jsx`）**：新增 `whirlwind_slash`、`aftershock`、`guard_burst`、`support_share` 與 `guardian_summon` 嘲諷光環（`drawGuardianAura`）。
+- **測試（`tests/engine/c9.mjs`）**：150 項斷言全綠，已併入 `npm run test:engine`。

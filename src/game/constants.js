@@ -740,6 +740,231 @@ export const SKILL_RUNES = {
 }
 
 // ============================================================================
+// SKILLS v6 (phase C): Dual Rune Slots — global unlock, 15 Form + 9 Effect, rank 1..3
+// ============================================================================
+export const RUNE_MAX_RANK = 3
+export const RUNE_RANK_MULT = [1, 1.25, 1.5] // 1階 100%, 2階 +25%, 3階 +50% (trade-offs unchanged)
+export const RUNE_OVERFLOW_CRYSTALS = 120
+
+export const RUNE_LEGACY_MAP = {
+  tri_wave: { slot: 'form', id: 'tri_wave' },
+  flame_thorns: { slot: 'form', id: 'thorns' },
+  railgun: { slot: 'form', id: 'railgun' },
+  chrono_haste: { slot: 'effect', id: 'haste' },
+}
+
+export const DUAL_RUNE_TUNING = {
+  // Form runes (1-rank base values; positive effects scale with RUNE_RANK_MULT[rank - 1])
+  triWaveMult: 0.72,
+  heavyStrikeMult: 1.45, // phase D: full 1 s charge scales up to 1.8x
+  heavyStrikeCdMult: 1.3,
+  whirlwindRadiusBonus: 0.15,
+  whirlwindDmgMult: 0.85,
+  spreadRadiusBonus: 0.4,
+  spreadDmgMult: 0.8,
+  focusRadiusMult: 0.6,
+  focusDmgBonus: 0.45,
+  focusStaggerBonus: 0.5,
+  aftershockDelay: 0.55,
+  aftershockMult: 0.65,
+  burstGuardShieldMult: 1.0,
+  burstGuardFallbackMult: 1.4,
+  burstGuardRadius: 16,
+  thornsRadius: 15,
+  thornsTickMult: 0.4,
+  swiftGuardMoveBonus: 0.25,
+  railgunInterval: 1.5,
+  railgunMult: 1.45,
+  swarmExtraCount: 1,
+  swarmDmgMult: 0.7,
+  swarmDurBonusPerRank: 0.25,
+  guardianTauntRadius: 24,
+  endureDurBonus: 0.5,
+  endurePowerMult: 0.75,
+  surgeDurMult: 0.5,
+  surgePowerBonus: 0.4,
+  shareSummonBonus: 0.3,
+  // Effect runes (1-rank base values)
+  statusDmgPenalty: 0.9, // -10% skill damage for burn / shock / chill
+  markCdPenalty: 1.1, // +10% CD for mark
+  leechPct: 0.06,
+  feedbackCdRefund: 1.0,
+  resonanceBonus: 0.5,
+  breakerStaggerBonus: 0.4,
+  hasteCdReduction: 0.2,
+  hasteDmgPenalty: 0.85,
+}
+
+export const FORM_RUNES = [
+  // 斬擊 (slash)
+  {
+    id: 'tri_wave', slot: 'form', skillType: 'slash', name: '三連劍氣', icon: '⫸', color: '#6ceeff', tag: '遠程穿透',
+    pro: '改為遠程穿透 3 道劍氣，每道 0.72× 威力（隨階級提升）。',
+    con: '單道倍率較低且轉為直線投射。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'heavy_strike', slot: 'form', skillType: 'slash', name: '重擊', icon: '⛨', color: '#ffad5c', tag: '重劈爆發',
+    pro: '傷害 ×1.45（D 期長按蓄力可達 ×1.8；隨階級提升）。',
+    con: '冷卻 +30%。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'whirlwind', slot: 'form', skillType: 'slash', name: '迴旋', icon: '◎', color: '#86f2ff', tag: '360° 全向',
+    pro: '攻擊範圍變成 360° 全向斬擊，半徑 +15%（隨階級擴大）。',
+    con: '傷害 -15%。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  // 法術 (spell)
+  {
+    id: 'spread', slot: 'form', skillType: 'spell', name: '擴散', icon: '◌', color: '#b78cff', tag: '廣域覆蓋',
+    pro: '法術範圍 +40%（隨階級擴大）。',
+    con: '傷害 -20%。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'focus_cast', slot: 'form', skillType: 'spell', name: '集中', icon: '◉', color: '#ff70a6', tag: '高傷破韌',
+    pro: '法術傷害 +45%、破韌 +50%（隨階級提升）。',
+    con: '範圍 -40%。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'aftershock', slot: 'form', skillType: 'spell', name: '迴響', icon: '◈', color: '#d49cff', tag: '延遲餘震',
+    pro: '0.55 秒後追加一次 65% 威力的餘震（隨階級提升）。',
+    con: '餘震有延遲，移動目標可能躲開。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  // 防禦 (guard)
+  {
+    id: 'burst_guard', slot: 'form', skillType: 'guard', name: '爆裂', icon: '✹', color: '#ffd166', tag: '護盾震爆',
+    pro: '效果結束時爆炸，傷害 = 剩餘護盾量 ×1.0（無護盾技保底 1.4× ATK；隨階級提升）。',
+    con: '需保留護盾至結束才達最大威力。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'thorns', slot: 'form', skillType: 'guard', name: '荊棘', icon: '🔥', color: '#ff8a5c', tag: '灼燒反制',
+    pro: '防禦效果期間每秒對周圍敵人施加 1 層「灼燒」並造成反傷。',
+    con: '需貼近敵群才發揮效果。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'swift_guard', slot: 'form', skillType: 'guard', name: '疾行', icon: '➤', color: '#72f2d0', tag: '機動閃避',
+    pro: '防禦效果期間移動速度 +25%（隨階級提升）。',
+    con: '無額外輸出加成。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  // 召喚 (summon)
+  {
+    id: 'railgun', slot: 'form', skillType: 'summon', name: '重砲', icon: '⚡', color: '#ffd26b', tag: '貫穿雷射',
+    pro: '召喚物改射貫穿直線雷射（間隔 1.5 秒；威力隨階級提升）。',
+    con: '射擊間隔拉長至 1.5 秒。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'swarm', slot: 'form', skillType: 'summon', name: '群集', icon: '✦', color: '#ff8fab', tag: '多體覆蓋',
+    pro: '召喚數量 +1（2/3 階額外延長持續時間）。',
+    con: '單體傷害 -30%。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'guardian_summon', slot: 'form', skillType: 'summon', name: '守護', icon: '⛨', color: '#88d8ff', tag: '嘲諷護衛',
+    pro: '召喚物吸引周圍敵人攻擊，為主角分擔火力（範圍隨階級擴大）。',
+    con: '無額外傷害加成。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  // 輔助 (support)
+  {
+    id: 'endure', slot: 'form', skillType: 'support', name: '持久', icon: '⏳', color: '#7ee8c0', tag: '延長持續',
+    pro: '效果持續時間 +50%（隨階級延長）。',
+    con: '效果強度 -25%。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'surge', slot: 'form', skillType: 'support', name: '爆發', icon: '💥', color: '#ff6b94', tag: '極限強化',
+    pro: '效果強度 +40%（隨階級提升）。',
+    con: '效果持續時間 -50%。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+  {
+    id: 'share', slot: 'form', skillType: 'support', name: '共享', icon: '✧', color: '#a8f0ff', tag: '召喚連動',
+    pro: '範圍內的召喚物同步獲得輔助增益（威力 +30%，隨階級提升）。',
+    con: '未帶召喚物時無額外收益。',
+    sourceLabel: '高塔每 5 層 / 限時試煉',
+  },
+]
+
+export const EFFECT_RUNES = [
+  {
+    id: 'burn', slot: 'effect', name: '灼燒', icon: '🔥', color: '#ff8a5c', tag: '火傷疊層', statusId: 'burn',
+    pro: '命中施加 1 層「灼燒」（3 階改為 2 層）。',
+    con: '技能傷害 -10%。',
+    sourceLabel: '區域頭目掉落（偏紫曜外圍）',
+  },
+  {
+    id: 'shock', slot: 'effect', name: '感電', icon: '⚡', color: '#6ceeff', tag: '連鎖放電', statusId: 'shock',
+    pro: '命中施加 1 層「感電」（3 階 2 層）。',
+    con: '技能傷害 -10%。',
+    sourceLabel: '區域頭目掉落（偏蒼穹斷層）',
+  },
+  {
+    id: 'chill', slot: 'effect', name: '凍結', icon: '❄', color: '#88f0ff', tag: '減速冰封', statusId: 'chill',
+    pro: '命中施加 2 層「凍結」（3 階 3 層）。',
+    con: '技能傷害 -10%。',
+    sourceLabel: '區域頭目掉落（偏緋紅星淵）',
+  },
+  {
+    id: 'mark', slot: 'effect', name: '印記', icon: '✦', color: '#d49cff', tag: '易傷標記', statusId: 'mark',
+    pro: '命中施加「印記」（2/3 階延長持續時間）。',
+    con: '冷卻 +10%。',
+    sourceLabel: '區域頭目掉落（偏蒼穹斷層）',
+  },
+  {
+    id: 'leech', slot: 'effect', name: '吸血', icon: '🩸', color: '#ff6b8b', tag: '續戰回復',
+    pro: '技能傷害的 6% 回復為生命（隨階級提升至 7.5% / 9%）。',
+    con: '無額外代價。',
+    sourceLabel: '區域頭目掉落（偏紫曜 / 緋紅）',
+  },
+  {
+    id: 'feedback', slot: 'effect', name: '回饋', icon: '↺', color: '#7ee8c0', tag: '擊殺減冷卻',
+    pro: '擊殺敵人返還該技能 1.0 秒冷卻（隨階級提升至 1.25s / 1.5s）。',
+    con: '無額外代價。',
+    sourceLabel: '區域頭目掉落（偏緋紅星淵）',
+  },
+  {
+    id: 'resonance', slot: 'effect', name: '共鳴', icon: '✴', color: '#ffd670', tag: '終極加速',
+    pro: '命中時共鳴獲取 +50%（隨階級提升至 +62.5% / +75%）。',
+    con: '無額外代價。',
+    sourceLabel: '區域頭目掉落（偏蒼穹 / 翡翠）',
+  },
+  {
+    id: 'breaker', slot: 'effect', name: '破韌', icon: '⬡', color: '#72ebff', tag: '快速破防',
+    pro: '技能破韌量 +40%（隨階級提升至 +50% / +60%）。',
+    con: '無額外代價。',
+    sourceLabel: '區域頭目掉落（偏紫曜 / 翡翠）',
+  },
+  {
+    id: 'haste', slot: 'effect', name: '時序', icon: '⏱', color: '#88f7ff', tag: '極速循環',
+    pro: '技能冷卻 -20%（隨階級提升至 -25% / -30%）。',
+    con: '技能傷害 -15%。',
+    sourceLabel: '區域頭目掉落（偏翡翠艦骸）',
+  },
+]
+
+export const DUAL_RUNE_LIST = [...FORM_RUNES, ...EFFECT_RUNES]
+export const DUAL_RUNE_MAP = Object.fromEntries(DUAL_RUNE_LIST.map((r) => [r.id, r]))
+export const FORM_RUNES_BY_TYPE = Object.fromEntries(
+  Object.keys(SKILL_TYPES).map((t) => [t, FORM_RUNES.filter((r) => r.skillType === t)])
+)
+
+// Zone boss effect-rune weighted drop pools (favors each zone's theme while keeping all 9 reachable).
+export const ZONE_RUNE_POOLS = {
+  frontier_obsidian: { burn: 4, breaker: 3, leech: 3, mark: 1, shock: 1, chill: 1, feedback: 1, resonance: 1, haste: 1 },
+  frontier_azure: { shock: 4, mark: 3, resonance: 3, burn: 1, chill: 1, leech: 1, feedback: 1, breaker: 1, haste: 1 },
+  frontier_crimson: { chill: 4, feedback: 3, leech: 3, burn: 1, shock: 1, mark: 1, resonance: 1, breaker: 1, haste: 1 },
+  frontier_emerald: { haste: 4, resonance: 3, breaker: 3, burn: 1, shock: 1, chill: 1, mark: 1, leech: 1, feedback: 1 },
+}
+
+// ============================================================================
 // SKILLS v6 (phase B wave 2): passives, core talents, loadout presets (SKILLS_V6.md §5.5)
 // ============================================================================
 export const PASSIVE_SLOT_COUNT = 3

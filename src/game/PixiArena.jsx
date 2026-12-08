@@ -29,9 +29,14 @@ import {
 import { drawReactionFx, drawStatusPips, readMobStatus, renderMobStatusFx, statusSpriteTint } from './render/statusFx'
 import {
   chainEnvelope,
+  drawAftershock,
+  drawAftershockGlow,
   drawChainNode,
   drawDecoyGlow,
   drawDecoyGround,
+  drawGuardBurst,
+  drawGuardBurstGlow,
+  drawGuardianAura,
   drawMeteorFx,
   drawMeteorGlow,
   drawParryStance,
@@ -40,8 +45,12 @@ import {
   drawParrySuccessGlow,
   drawPierce,
   drawPierceGlow,
+  drawSupportShare,
+  drawSupportShareGlow,
   drawWhirl,
   drawWhirlGlow,
+  drawWhirlwindSlash,
+  drawWhirlwindSlashGlow,
   edgeFade,
   followHeroAnchor,
   isNum,
@@ -276,6 +285,7 @@ function getProgressFromTimed(obj) {
   if (!obj) return 0
   if (typeof obj.progress === 'number') return clamp(obj.progress)
   if (typeof obj.elapsed === 'number' && obj.duration) return clamp(obj.elapsed / obj.duration)
+  if (typeof obj.age === 'number' && obj.duration) return clamp(obj.age / obj.duration)
   if (typeof obj.timer === 'number' && (obj.duration || obj.maxTimer)) {
     return clamp(1 - obj.timer / (obj.duration || obj.maxTimer))
   }
@@ -584,6 +594,9 @@ function renderTelegraphs(g, w, h, engine, time) {
       g.ellipse(p.x, p.y, rx * 0.62, ry * 0.62).fill({ color: 0x070214, alpha: 0.56 * fade })
       g.ellipse(p.x, p.y, rx * 0.34, ry * 0.34).fill({ color: 0x03010a, alpha: 0.94 * fade })
       drawEllipseOutline(g, p.x, p.y, rx * 0.34, ry * 0.34, z.color || '#9d66ff', 2.2 * scaleFactor, 0.88 * fade)
+      if (z.taunt === true) {
+        drawGuardianAura(g, p, rx * 1.08, ry * 1.08, scaleFactor, time, fade)
+      }
     } else if (z.kind === 'thunder_field') {
       g.ellipse(p.x, p.y, rx, ry).fill({ color: 0x102846, alpha: 0.22 * fade })
       drawEllipseOutline(g, p.x, p.y, rx, ry, z.color || '#66e4ff', 1.6 * scaleFactor, 0.5 * fade)
@@ -602,6 +615,20 @@ function renderTelegraphs(g, w, h, engine, time) {
       const rem = Math.max(0.06, 1 - prog)
       drawEllipseOutline(g, p.x, p.y, rx * rem, ry * rem, prog > 0.7 ? '#ffffff' : '#9cf4ff', (2.0 + prog * 1.4) * scaleFactor, 0.72 + flash * 0.28)
     }
+  }
+
+  // Taunting Sentinels ground shield aura
+  const sentinels = engine.sentinels || []
+  for (let i = 0; i < sentinels.length; i += 1) {
+    const s = sentinels[i]
+    if (!s || s.taunt !== true || !isNum(s.x) || !isNum(s.y)) continue
+    const sp = worldToScreen(s.x, s.y, w, h, camera)
+    sp.y += 4 * scaleFactor
+    const rBase = isNum(s.tauntRadius) && s.tauntRadius > 0
+      ? clamp((s.tauntRadius / 100) * w * 0.28, 34 * scaleFactor, 72 * scaleFactor)
+      : 42 * scaleFactor
+    const lifeFade = s.maxLife ? clamp((s.life || 0) / s.maxLife * 4.5, 0.15, 1) : 1
+    drawGuardianAura(g, sp, rBase, rBase * 0.44, scaleFactor, time, lifeFade)
   }
 
   // Active Shrines rotating ground rune rings
@@ -882,6 +909,9 @@ function renderGlows(g, w, h, engine, time) {
     const rPx = ((z.radius || 12) / 100) * Math.min(w, h)
     if (z.kind === 'black_hole') {
       drawAdditiveGlow(g, zp.x, zp.y, rPx * 1.1, z.color || '#9d66ff', 0.22 * fade)
+      if (z.taunt === true) {
+        drawAdditiveGlow(g, zp.x, zp.y, rPx * 0.85, '#5ce1ff', 0.14 * fade)
+      }
     } else if (z.kind === 'thunder_field') {
       drawAdditiveGlow(g, zp.x, zp.y, rPx * 1.15, z.color || '#66e4ff', 0.24 * fade)
     } else if (z.kind === 'sanctuary') {
@@ -990,6 +1020,9 @@ function renderGlows(g, w, h, engine, time) {
     const sp = worldToScreen(s.x, s.y, w, h, camera)
     const flash = (s.fireFlash || s.muzzleFlash || 0) > 0
     drawAdditiveGlow(g, sp.x, sp.y - 18 * scaleFactor, (flash ? 34 : 22) * scaleFactor, s.color || '#ff7a95', flash ? 0.34 : 0.18)
+    if (s.taunt === true) {
+      drawAdditiveGlow(g, sp.x, sp.y - 8 * scaleFactor, 30 * scaleFactor, '#5ce1ff', 0.16)
+    }
   }
 
   // Mobs, Treasure Imp golden aura, Elite Affix glow & Boss storm aura
@@ -1174,6 +1207,27 @@ function renderGlows(g, w, h, engine, time) {
       if (isNum(fx.x) && isNum(fx.y)) {
         const sp = worldToScreen(fx.x, fx.y, w, h, camera)
         drawParrySuccessGlow(g, sp, scaleFactor, getProgressFromTimed(fx), fx.color || '#ffe9a0')
+      }
+    } else if (kind === 'whirlwind_slash') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const fp = worldToScreen(fx.x, fx.y, w, h, camera)
+        drawWhirlwindSlashGlow(g, fp, ((fx.radius || 12) / 100) * w, scaleFactor, getProgressFromTimed(fx), fx.color)
+      }
+    } else if (kind === 'aftershock') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const fp = worldToScreen(fx.x, fx.y, w, h, camera)
+        drawAftershockGlow(g, fx, fp, scaleFactor, getProgressFromTimed(fx))
+      }
+    } else if (kind === 'guard_burst') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const fp = worldToScreen(fx.x, fx.y, w, h, camera)
+        drawGuardBurstGlow(g, fp, ((fx.radius || 16) / 100) * w, scaleFactor, getProgressFromTimed(fx), fx.color)
+      }
+    } else if (kind === 'support_share') {
+      if (isNum(fx.x1) && isNum(fx.y1) && isNum(fx.x2) && isNum(fx.y2)) {
+        const a = worldToScreen(fx.x1, fx.y1, w, h, camera)
+        const b = worldToScreen(fx.x2, fx.y2, w, h, camera)
+        drawSupportShareGlow(g, a.x, a.y, b.x, b.y, scaleFactor, getProgressFromTimed(fx), fx.color)
       }
     } else if (kind === 'lightning') {
       const prog = getProgressFromTimed(fx)
@@ -3002,7 +3056,7 @@ function renderVfx(g, w, h, engine, time) {
     const progress = getProgressFromTimed(fx)
     const fade = Math.sin(progress * Math.PI)
     const color = fx.color || '#b88aff'
-    const p = worldToScreen(fx.x, fx.y, w, h, camera)
+    const p = worldToScreen(isNum(fx.x) ? fx.x : (fx.x1 ?? 0), isNum(fx.y) ? fx.y : (fx.y1 ?? 0), w, h, camera)
 
     if (kind === 'shockwave' || kind === 'ring' || kind === 'nova' || kind === 'burst') {
       const rWorld = fx.radius || 18
@@ -3149,6 +3203,26 @@ function renderVfx(g, w, h, engine, time) {
       if (isNum(fx.x) && isNum(fx.y)) {
         const ss = (0.86 + clamp(p.y / h) * 0.24) * scaleFactor
         drawParrySuccess(g, p, (14 / 100) * w, (14 / 100) * h, ss, progress, fx.color || '#ffe9a0', i * 3.1)
+      }
+    } else if (kind === 'whirlwind_slash') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const rWorld = isNum(fx.radius) && fx.radius > 0 ? fx.radius : 12
+        drawWhirlwindSlash(g, p, (rWorld / 100) * w, (rWorld / 100) * h, scaleFactor, progress, time, fx.color, i * 1.9)
+      }
+    } else if (kind === 'aftershock') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        drawAftershock(g, fx, p, w, h, scaleFactor, progress, time, i * 2.3)
+      }
+    } else if (kind === 'guard_burst') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const rWorld = isNum(fx.radius) && fx.radius > 0 ? fx.radius : 16
+        drawGuardBurst(g, p, (rWorld / 100) * w, (rWorld / 100) * h, scaleFactor, progress, fx.color, i * 2.7)
+      }
+    } else if (kind === 'support_share') {
+      if (isNum(fx.x1) && isNum(fx.y1) && isNum(fx.x2) && isNum(fx.y2)) {
+        const pa = worldToScreen(fx.x1, fx.y1, w, h, camera)
+        const pb = worldToScreen(fx.x2, fx.y2, w, h, camera)
+        drawSupportShare(g, pa.x, pa.y, pb.x, pb.y, scaleFactor, progress, time, fx.color)
       }
     } else if (kind === 'reaction') {
       drawReactionFx(g, fx, p, w, h, scaleFactor, progress)
