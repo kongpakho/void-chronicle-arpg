@@ -2307,6 +2307,61 @@ export const EXPLORE_WAVE_EVENTS = {
 }
 export const WAVE_EVENT_TUNING = { minWave: 4, chance: 0.3 }
 
+// Zone field mechanics (explore only; zone boss fights, tower and trials have none).
+// Damage to the hero is `dmg` × a zone mob's attack (hound reference) at the current wave; hazards that
+// say mobPct also hit mobs for that share of their max HP (elitePct for zone elites), so luring pays off.
+export const ZONE_HAZARDS = {
+  frontier_obsidian: {
+    kind: 'bog',
+    name: '孢子沼澤',
+    icon: '🍄',
+    desc: '地上的孢子沼澤會讓踩進去的人和怪都減速 35%。把怪引進沼澤，或自己繞開。',
+    count: 3,
+    radius: 7.5,
+    slow: 0.65,
+  },
+  frontier_azure: {
+    kind: 'fault',
+    name: '斷層噴發',
+    icon: '⚡',
+    desc: '每隔幾秒，地面裂縫會沿著一條直線噴發，敵我都會受傷（怪物扣 25% 最大生命）。',
+    interval: 7.5,
+    windup: 1.4,
+    width: 6,
+    dmg: 1.4,
+    mobPct: 0.25,
+    elitePct: 0.06,
+  },
+  frontier_crimson: {
+    kind: 'vent',
+    name: '岩漿裂口',
+    icon: '🌋',
+    desc: '場上的岩漿裂口會輪流爆發，敵我都會受傷，怪物還會被施加 2 層「灼燒」。',
+    count: 3,
+    radius: 7,
+    interval: 6.5,
+    windup: 1.2,
+    dmg: 1.5,
+    mobPct: 0.2,
+    elitePct: 0.05,
+    burnStacks: 2,
+  },
+  frontier_emerald: {
+    kind: 'pod',
+    name: '不穩定殘骸艙',
+    icon: '💥',
+    desc: '靠近殘骸艙會啟動 1.4 秒引爆，炸傷範圍內的怪物（45% 最大生命）。把怪引過去，啟動後記得退開。',
+    count: 2,
+    radius: 3.5,
+    triggerDist: 6,
+    fuse: 1.4,
+    blastRadius: 9.5,
+    dmg: 1.6,
+    mobPct: 0.45,
+    elitePct: 0.12,
+  },
+}
+
 // First time a zone's wave N is cleared: crystals (× zone tier), one guaranteed set item, maybe a skill point.
 // Clearing any later wave also pays out milestones that were skipped (e.g. saves that resume past wave 10).
 export const EXPLORE_WAVE_MILESTONES = [

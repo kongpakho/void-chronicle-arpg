@@ -3187,6 +3187,7 @@ input:focus-visible {
 }
 
 .afk-arena-pill,
+.hazard-arena-pill,
 .manual-only-pill {
   display: inline-flex;
   align-items: center;
@@ -3197,6 +3198,13 @@ input:focus-visible {
   font-weight: 700;
   backdrop-filter: blur(8px);
   pointer-events: auto;
+}
+
+.hazard-arena-pill {
+  border: 1px solid rgba(235, 199, 125, 0.55);
+  background: rgba(46, 34, 14, 0.82);
+  color: var(--gold-strong);
+  cursor: help;
 }
 
 .afk-arena-pill {

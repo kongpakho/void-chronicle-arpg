@@ -6393,3 +6393,24 @@ button.loadout-row > .loadout-row-key,
   font-size: 10.5px;
   color: var(--gold-strong);
 }
+
+.zone-hazard-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 4px 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.zone-hazard-row b {
+  color: var(--gold-strong);
+}
+
+.zone-hazard-row small {
+  flex-basis: 100%;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}

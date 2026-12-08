@@ -1,6 +1,6 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-08　｜　最新進度：前期內容擴充（4 種新敵人、波次事件、波次里程碑、4 個新懸賞）
+> 最後更新：2026-12-08　｜　最新進度：戰鬥地圖加強（四區專屬場景與場地機制）
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件。
 
 ## 1. 專案是什麼
@@ -16,7 +16,7 @@
 ```powershell
 npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
 npx vite build                # 正式建置（輸出到 dist/）
-npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14，全綠才算通過（約 5～8 分鐘）
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14 / i15，全綠才算通過（約 5～8 分鐘）
 python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
 ```
 
@@ -35,7 +35,7 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | `src/game/save.js` | 存檔序列化、載入、版本遷移 |
 | `src/game/rng.js`、`items.js`、`audio.js` | 可設種子的亂數、物品工具、音效 |
 | `src/game/PixiArena.jsx` | Pixi 渲染主檔（每幀讀引擎狀態來畫） |
-| `src/game/render/*.js` | 渲染輔助：`actorAnim`（程序動畫）、`arenaFx`、`poses`（姿勢圖載入）、`statusFx`（狀態與反應特效）、`skillFx`（新技能特效）、`mobState`、`draw` |
+| `src/game/render/*.js` | 渲染輔助：`actorAnim`（程序動畫）、`arenaFx`、`poses`（姿勢圖載入）、`statusFx`（狀態與反應特效）、`skillFx`（新技能特效）、`zoneScenery`（四區場景物件、環境粒子與場地機制）、`mobState`、`draw` |
 | `src/App.jsx` | 主介面（HUD、技能列、據點、戰鬥 UI） |
 | `src/components/` | `SystemModal`（系統視窗，分頁分 4 組）、`SkillsPanel` / `PresetBar` / `PassivesSection` / `AiStrategySection`（技能頁）、`AfkUI`、`CombatUI`、`StatusUI`，以及資料工具 `skillData.js`、`passiveData.js` |
 | `src/styles.css`、`src/panels.css` | 樣式 |
@@ -67,7 +67,8 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | 高塔從最高樓層續打、探索區記住波次 | ✅ | `5d411b2`、`3e557eb` |
 | v7.1：套裝價值計入 CP、換裝整體 CP 預覽；技能頁改版 | ✅ | `2a207e4` |
 | 存檔安全：匯出／匯入、本機備份、損毀保護、多分頁鎖、寫入失敗提示 | ✅ | `a2d6883` |
-| 前期內容：4 種新敵人、波次事件、波次里程碑、4 個新懸賞 | ✅ | 本次提交 |
+| 前期內容：4 種新敵人、波次事件、波次里程碑、4 個新懸賞 | ✅ | `3078f48` |
+| 戰鬥地圖：四區專屬場景物件、環境粒子與場地機制 | ✅ | 本次提交 |
 
 ## 6. 待辦（建議順序）
 
@@ -81,6 +82,14 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
    - 技能頁切到「掛機 AI」分頁時視窗會變矮。
 
 ### 已完成／已決定事項（2026-12-08）
+- ✅ **戰鬥地圖加強（第 1、2 層）**（原本四區是同一個場地換配色，地圖對玩法沒有影響）：
+  - 第 1 層（只改渲染）：`render/zoneScenery.js` 依 `ZONE_THEMES[].id` 畫場景物件（紫曜蘑菇／蒼穹斷柱與符文環／緋紅岩漿裂縫與玄武岩／翡翠船體殘骸與閃燈）與環境粒子，只在戰鬥場景顯示，場地中央保持淨空。
+  - 第 2 層（`ZONE_HAZARDS`，只在探索區；討伐戰、高塔、試煉沒有）：第 1 區孢子沼澤（減速 35%，敵我皆是）、第 2 區斷層噴發（約 7.5 秒一條牆到牆預警線，通常穿過主角）、第 3 區岩漿裂口（3 個輪流爆發，附 2 層灼燒）、第 4 區不穩定殘骸艙（主角靠近啟動 1.4 秒引信，半徑 9.5）。也打怪物（`mobPct`，菁英只吃 `elitePct`，寶箱小鬼免疫），可以引怪；主角受到的傷害依當波怪物攻擊力縮放。每波重新擺放；引擎欄位：`engine.hazards`、`_hazardDef`、`_setupHazards()`、`_updateHazards()`、`_hazardHitMobs()`；HUD `hud.hazard`；傳送門卡片與戰鬥左上角都有說明。
+  - 殘骸艙原本半徑 13、引信 1.2 秒：實測走路跑不出去，改為 9.5／1.4 秒。
+  - 掛機收益重新量測（`live8.mjs`，四區、0.85／1.0／1.3 倍戰力）：估算／實際 0.90～1.20，不需重調。第 4 區 1.3 倍戰力時素材估算偏高約 20%。
+  - DPS 量測腳本（`f12.mjs`、`bal8.mjs`、`loadouts.mjs`）會關掉場地機制（`e._hazardDef = null; e.hazards = []`），否則斷層噴發會打到測試木樁；之後新寫的 DPS 量測也要這樣做。
+  - 新增 `tests/engine/i15.mjs`（40 項）。
+  - 第 3 層（障礙物／掩體、碰撞與尋路）尚未做，建議等新手引導與真人試玩回饋後再評估。
 - ✅ **前期內容擴充**（第 1 區約 40 分鐘、第 2 區約 2～3 小時，原本只有 3～4 種重複敵人）：
   - 新敵人（`MOB_TEMPLATES` / `MOB_ATTACKS`）：第 1 區 `bomber` 爆裂爬獸（1 秒引信圓圈後自爆，也炸傷周圍怪物 35% 最大生命；引信中被擊殺則取消）、`spore_nest` 孢囊巢（不移動，每 6 秒孵一隻迷你爬獸，最多 3 隻；掛機 AI 優先打）；第 2 區 `sniper` 斷層狙擊手（保持距離，1.35 秒瞄準線後貫穿光束）、`charger` 裂地衝鋒者（衝到牆邊後暈眩 1.5 秒，受傷 +50%，暈眩算「倒地」所以必定暴擊）。目前借圖換色（`render/poses.js` 的 `KIND_FALLBACK`），生圖提示詞在 `docs/ART_PROMPTS.md`。
   - 區域設定新增 `specialMobs`（第 1 區 40% 加一個孢囊巢、第 2 區 45% 加一個射手）與 `waveEvents`；`EXPLORE_WAVE_EVENTS`（伏擊、孢囊巢穴、星盜潮、菁英雙人組、衝鋒陣列），第 4 波起普通波次 30% 觸發（`WAVE_EVENT_TUNING`），測試可用 `engine._forceWaveEvent` 固定或關閉。

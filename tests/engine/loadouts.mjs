@@ -39,6 +39,8 @@ function build(loadout) {
   e.loadout = [...loadout]
   e._notify = () => {}
   e.enterExplore(ZONE.id)
+  e._hazardDef = null // DPS measurement: no zone field hazards
+  e.hazards = []
   e.mobs = []; e.telegraphs = []
   e._autoActive = () => true
   e._autoPlayStyle = process.env.STYLE || 'afk'

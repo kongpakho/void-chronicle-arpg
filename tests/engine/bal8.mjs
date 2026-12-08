@@ -44,6 +44,8 @@ function build(cfg) {
   e._syncActivePreset(); e._recomputeMaxHp(true)
   e._notify = () => {}
   e.enterExplore(ZONE.id)
+  e._hazardDef = null // DPS measurement: no zone field hazards
+  e.hazards = []
   e.mobs = []; e.telegraphs = []
   e.auto = true
   e._autoPlayStyle = 'afk'

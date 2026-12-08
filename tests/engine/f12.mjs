@@ -191,7 +191,8 @@ function wear(e, setId, pieces) {
     e._syncActivePreset?.(); e._recomputeMaxHp(true)
     return e
   }
-  function prep(e) { e.enterExplore(ZONE.id); e.mobs = []; e.telegraphs = []; e.auto = true; e._autoPlayStyle = 'afk'; e._damageHero = () => {}; e.exp = -1e15 }
+  // DPS measurement: zone field hazards (ZONE_HAZARDS) would hit the dummy boss, so they are switched off
+  function prep(e) { e.enterExplore(ZONE.id); e._hazardDef = null; e.hazards = []; e.mobs = []; e.telegraphs = []; e.auto = true; e._autoPlayStyle = 'afk'; e._damageHero = () => {}; e.exp = -1e15 }
   function single(e) {
     prep(e)
     const b = e._spawnMob('boss', 50, 40, { scaleMode: 'tower', floor: 5 }); b.hp = b.maxHp = 1e13; e.mobs.push(b)

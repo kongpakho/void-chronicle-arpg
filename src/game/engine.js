@@ -53,6 +53,7 @@ import {
   EXPLORE_WAVE_EVENTS,
   EXPLORE_WAVE_MILESTONES,
   WAVE_EVENT_TUNING,
+  ZONE_HAZARDS,
   ELITE_AFFIXES,
   EQUIP_SLOTS,
   EXPLORE_ZONES,
@@ -289,6 +290,10 @@ export class GameEngine {
     this._bannerTimer = 0
     this._bannerQueue = []
     this.lootFeed = []
+    this.hazards = []
+    this._hazardDef = null
+    this._hazardTimer = 0
+    this._heroInBog = false
     this._hitStopTimer = 0
     this._autoTelegraphTime = 0
     this._autoDashRolled = null
@@ -1397,6 +1402,7 @@ export class GameEngine {
     if (this._chargeState) moveSpeedMult *= MANUAL_TECH_TUNING.chargeMoveSpeedMult // v6 phase D: slower while charging
     if (this._decoyHasteTimer > 0) moveSpeedMult *= 1.3 // 相位分身: +30% for 1.5 s
     if (this.anomalyId === 'hyper_gravity') moveSpeedMult *= 1.2
+    if (this._heroInBog && this._hazardDef?.kind === 'bog') moveSpeedMult *= this._hazardDef.slow // 孢子沼澤
 
     let dmgTakenMult = 1.0
     if (blood4 && !r3) dmgTakenMult *= 1.12 // Blood 4pc Con: +12% dmg taken (removed at Awakening III)
@@ -1658,6 +1664,10 @@ export class GameEngine {
     this.targetId = null
     this.moveMarker = null
     this.lootFeed = []
+    this.hazards = []
+    this._hazardDef = null
+    this._heroInBog = false
+    this._hazardAnnouncedZone = null
     this._bannerQueue = []
     this._hitStopTimer = 0
     this._autoTelegraphTime = 0
@@ -2754,6 +2764,7 @@ export class GameEngine {
     this.telegraphs = []
     this.projectiles = this.projectiles.filter((p) => p.friendly)
     this.mobs = []
+    this._setupHazards(zone)
 
     const isBossWave = this.wave % 3 === 0
     if (isBossWave) {
@@ -2853,6 +2864,188 @@ export class GameEngine {
     }
 
     this._ensureValidTarget()
+  }
+
+  // ---------- zone field mechanics (ZONE_HAZARDS, explore only) ----------
+
+  // Lays out this wave's hazards for the zone (bogs / vents / pods move each wave; the fault is a timer).
+  _setupHazards(zone) {
+    this.hazards = []
+    this._heroInBog = false
+    const H = zone ? ZONE_HAZARDS[zone.id] : null
+    this._hazardDef = H || null
+    if (!H) return
+    // hero damage scales like the zone's mobs at this wave (hound reference attack)
+    this._hazardAtk = this._spawnMob('hound', 50, 50, { scaleMode: 'explore' })._baseAtk
+    const spots = []
+    const place = (n, gap) => {
+      const out = []
+      for (let i = 0; i < n; i++) {
+        let best = null
+        for (let tries = 0; tries < 30; tries++) {
+          const x = WORLD_BOUNDS.minX + 12 + Math.random() * (WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX - 24)
+          const y = WORLD_BOUNDS.minY + 12 + Math.random() * (WORLD_BOUNDS.maxY - WORLD_BOUNDS.minY - 24)
+          const okHero = dist(x, y, this.hero.x, this.hero.y) >= 12
+          const okOthers = spots.every((s) => dist(x, y, s.x, s.y) >= gap)
+          best = { x, y }
+          if (okHero && okOthers) break
+        }
+        spots.push(best)
+        out.push(best)
+      }
+      return out
+    }
+    if (H.kind === 'bog') {
+      for (const p of place(H.count, H.radius * 2.2)) this.hazards.push({ id: nextId('hz'), kind: 'bog', x: p.x, y: p.y, radius: H.radius })
+    } else if (H.kind === 'vent') {
+      place(H.count, H.radius * 2.4).forEach((p, i) => {
+        this.hazards.push({ id: nextId('hz'), kind: 'vent', x: p.x, y: p.y, radius: H.radius, cd: 2.2 + i * (H.interval / H.count), charge: 0 })
+      })
+    } else if (H.kind === 'pod') {
+      for (const p of place(H.count, 16)) this.hazards.push({ id: nextId('hz'), kind: 'pod', x: p.x, y: p.y, radius: H.radius, armed: false })
+    } else if (H.kind === 'fault') {
+      this._hazardTimer = H.interval * 0.6
+    }
+    if (this._hazardAnnouncedZone !== zone.id) {
+      this._hazardAnnouncedZone = zone.id
+      this._pushChat('系統', `場地機制「${H.icon} ${H.name}」：${H.desc}`, 'system')
+    }
+  }
+
+  _inBog(x, y) {
+    for (const hz of this.hazards) if (hz.kind === 'bog' && dist(x, y, hz.x, hz.y) <= hz.radius) return true
+    return false
+  }
+
+  _updateHazards(dt) {
+    const H = this._hazardDef
+    if (!H || this.scene !== 'combat' || this.stageModeId !== 'explore') {
+      this._heroInBog = false
+      return
+    }
+    if (H.kind === 'bog') {
+      this._heroInBog = this._inBog(this.hero.x, this.hero.y)
+      return
+    }
+    if (this.hero.isDead || this.waveState !== 'combat') return
+    const dmg = (this._hazardAtk || 30) * H.dmg
+    if (H.kind === 'fault') {
+      this._hazardTimer -= dt
+      if (this._hazardTimer <= 0) {
+        this._hazardTimer = H.interval * (0.85 + Math.random() * 0.3)
+        this._spawnFaultLine(H, dmg)
+      }
+    } else if (H.kind === 'vent') {
+      for (const v of this.hazards) {
+        if (v.kind !== 'vent') continue
+        v.cd -= dt
+        v.charge = clamp(1 - v.cd / 1.6, 0, 1)
+        if (v.cd <= 0) {
+          v.cd = H.interval * (0.85 + Math.random() * 0.3)
+          soundEngine.playTelegraph()
+          this.telegraphs.push({
+            id: nextId('tel'),
+            shape: 'circle',
+            x: v.x,
+            y: v.y,
+            radius: H.radius,
+            elapsed: 0,
+            duration: H.windup,
+            color: '#ff6a3d',
+            ownerId: null,
+            _dmg: dmg,
+            _kind: 'ventEruption',
+            _envMobPct: H.mobPct,
+            _envElitePct: H.elitePct,
+            _envBurn: H.burnStacks,
+          })
+        }
+      }
+    } else if (H.kind === 'pod') {
+      for (const pod of this.hazards) {
+        if (pod.kind !== 'pod' || pod.armed) continue
+        if (dist(this.hero.x, this.hero.y, pod.x, pod.y) > H.triggerDist) continue
+        pod.armed = true
+        soundEngine.playTelegraph()
+        this.telegraphs.push({
+          id: nextId('tel'),
+          shape: 'circle',
+          x: pod.x,
+          y: pod.y,
+          radius: H.blastRadius,
+          elapsed: 0,
+          duration: H.fuse,
+          color: '#ffd36b',
+          ownerId: null,
+          _dmg: dmg,
+          _kind: 'podBlast',
+          _podId: pod.id,
+          _envMobPct: H.mobPct,
+          _envElitePct: H.elitePct,
+        })
+        this._spawnFloatingText('⚠ 殘骸艙啟動！快退開', pod.x, pod.y - 5, '#ffd36b', 14, true, false, 'status')
+      }
+    }
+  }
+
+  // A fault line across the arena, usually through the hero (always dodgeable: 1.4 s windup).
+  _spawnFaultLine(H, dmg) {
+    const through = Math.random() < 0.7
+      ? { x: this.hero.x, y: this.hero.y }
+      : { x: 30 + Math.random() * 40, y: 30 + Math.random() * 40 }
+    const angle = [0, Math.PI / 2, Math.PI / 4, (3 * Math.PI) / 4][Math.floor(Math.random() * 4)] + (Math.random() - 0.5) * 0.3
+    const cx = Math.cos(angle)
+    const cy = Math.sin(angle)
+    const reach = (sign) => {
+      const tx = cx * sign > 1e-6 ? (WORLD_BOUNDS.maxX - through.x) / (cx * sign) : cx * sign < -1e-6 ? (WORLD_BOUNDS.minX - through.x) / (cx * sign) : Infinity
+      const ty = cy * sign > 1e-6 ? (WORLD_BOUNDS.maxY - through.y) / (cy * sign) : cy * sign < -1e-6 ? (WORLD_BOUNDS.minY - through.y) / (cy * sign) : Infinity
+      return Math.min(tx, ty)
+    }
+    const back = reach(-1)
+    const fwd = reach(1)
+    const x = through.x - cx * back
+    const y = through.y - cy * back
+    const x2 = through.x + cx * fwd
+    const y2 = through.y + cy * fwd
+    soundEngine.playTelegraph()
+    this.telegraphs.push({
+      id: nextId('tel'),
+      shape: 'line',
+      x,
+      y,
+      x2,
+      y2,
+      angle,
+      length: Math.hypot(x2 - x, y2 - y),
+      width: H.width,
+      elapsed: 0,
+      duration: H.windup,
+      color: '#ffd45c',
+      ownerId: null,
+      _dmg: dmg,
+      _kind: 'faultEruption',
+      _envMobPct: H.mobPct,
+      _envElitePct: H.elitePct,
+    })
+  }
+
+  // Field hazards hit mobs too (share of max HP; zone elites take elitePct). Imps are immune.
+  _hazardHitMobs(t) {
+    for (const m of this.mobs) {
+      if (!m.alive || m.kind === 'treasure_imp') continue
+      if (!pointInTelegraph(t, m.x, m.y, m.radius * 0.5)) continue
+      const pct = m.kind === 'boss' ? (t._envElitePct ?? t._envMobPct / 3) : t._envMobPct
+      const dmg = Math.max(1, Math.round(m.maxHp * pct))
+      m.hp -= dmg
+      m.hitFlash = 0.12
+      this._spawnFloatingText(`-${dmg}`, m.x, m.y - m.radius - 2, t.color || '#ffd45c', 12, false, false)
+      if (m.hp <= 0) {
+        m.hp = 0
+        this._handleMobDeath(m)
+      } else if (t._envBurn) {
+        this._applyStatus(m, 'burn', t._envBurn, { record: false })
+      }
+    }
   }
 
   // A wave event for this explore wave, or null (EXPLORE_WAVE_EVENTS / zone.waveEvents).
@@ -7826,6 +8019,7 @@ export class GameEngine {
     this._updateZones(dt)
     this._updateSentinels(dt)
     this._updateOrbitBlades(dt)
+    this._updateHazards(dt)
     this._updateMobs(dt)
     this._updateTelegraphs(dt)
     this._updateProjectiles(dt)
@@ -8716,7 +8910,8 @@ export class GameEngine {
       mob.facing = dx >= 0 ? 'right' : 'left'
       mob.lungeAngle = Math.atan2(dy, dx)
 
-      const speedMult = (mob.kind === 'boss' && mob.phase === 2 ? 1.25 : 1.0) * frostMult * anomalySpeed
+      const bogMult = this._hazardDef?.kind === 'bog' && mob.kind !== 'boss' && this._inBog(mob.x, mob.y) ? this._hazardDef.slow : 1
+      const speedMult = (mob.kind === 'boss' && mob.phase === 2 ? 1.25 : 1.0) * frostMult * anomalySpeed * bogMult
       // Guardians turn their guarded front slowly (locked while winding up) so you can get behind them
       if (mob.kind === 'guardian' && mob.windupTimer <= 0) {
         const turn = MOB_ATTACKS.guardian.guardTurn * dt
@@ -9445,6 +9640,8 @@ export class GameEngine {
       }
 
       if (t._kind === 'bomberBlast') this._resolveBomberBlast(t, owner)
+      if (t._envMobPct) this._hazardHitMobs(t)
+      if (t._podId) this.hazards = this.hazards.filter((hz) => hz.id !== t._podId)
 
       if (!t.noDamage) this._addShake(t._kind === 'bite' || t._kind === 'deathBurst' ? 0.14 : 0.32)
       if (hitHero) {
@@ -10008,6 +10205,7 @@ export class GameEngine {
       anomaly: RIFT_ANOMALIES.find((a) => a.id === this.anomalyId) || RIFT_ANOMALIES[0],
       wave: this.wave,
       waveEvent: this.waveEvent || null,
+      hazard: this._hazardDef ? { kind: this._hazardDef.kind, name: this._hazardDef.name, icon: this._hazardDef.icon, desc: this._hazardDef.desc } : null,
       maxWave: this.maxWave,
       waveState: this.waveState,
       lastClearSummary: this.lastClearSummary ? { ...this.lastClearSummary } : null,

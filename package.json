@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:engine": "node tests/engine/smoke.mjs && node tests/engine/v5.mjs && node tests/engine/a6.mjs && node tests/engine/b7.mjs && node tests/engine/b8.mjs && node tests/engine/c9.mjs && node tests/engine/d10.mjs && node tests/engine/e11.mjs && node tests/engine/f12.mjs && node tests/engine/g13.mjs && node tests/engine/h14.mjs"
+    "test:engine": "node tests/engine/smoke.mjs && node tests/engine/v5.mjs && node tests/engine/a6.mjs && node tests/engine/b7.mjs && node tests/engine/b8.mjs && node tests/engine/c9.mjs && node tests/engine/d10.mjs && node tests/engine/e11.mjs && node tests/engine/f12.mjs && node tests/engine/g13.mjs && node tests/engine/h14.mjs && node tests/engine/i15.mjs"
   },
   "dependencies": {
     "pixi.js": "^8.19.0",

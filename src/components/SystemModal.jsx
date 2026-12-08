@@ -27,6 +27,7 @@ import {
   SET_RESONANCE_TIERS,
   SHOP_ITEMS,
   TRIAL_MODES,
+  ZONE_HAZARDS,
   getItemPower,
   getSetResonanceTier,
 } from '../game/constants.js'
@@ -648,10 +649,22 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
 
                         <div className="zone-mobs-row">
                           <span>出沒敵種：</span>
-                          {zone.mobs.map((mKey) => (
-                            <em key={mKey}>{MOB_TEMPLATES[mKey]?.name || mKey}</em>
-                          ))}
+                          {[...zone.mobs, ...(zone.specialMobs || []).map((sp) => sp.kind)]
+                            .filter((k, idx, arr) => arr.indexOf(k) === idx)
+                            .map((mKey) => (
+                              <em key={mKey}>{MOB_TEMPLATES[mKey]?.name || mKey}</em>
+                            ))}
                         </div>
+
+                        {ZONE_HAZARDS[zone.id] && (
+                          <div className="zone-hazard-row" title={ZONE_HAZARDS[zone.id].desc}>
+                            <span>場地機制：</span>
+                            <b>
+                              {ZONE_HAZARDS[zone.id].icon} {ZONE_HAZARDS[zone.id].name}
+                            </b>
+                            <small>{ZONE_HAZARDS[zone.id].desc}</small>
+                          </div>
+                        )}
 
                         {zoneMats.length > 0 && (
                           <div className="zone-mats-row">

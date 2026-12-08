@@ -1213,6 +1213,11 @@ export default function App() {
                   </span>
                 </div>
 
+                {isExplore && hud.hazard && (
+                  <div className="hazard-arena-pill" title={hud.hazard.desc}>
+                    {hud.hazard.icon} {hud.hazard.name}
+                  </div>
+                )}
                 {isExplore && hud.auto && (
                   <div className="afk-arena-pill" title="自動戰鬥掛機中，切到背景或關閉分頁仍會累積收益">
                     <span className="pulse-dot" />

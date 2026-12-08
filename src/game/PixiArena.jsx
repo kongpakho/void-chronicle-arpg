@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import { Application, Assets, Container, Graphics, Sprite, Text } from 'pixi.js'
 import { HUB_STATIONS, WORLD_BOUNDS, clamp, getZoneTheme, RARITIES, screenToWorld, worldToScreen } from './constants'
+import { drawHazards, drawZoneAmbient, drawZoneScenery } from './render/zoneScenery'
 import { ActorAnimator, easeOutBack, isMobRenderable, spawnProgress } from './render/actorAnim'
 import {
   drawAdditiveGlow,
@@ -491,6 +492,9 @@ function renderBackground(g, w, h, engine, time) {
     )
   }
 
+  // Per-zone scenery props (fungus / broken pillars / lava fissures / hull wrecks), combat only
+  if (engine.scene === 'combat') drawZoneScenery(g, theme, w, h, camera, time, scaleFactor)
+
   // Ambient drifting motes
   for (let i = 0; i < MOTE_SEEDS.length; i += 1) {
     const m = MOTE_SEEDS[i]
@@ -500,6 +504,7 @@ function renderBackground(g, w, h, engine, time) {
     const c = i % 3 === 0 ? theme.riftC : theme.riftB
     g.circle(mx, my, m.size).fill({ color: parseColor(c), alpha })
   }
+  if (engine.scene === 'combat') drawZoneAmbient(g, theme, w, h, time)
 }
 
 // ============================================================================
@@ -657,6 +662,8 @@ function renderTelegraphs(g, w, h, engine, time) {
     drawSegmentedArc(g, sp.x, sp.y, rx * 0.68, ry * 0.68, -time * 1.8 - i, Math.PI * 2 - time * 1.8 - i, '#ffffff', 1.3 * scaleFactor, 0.52, 14)
   }
 
+  // Zone field hazards (bogs / vents / pods) sit under telegraphs and actors
+  drawHazards(g, engine, w, h, camera, time, scaleFactor)
   renderMobGroundMarks(g, w, h, engine, time, camera, scaleFactor)
 
   const telegraphs = engine.telegraphs || []
