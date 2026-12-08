@@ -1,6 +1,7 @@
-// Skills v6 phase B & C visuals (docs/SKILLS_V6.md section 14 B3 + Dual Rune VFX):
+// Skills v6 phase B, C & D visuals (docs/SKILLS_V6.md section 4, 10, 14 B3 + Dual Rune + Manual Tech VFX):
 // whirl, pierce, delayed meteor, parry stance / success, decoy ring, chain-lightning nodes,
-// whirlwind_slash, aftershock, guard_burst, support_share, guardian_summon taunt aura.
+// whirlwind_slash, aftershock, guard_burst, support_share, guardian_summon taunt aura,
+// hero charge glow / converging ring, dash_cancel shock-ring & streaks, charge_release double shockwave & starburst.
 // Pure drawing helpers; PixiArena.jsx decides when to call them. Every field is read
 // defensively: a missing field means "draw less", never a crash.
 import { clamp } from '../constants'
@@ -752,4 +753,258 @@ export function drawGuardianAura(g, p, rx, ry, sf, time, alpha = 1) {
     const py = p.y + Math.sin(ang) * Ry * 0.96
     fillDiamond(g, px, py, 3.2 * sf, 4.2 * sf, '#bfefff', (0.65 + 0.25 * pulse) * a)
   }
+}
+
+// ---------------------------------------------------------------------------
+// 主角蓄力 hero charge: growing aura glow, converging ring, radial progress arc,
+// and pulsing golden/white full-charge ring + orbiting sparks.
+// ---------------------------------------------------------------------------
+export function drawHeroChargeGlow(g, p, sf, ratio, isFull, color, time) {
+  if (!isNum(p?.x) || !isNum(p?.y) || !isNum(ratio) || ratio <= 0.02) return
+  const r = clamp(ratio)
+  const t = isNum(time) ? time : 0
+  const col = color || '#ffd870'
+  const full = Boolean(isFull)
+  const pulse = full ? 0.5 + 0.5 * Math.sin(t * 14) : 0.5 + 0.5 * Math.sin(t * (5 + r * 8))
+
+  // Ground energy pool beneath the hero
+  const poolRx = (24 + 18 * r + (full ? 5 * pulse : 0)) * sf
+  const poolRy = poolRx * 0.42
+  g.ellipse(p.x, p.y, poolRx, poolRy).fill({
+    color: parseColor(full ? '#ffe49a' : col),
+    alpha: (0.08 + 0.16 * r) * (full ? 1.2 : 1),
+  })
+
+  // Growing additive aura at feet & torso
+  drawAdditiveGlow(g, p.x, p.y - 6 * sf, (36 + 34 * r + (full ? 10 * pulse : 0)) * sf, col, 0.15 + 0.28 * r)
+  drawAdditiveGlow(
+    g,
+    p.x,
+    p.y - 26 * sf,
+    (26 + 24 * r + (full ? 9 * pulse : 0)) * sf,
+    full ? '#ffe49a' : col,
+    0.1 + 0.24 * r + (full ? 0.16 * pulse : 0)
+  )
+  if (full) {
+    drawAdditiveGlow(g, p.x, p.y - 26 * sf, (22 + 8 * pulse) * sf, '#fff6d6', 0.22 + 0.14 * pulse)
+  }
+}
+
+export function drawHeroCharge(g, p, sf, ratio, isFull, color, time) {
+  if (!isNum(p?.x) || !isNum(p?.y) || !isNum(ratio) || ratio <= 0.02) return
+  const r = clamp(ratio)
+  const t = isNum(time) ? time : 0
+  const col = color || '#ffd870'
+  const full = Boolean(isFull)
+  const cy = p.y - 26 * sf
+
+  // Radial progress arc around hero feet (track + glowing fill + white inner core)
+  const arcRx = 34 * sf
+  const arcRy = 14.5 * sf
+  const startA = -Math.PI / 2
+  const endA = startA + TAU * r
+  drawEllipseOutline(g, p.x, p.y, arcRx, arcRy, col, 1.4 * sf, 0.22 + 0.16 * r)
+  strokeArc(g, p.x, p.y, arcRx, arcRy, startA, endA, full ? '#ffe49a' : col, (2.6 + 1.2 * r) * sf, 0.72 + 0.25 * r, 22)
+  strokeArc(g, p.x, p.y, arcRx * 0.96, arcRy * 0.96, startA, endA, '#ffffff', 1.3 * sf, 0.55 + 0.35 * r, 20)
+
+  // Converging outer ring shrinking smoothly from wide radius toward hero
+  const convRx = (72 - 36 * r) * sf
+  const convRy = (30 - 15 * r) * sf
+  const rot = t * (2.4 + 3.2 * r)
+  drawSegmentedArc(g, p.x, p.y, convRx, convRy, rot, rot + TAU, full ? '#ffe49a' : col, (1.6 + 0.9 * r) * sf, 0.4 + 0.48 * r, 16)
+  drawEllipseOutline(g, p.x, p.y, convRx * 1.04, convRy * 1.04, '#ffffff', 1.1 * sf, 0.22 + 0.35 * r)
+
+  // Inward energy draw-in streaks pulling toward the hero body
+  for (let k = 0; k < 4; k += 1) {
+    const u = (t * (1.5 + r * 1.2) + k * 0.25) % 1
+    const ang = k * (Math.PI / 2) + t * 1.8
+    const dOuter = (44 - u * 30) * sf
+    const dInner = Math.max(4 * sf, dOuter - 12 * sf)
+    const al = Math.sin(u * Math.PI) * (0.35 + 0.5 * r)
+    strokeLine(
+      g,
+      p.x + Math.cos(ang) * dOuter,
+      cy + Math.sin(ang) * dOuter * 0.52,
+      p.x + Math.cos(ang) * dInner,
+      cy + Math.sin(ang) * dInner * 0.52,
+      k % 2 === 0 ? '#ffffff' : col,
+      1.6 * sf,
+      al
+    )
+  }
+
+  // Full charge: pulsing bright golden/white outer ring + 6 orbiting energy diamonds
+  if (full) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 14)
+    drawEllipseOutline(g, p.x, p.y, (38 + 6 * pulse) * sf, (16 + 2.6 * pulse) * sf, '#ffe49a', (2.6 + 1.0 * pulse) * sf, 0.78 + 0.22 * pulse)
+    drawEllipseOutline(g, p.x, p.y, (42 + 8 * pulse) * sf, (18 + 3.4 * pulse) * sf, '#ffffff', 1.5 * sf, 0.62 + 0.3 * pulse)
+    drawSegmentedArc(g, p.x, cy, (30 + 3 * pulse) * sf, (12 + 1.5 * pulse) * sf, -t * 3.6, -t * 3.6 + TAU, '#ffe49a', 2.0 * sf, 0.75 + 0.2 * pulse, 12)
+
+    for (let k = 0; k < 6; k += 1) {
+      const ang = t * 4.4 + (k * TAU) / 6
+      const bob = Math.sin(t * 7 + k * 1.3) * 6 * sf
+      const ox = p.x + Math.cos(ang) * (34 + 3 * pulse) * sf
+      const oy = cy + Math.sin(ang) * 14 * sf + bob
+      const sz = (3.4 + 1.2 * pulse) * sf
+      fillDiamond(g, ox, oy, sz * 0.72, sz * 1.3, k % 2 === 0 ? '#ffffff' : '#ffe49a', 0.94)
+      g.circle(ox, oy, sz * 0.38).fill({ color: parseColor(col), alpha: 0.75 })
+    }
+
+    drawFourPointStar(g, p.x, cy - 6 * sf, (12 + 5 * pulse) * sf, 2.4 * sf, t * 3.5, '#fff8dc', 0.75 + 0.22 * pulse)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 閃現取消 dash_cancel: sharp cyan/white shock-ring + 3 fast motion-streak lines
+// ---------------------------------------------------------------------------
+function resolveFxProgress(fx, defaultDuration, fallbackProgress) {
+  const dur = isNum(fx?.duration) && fx.duration > 0 ? fx.duration : defaultDuration
+  if (isNum(fx?.age)) return clamp(fx.age / dur)
+  if (isNum(fx?.elapsed)) return clamp(fx.elapsed / dur)
+  return clamp(isNum(fallbackProgress) ? fallbackProgress : 0)
+}
+
+export function drawDashCancel(g, fx, p1, p2, rx, ry, sf, progress) {
+  if (!isNum(p1?.x) || !isNum(p1?.y)) return
+  const p = resolveFxProgress(fx, 0.36, progress)
+  const fade = Math.pow(clamp(1 - p), 1.2)
+  if (fade <= 0.01) return
+
+  const ease = 1 - Math.pow(1 - p, 3)
+  const col = fx?.color || '#8cf5ff'
+  const x1 = p1.x
+  const y1 = p1.y
+  const x2 = isNum(p2?.x) ? p2.x : x1
+  const y2 = isNum(p2?.y) ? p2.y : y1
+  const R = Math.max(30 * sf, isNum(rx) ? rx : 44 * sf)
+  const Ry = Math.max(14 * sf, isNum(ry) ? ry : 20 * sf)
+
+  // Sharp cyan/white expanding shock-ring at cancel origin
+  drawEllipseOutline(g, x1, y1, R * (0.24 + ease * 0.92), Ry * (0.24 + ease * 0.92), col, (3.6 - p * 1.8) * sf, fade * 0.95)
+  drawEllipseOutline(g, x1, y1, R * (0.16 + ease * 0.72), Ry * (0.16 + ease * 0.72), '#ffffff', (2.2 - p * 0.9) * sf, clamp(1 - p * 1.25) * 0.95)
+  drawSegmentedArc(g, x1, y1, R * (0.34 + ease * 0.96), Ry * (0.34 + ease * 0.96), p * 3.5, p * 3.5 + TAU, col, 1.8 * sf, fade * 0.72, 14)
+
+  const starFade = Math.pow(clamp(1 - p * 1.5), 1.4)
+  if (starFade > 0.02) {
+    drawFourPointStar(g, x1, y1 - 22 * sf, 28 * sf * (0.5 + ease * 0.5), 3.6 * sf, p * 2.4, '#ffffff', starFade)
+  }
+
+  // 3 fast motion-streak lines from (x1, y1) toward (x2, y2)
+  const ay = y1 - 22 * sf
+  const by = y2 - 22 * sf
+  const dx = x2 - x1
+  const dy = by - ay
+  const len = Math.hypot(dx, dy)
+  if (len >= 2) {
+    const ux = dx / len
+    const uy = dy / len
+    const nx = -uy
+    const ny = ux
+    const tail = clamp(p * 0.72)
+    const head = clamp(0.35 + ease * 0.65)
+    for (let k = -1; k <= 1; k += 1) {
+      const off = k * 9 * sf
+      const t0 = clamp(tail + (k === 0 ? 0 : 0.06))
+      const t1 = clamp(head - (k === 0 ? 0 : 0.05))
+      if (t1 <= t0) continue
+      const sx = x1 + dx * t0 + nx * off
+      const sy = ay + dy * t0 + ny * off
+      const ex = x1 + dx * t1 + nx * off * 0.55
+      const ey = ay + dy * t1 + ny * off * 0.55
+      if (k === 0) {
+        strokeLine(g, sx, sy, ex, ey, col, (5.2 - p * 2.4) * sf, fade * 0.62)
+        strokeLine(g, sx, sy, ex, ey, '#ffffff', (2.2 - p * 0.9) * sf, fade * 0.96)
+      } else {
+        strokeLine(g, sx, sy, ex, ey, col, (2.6 - p * 1.0) * sf, fade * 0.8)
+        strokeLine(g, sx, sy, ex, ey, '#ffffff', 1.1 * sf, fade * 0.72)
+      }
+    }
+    // Kinetic snap chevron along the dash vector
+    const midT = clamp(0.35 + p * 0.45)
+    const mx = x1 + dx * midT
+    const my = ay + dy * midT
+    const hw = 10 * sf * (1 - p * 0.4)
+    const back = 11 * sf
+    g.moveTo(mx + nx * hw - ux * back, my + ny * hw - uy * back)
+    g.lineTo(mx, my)
+    g.lineTo(mx - nx * hw - ux * back, my - ny * hw - uy * back)
+    g.stroke({ color: parseColor('#ffffff'), width: 2.0 * sf, alpha: fade * 0.85 })
+  }
+}
+
+export function drawDashCancelGlow(g, fx, p1, p2, sf, progress) {
+  if (!isNum(p1?.x) || !isNum(p1?.y)) return
+  const p = resolveFxProgress(fx, 0.36, progress)
+  const fade = Math.pow(clamp(1 - p), 1.3)
+  if (fade <= 0.01) return
+  const col = fx?.color || '#8cf5ff'
+  drawAdditiveGlow(g, p1.x, p1.y - 16 * sf, (42 + 26 * p) * sf, col, 0.45 * fade)
+  if (isNum(p2?.x) && isNum(p2?.y)) {
+    drawAdditiveGlow(g, (p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 - 18 * sf, 30 * sf, col, 0.25 * fade)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 滿蓄力釋放 charge_release: expanding double shockwave ring + 8-point starburst flash
+// ---------------------------------------------------------------------------
+export function drawChargeRelease(g, fx, pt, rx, ry, sf, progress) {
+  if (!isNum(pt?.x) || !isNum(pt?.y)) return
+  const p = resolveFxProgress(fx, 0.42, progress)
+  const fade = clamp(1 - p * 1.05)
+  if (fade <= 0.01) return
+
+  const ease = 1 - Math.pow(1 - p, 3)
+  const col = fx?.color || '#ffd870'
+  const gold = '#ffe49a'
+  const R = Math.max(40 * sf, isNum(rx) ? rx : 58 * sf)
+  const Ry = Math.max(19 * sf, isNum(ry) ? ry : 28 * sf)
+  const cy = pt.y - 24 * sf
+
+  // Expanding double shockwave ring (skill color outer + bright gold inner)
+  drawEllipseOutline(g, pt.x, pt.y, R * (0.22 + ease * 1.02), Ry * (0.22 + ease * 1.02), col, (4.2 - p * 2.0) * sf, fade * 0.95)
+  drawEllipseOutline(g, pt.x, pt.y, R * (0.14 + ease * 0.78), Ry * (0.14 + ease * 0.78), gold, (2.8 - p * 1.1) * sf, fade * 0.92)
+  drawSegmentedArc(g, pt.x, pt.y, R * (0.3 + ease * 1.08), Ry * (0.3 + ease * 1.08), p * 2.8, p * 2.8 + TAU, '#ffffff', 1.8 * sf, fade * 0.72, 16)
+
+  // Body-level circular energy wave
+  const bodyRingFade = clamp(1 - p * 1.25)
+  if (bodyRingFade > 0.02) {
+    const br = R * 0.56 * (0.3 + ease * 0.85)
+    drawEllipseOutline(g, pt.x, cy, br, br, gold, (2.2 - p * 1.0) * sf, bodyRingFade * 0.82)
+  }
+
+  // 8-point starburst flash (two overlaid 4-point stars rotated 45 deg apart)
+  const flash = Math.pow(clamp(1 - p * 1.15), 1.5)
+  if (flash > 0.015) {
+    const rot = p * 0.8
+    const outerR1 = (62 + 34 * ease) * sf * (0.55 + 0.45 * flash)
+    const outerR2 = (52 + 28 * ease) * sf * (0.55 + 0.45 * flash)
+    drawFourPointStar(g, pt.x, cy, outerR1, 7 * sf * flash, rot, gold, flash * 0.95)
+    drawFourPointStar(g, pt.x, cy, outerR2, 6 * sf * flash, rot + Math.PI / 4, col, flash * 0.9)
+    drawFourPointStar(g, pt.x, cy, 34 * sf * flash, 4 * sf * flash, rot, '#ffffff', flash)
+    drawFourPointStar(g, pt.x, cy, 26 * sf * flash, 3.2 * sf * flash, rot + Math.PI / 4, '#ffffff', flash * 0.92)
+    g.circle(pt.x, cy, 16 * sf * flash).fill({ color: 0xfff8dc, alpha: flash * 0.85 })
+  }
+
+  // 8 outward starburst spark streaks + diamond tips
+  for (let k = 0; k < 8; k += 1) {
+    const ang = p * 0.5 + (k * TAU) / 8
+    const distR = 16 * sf + R * 0.85 * ease
+    const cosA = Math.cos(ang)
+    const sinA = Math.sin(ang) * 0.62
+    const sx = pt.x + cosA * distR
+    const sy = cy + sinA * distR
+    fillDiamond(g, sx, sy, 3.2 * sf * fade, 5.2 * sf * fade, k % 2 === 0 ? gold : col, fade * 0.92)
+    strokeLine(g, pt.x + cosA * distR * 0.55, cy + sinA * distR * 0.55, sx, sy, k % 2 === 0 ? '#ffffff' : gold, 1.8 * sf, fade * 0.72)
+  }
+}
+
+export function drawChargeReleaseGlow(g, fx, pt, rx, sf, progress) {
+  if (!isNum(pt?.x) || !isNum(pt?.y)) return
+  const p = resolveFxProgress(fx, 0.42, progress)
+  const fade = Math.pow(clamp(1 - p), 1.3)
+  if (fade <= 0.01) return
+  const col = fx?.color || '#ffd870'
+  const R = Math.max(46 * sf, isNum(rx) ? rx : 58 * sf)
+  drawAdditiveGlow(g, pt.x, pt.y - 22 * sf, R * (0.75 + 0.55 * p), col, 0.48 * fade)
+  drawAdditiveGlow(g, pt.x, pt.y - 22 * sf, R * (0.48 + 0.35 * p), '#ffe49a', 0.44 * fade)
 }

@@ -3978,3 +3978,241 @@ input:focus-visible {
 .boss-status-chips {
   margin-top: 7px;
 }
+
+/* ============================================================================
+   Skills v6 phase D: Hotbar Charge Ring, Dash-Cancel Hint & Chain Counter HUD
+   ============================================================================ */
+
+.skill-charge-badge {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  z-index: 3;
+  padding: 1px 3.5px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 212, 112, 0.72);
+  background: rgba(52, 34, 14, 0.9);
+  color: #ffe28a;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.05;
+  pointer-events: none;
+  box-shadow: 0 0 6px rgba(255, 200, 80, 0.25);
+}
+
+.skill-slot.charging {
+  transform: translateY(-2px) scale(1.03);
+  border-color: var(--skill, var(--cyan));
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--skill, var(--cyan)) 55%, transparent),
+    inset 0 0 14px color-mix(in srgb, var(--skill, var(--cyan)) 26%, rgba(8, 9, 22, 0.85));
+}
+
+.skill-slot.charging.charge-full {
+  border-color: #ffe066;
+  box-shadow:
+    0 0 22px rgba(255, 224, 102, 0.82),
+    0 0 38px rgba(255, 196, 70, 0.34),
+    inset 0 0 16px rgba(255, 224, 102, 0.28);
+  animation: chargeFullPulse 0.55s ease-in-out infinite alternate;
+}
+
+.skill-charge-ring {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+  z-index: 4;
+  overflow: visible;
+}
+
+.skill-charge-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 3;
+}
+
+.skill-charge-progress {
+  fill: none;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px rgba(106, 230, 247, 0.75));
+}
+
+.skill-charge-ring.full .skill-charge-progress {
+  stroke-width: 4;
+  filter: drop-shadow(0 0 9px rgba(255, 224, 102, 0.95));
+}
+
+@keyframes chargeFullPulse {
+  from {
+    box-shadow:
+      0 0 18px rgba(255, 224, 102, 0.7),
+      0 0 32px rgba(255, 196, 70, 0.26),
+      inset 0 0 14px rgba(255, 224, 102, 0.22);
+  }
+  to {
+    box-shadow:
+      0 0 26px rgba(255, 228, 120, 0.95),
+      0 0 46px rgba(255, 200, 76, 0.45),
+      inset 0 0 18px rgba(255, 228, 120, 0.36);
+  }
+}
+
+/* Dash-Cancel Ready Highlight */
+.skill-slot.cancel-ready {
+  border-color: #72f2ff;
+  box-shadow:
+    0 0 16px rgba(114, 242, 255, 0.65),
+    inset 0 0 12px rgba(114, 242, 255, 0.25);
+  animation: cancelReadyPulse 0.6s ease-in-out infinite alternate;
+}
+
+.skill-cancel-badge {
+  position: absolute;
+  top: -8px;
+  right: -5px;
+  z-index: 5;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(154, 248, 255, 0.92);
+  background: linear-gradient(135deg, #166078, #0e3148);
+  color: #e2fcff;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  box-shadow: 0 0 10px rgba(114, 242, 255, 0.68);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+@keyframes cancelReadyPulse {
+  from {
+    box-shadow:
+      0 0 12px rgba(114, 242, 255, 0.5),
+      inset 0 0 10px rgba(114, 242, 255, 0.18);
+  }
+  to {
+    box-shadow:
+      0 0 22px rgba(114, 242, 255, 0.85),
+      inset 0 0 15px rgba(114, 242, 255, 0.34);
+  }
+}
+
+/* Combat Chain Counter Pill (positioned above bottom legend / hotbar) */
+.chain-hud-pill {
+  position: absolute;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  min-width: 204px;
+  padding: 6px 14px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(106, 230, 247, 0.48);
+  background: linear-gradient(135deg, rgba(16, 22, 48, 0.9), rgba(10, 12, 28, 0.94));
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.55),
+    0 0 16px rgba(106, 230, 247, 0.18);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+
+.chain-hud-pill.window-open {
+  border-color: rgba(255, 218, 118, 0.88);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.58),
+    0 0 22px rgba(255, 214, 112, 0.38);
+}
+
+.chain-hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.chain-hud-tag {
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(106, 230, 247, 0.14);
+  border: 1px solid rgba(106, 230, 247, 0.45);
+  color: var(--cyan);
+}
+
+.chain-hud-pill.window-open .chain-hud-tag {
+  background: rgba(255, 214, 112, 0.2);
+  border-color: rgba(255, 214, 112, 0.72);
+  color: var(--gold-strong);
+}
+
+.chain-hud-stacks {
+  font-family: var(--font-num);
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff4db;
+  letter-spacing: 0.03em;
+}
+
+.chain-hud-bonus {
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gold-strong);
+  text-shadow: 0 0 10px rgba(255, 214, 112, 0.45);
+}
+
+.chain-hud-window {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 214, 112, 0.22);
+  color: #ffe89e;
+  border: 1px solid rgba(255, 214, 112, 0.65);
+}
+
+.chain-hud-bar {
+  height: 3.5px;
+  border-radius: 99px;
+  background: rgba(44, 42, 74, 0.9);
+  overflow: hidden;
+}
+
+.chain-hud-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #56d8ff, #ffd670);
+  box-shadow: 0 0 8px rgba(106, 230, 247, 0.6);
+  transition: width 0.06s linear;
+}
+
+.chain-hud-pill.window-open .chain-hud-bar i {
+  background: linear-gradient(90deg, #ffd670, #fff2b2);
+  box-shadow: 0 0 10px rgba(255, 214, 112, 0.8);
+}
+
+@media (max-width: 760px) {
+  .chain-hud-pill {
+    bottom: 42px;
+    min-width: 170px;
+    padding: 5px 11px 6px;
+  }
+
+  .chain-hud-stacks {
+    font-size: 12px;
+  }
+}

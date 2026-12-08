@@ -32,11 +32,17 @@ import {
   drawAftershock,
   drawAftershockGlow,
   drawChainNode,
+  drawChargeRelease,
+  drawChargeReleaseGlow,
+  drawDashCancel,
+  drawDashCancelGlow,
   drawDecoyGlow,
   drawDecoyGround,
   drawGuardBurst,
   drawGuardBurstGlow,
   drawGuardianAura,
+  drawHeroCharge,
+  drawHeroChargeGlow,
   drawMeteorFx,
   drawMeteorGlow,
   drawParryStance,
@@ -1011,6 +1017,10 @@ function renderGlows(g, w, h, engine, time) {
     if (hero.dashTimer > 0) {
       drawAdditiveGlow(g, hp.x, hp.y, 64 * scaleFactor, '#8bf3ff', 0.32)
     }
+    const chargeRatio = hero.chargeRatio || 0
+    if (chargeRatio > 0.02) {
+      drawHeroChargeGlow(g, hp, scaleFactor, chargeRatio, Boolean(hero.chargeFull), hero.chargeColor, time)
+    }
   }
 
   // Sentinels glow
@@ -1228,6 +1238,18 @@ function renderGlows(g, w, h, engine, time) {
         const a = worldToScreen(fx.x1, fx.y1, w, h, camera)
         const b = worldToScreen(fx.x2, fx.y2, w, h, camera)
         drawSupportShareGlow(g, a.x, a.y, b.x, b.y, scaleFactor, getProgressFromTimed(fx), fx.color)
+      }
+    } else if (kind === 'dash_cancel') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const p1 = worldToScreen(fx.x, fx.y, w, h, camera)
+        const p2 = worldToScreen(isNum(fx.x2) ? fx.x2 : fx.x, isNum(fx.y2) ? fx.y2 : fx.y, w, h, camera)
+        drawDashCancelGlow(g, fx, p1, p2, scaleFactor, getProgressFromTimed(fx))
+      }
+    } else if (kind === 'charge_release') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const fp = worldToScreen(fx.x, fx.y, w, h, camera)
+        const rWorld = isNum(fx.radius) && fx.radius > 0 ? fx.radius : 14
+        drawChargeReleaseGlow(g, fx, fp, (rWorld / 100) * w, scaleFactor, getProgressFromTimed(fx))
       }
     } else if (kind === 'lightning') {
       const prog = getProgressFromTimed(fx)
@@ -2560,6 +2582,33 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
       syMul *= 1 + heroPose.pop * 0.05
     }
     const heroAlpha = ((hero.iFrames || 0) > 0 ? 0.86 : 1) * spawnAlpha
+    const chargeRatio = clamp(hero.chargeRatio || 0)
+    if (chargeRatio > 0.02) {
+      const chargeFull = Boolean(hero.chargeFull)
+      const chargeTint = chargeFull ? 0xffe49a : parseColor(hero.chargeColor || '#ffd870')
+      const chargePulse = chargeFull ? 0.5 + 0.5 * Math.sin(time * 14) : 0
+      const auraScale = 1.04 + 0.07 * chargeRatio + 0.04 * chargePulse
+      spritePool.acquire(
+        heroTex,
+        hp.x + ox,
+        hp.y + oy,
+        baseScale * flip * sxMul * auraScale,
+        baseScale * syMul * auraScale,
+        cfg.anchorX,
+        cfg.anchorY,
+        hero.y - 0.05,
+        {
+          tint: chargeTint,
+          alpha: (0.18 + 0.3 * chargeRatio + 0.16 * chargePulse) * spawnAlpha,
+          rotation: rot,
+          skewX,
+          blendMode: 'add',
+        }
+      )
+      if (tint === 0xffffff) {
+        tint = mixTint(tint, chargeTint, chargeFull ? 0.32 + 0.12 * chargePulse : 0.24 * chargeRatio)
+      }
+    }
     spritePool.acquire(
       heroTex,
       hp.x + ox,
@@ -2985,6 +3034,12 @@ function renderVfx(g, w, h, engine, time) {
     }
   }
 
+  // Hero charge converging ring, radial progress arc & full-charge orbiting sparks
+  if (hero && !hero.isDead && (hero.chargeRatio || 0) > 0.02) {
+    const hp = worldToScreen(hero.x, hero.y, w, h, camera)
+    drawHeroCharge(g, hp, scaleFactor, hero.chargeRatio || 0, Boolean(hero.chargeFull), hero.chargeColor, time)
+  }
+
   // Particles: dot, diamond, spark, cross
   if (engine.settings?.effects !== false) {
     const particles = engine.particles || []
@@ -3223,6 +3278,17 @@ function renderVfx(g, w, h, engine, time) {
         const pa = worldToScreen(fx.x1, fx.y1, w, h, camera)
         const pb = worldToScreen(fx.x2, fx.y2, w, h, camera)
         drawSupportShare(g, pa.x, pa.y, pb.x, pb.y, scaleFactor, progress, time, fx.color)
+      }
+    } else if (kind === 'dash_cancel') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const p2 = worldToScreen(isNum(fx.x2) ? fx.x2 : fx.x, isNum(fx.y2) ? fx.y2 : fx.y, w, h, camera)
+        const rWorld = isNum(fx.radius) && fx.radius > 0 ? fx.radius : 12
+        drawDashCancel(g, fx, p, p2, (rWorld / 100) * w, (rWorld / 100) * h, scaleFactor, progress)
+      }
+    } else if (kind === 'charge_release') {
+      if (isNum(fx.x) && isNum(fx.y)) {
+        const rWorld = isNum(fx.radius) && fx.radius > 0 ? fx.radius : 14
+        drawChargeRelease(g, fx, p, (rWorld / 100) * w, (rWorld / 100) * h, scaleFactor, progress)
       }
     } else if (kind === 'reaction') {
       drawReactionFx(g, fx, p, w, h, scaleFactor, progress)

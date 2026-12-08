@@ -756,7 +756,8 @@ export const RUNE_LEGACY_MAP = {
 export const DUAL_RUNE_TUNING = {
   // Form runes (1-rank base values; positive effects scale with RUNE_RANK_MULT[rank - 1])
   triWaveMult: 0.72,
-  heavyStrikeMult: 1.45, // phase D: full 1 s charge scales up to 1.8x
+  heavyStrikeMult: 1.45, // uncharged tap baseline; full 1 s charge scales up to 1.8x (phase D)
+  heavyStrikeFullMult: 1.8,
   heavyStrikeCdMult: 1.3,
   whirlwindRadiusBonus: 0.15,
   whirlwindDmgMult: 0.85,
@@ -804,8 +805,8 @@ export const FORM_RUNES = [
     sourceLabel: '高塔每 5 層 / 限時試煉',
   },
   {
-    id: 'heavy_strike', slot: 'form', skillType: 'slash', name: '重擊', icon: '⛨', color: '#ffad5c', tag: '重劈爆發',
-    pro: '傷害 ×1.45（D 期長按蓄力可達 ×1.8；隨階級提升）。',
+    id: 'heavy_strike', slot: 'form', skillType: 'slash', name: '重擊', icon: '⛨', color: '#ffad5c', tag: '重劈蓄力',
+    pro: '傷害 ×1.45，長按蓄力 1 秒最高達 ×1.8（隨階級提升）。',
     con: '冷卻 +30%。',
     sourceLabel: '高塔每 5 層 / 限時試煉',
   },
@@ -987,11 +988,11 @@ export const PASSIVE_TUNING = {
   permafrostFreezeMult: 1.3,
   conductorExtraTargets: 1,
   brandMarkDuration: 10,
-  chainMasterCap: 6, // phase D: chain cap 4 -> 6 (no chain mechanic exists yet)
+  chainMasterCap: 6, // phase D: chain cap 4 -> 6
   perfectionistDuration: 3,
   perfectionistCdRate: 2,
   executionerHpPct: 0.2,
-  focusChargeTime: 0.6, // phase D: charge time x0.6, full charge +30 stagger (no charge mechanic yet)
+  focusChargeTime: 0.6, // phase D: charge time x0.6, full charge +30 stagger
   focusStagger: 30,
   undyingInvuln: 1,
   undyingCd: 60,
@@ -1150,6 +1151,102 @@ export const LOADOUT_TEXT = {
   presetMissing: '找不到該配置',
 }
 
+// ============================================================================
+// SKILLS v6 (phase D): manual techniques (chain, charge, dash-cancel) & AFK AI strategy
+// ============================================================================
+export const MANUAL_TECH_TUNING = {
+  chainWindow: 0.8, // seconds after casting to chain a different skill type (+1 stack)
+  chainDecay: 2.5, // seconds before chain stacks reset to 0
+  chainBaseCap: 4, // base max stacks (chain_master raises to PASSIVE_TUNING.chainMasterCap = 6)
+  chainDmgPerStack: 0.06, // +6% next skill damage per chain stack
+  chargeMaxTime: 1.0, // base full-charge time in seconds (focus passive multiplies by 0.6)
+  chargeTapThreshold: 0.12, // hold shorter than this counts as uncharged tap (0%)
+  chargeHoldAutoRelease: 2.0, // safety auto-release after holding full charge this long
+  chargeMoveSpeedMult: 0.55, // hero move speed multiplier while charging
+  riftPierceChargeRangeBonus: 0.5, // full charge: +50% distance (16 -> 24)
+  riftPierceChargeDmgMult: 1.5, // full charge: 1.6x -> 2.4x
+  meteorChargeRadiusBonus: 0.4, // full charge: +40% AoE radius
+  cancelResonance: 5, // resonance gained when dash-cancelling skill recovery
+  cancelMinRecovery: 0.28, // minimum dash-cancelable recovery window after a skill cast
+}
+
+export const AI_STRATEGY_MAX_RULES = 6
+
+export const AI_TARGET_TYPES = [
+  { id: 'elite_plus', label: '精英 / 頭目 / 護法' },
+  { id: 'boss', label: '頭目' },
+  { id: 'priest', label: '護法 / 祭司' },
+]
+
+export const AI_FOCUS_TARGETS = [
+  ...AI_TARGET_TYPES,
+  { id: 'nearest', label: '最近敵人' },
+]
+
+export const AI_STATUS_OPTIONS = [
+  { id: 'mark', label: '印記' },
+  { id: 'burn', label: '灼燒' },
+  { id: 'shock', label: '感電' },
+  { id: 'chill', label: '凍結' },
+  { id: 'frozen', label: '冰封' },
+]
+
+export const AI_CONDITION_DEFS = [
+  { id: 'hp_below', label: '自身血量低於', valueKind: 'pct', defaultValue: 55, min: 10, max: 95, step: 5, unit: '%' },
+  { id: 'has_shield', label: '自身有護盾', valueKind: 'none', defaultValue: null },
+  { id: 'no_shield', label: '自身沒有護盾', valueKind: 'none', defaultValue: null },
+  { id: 'nearby_gte', label: '附近敵人數量 ≥', valueKind: 'count', defaultValue: 3, min: 1, max: 8, step: 1, unit: '隻' },
+  { id: 'target_is', label: '目標類型為', valueKind: 'target_type', defaultValue: 'elite_plus' },
+  { id: 'target_has_status', label: '目標帶有狀態', valueKind: 'status', defaultValue: 'mark' },
+  { id: 'resonance_full', label: '共鳴已滿（可施放終極技）', valueKind: 'none', defaultValue: null },
+]
+export const AI_CONDITION_MAP = Object.fromEntries(AI_CONDITION_DEFS.map((c) => [c.id, c]))
+
+export const AI_ACTION_DEFS = [
+  { id: 'cast_slot', label: '優先施放技能格', valueKind: 'slot', defaultValue: '1' },
+  { id: 'skip_slot', label: '暫停施放技能格', valueKind: 'slot', defaultValue: '5' },
+  { id: 'focus_target', label: '優先攻擊目標', valueKind: 'focus_target', defaultValue: 'elite_plus' },
+  { id: 'hold_ult_elite', label: '保留終極技給精英以上', valueKind: 'none', defaultValue: null },
+]
+export const AI_ACTION_MAP = Object.fromEntries(AI_ACTION_DEFS.map((a) => [a.id, a]))
+
+export const AI_STRATEGY_PRESETS = [
+  {
+    id: 'balanced',
+    name: '均衡',
+    icon: '⚖',
+    desc: '維持標準自動戰鬥節奏與均衡輸出，與掛機收益估算完全一致。',
+    retreatHpPct: 0,
+    rules: [],
+  },
+  {
+    id: 'safe',
+    name: '安全',
+    icon: '🛡',
+    desc: '優先保持護盾與治療，血量低於 45% 時自動拉開距離規避圍攻。',
+    retreatHpPct: 0.45,
+    rules: [
+      { id: 'safe_1', enabled: true, condition: { type: 'hp_below', value: 70 }, action: { type: 'cast_slot', value: '4' } },
+      { id: 'safe_2', enabled: true, condition: { type: 'no_shield', value: null }, action: { type: 'cast_slot', value: '3' } },
+      { id: 'safe_3', enabled: true, condition: { type: 'nearby_gte', value: 4 }, action: { type: 'cast_slot', value: '3' } },
+    ],
+  },
+  {
+    id: 'burst',
+    name: '爆發',
+    icon: '⚡',
+    desc: '優先鎖定精英、頭目與護法集火，並保留終極技給精英以上目標。',
+    retreatHpPct: 0,
+    rules: [
+      { id: 'burst_1', enabled: true, condition: { type: 'nearby_gte', value: 1 }, action: { type: 'focus_target', value: 'elite_plus' } },
+      { id: 'burst_2', enabled: true, condition: { type: 'resonance_full', value: null }, action: { type: 'hold_ult_elite', value: null } },
+      { id: 'burst_3', enabled: true, condition: { type: 'target_has_status', value: 'mark' }, action: { type: 'cast_slot', value: '2' } },
+    ],
+  },
+]
+export const AI_STRATEGY_PRESET_MAP = Object.fromEntries(AI_STRATEGY_PRESETS.map((p) => [p.id, p]))
+export const DEFAULT_AI_STRATEGY = { preset: 'balanced', rules: [] }
+
 export const EXTRA_SKILLS = {
   dash: {
     key: 'Space',
@@ -1159,7 +1256,7 @@ export const EXTRA_SKILLS = {
     type: '閃避',
     color: '#72ebff',
     cd: 2.5,
-    desc: '瞬移並獲得 0.28s 無敵幀；在預警區內閃現觸發「完美閃避」獲共鳴與暴擊增益！',
+    desc: '瞬移並獲得 0.28s 無敵幀；預警區內閃現觸發「完美閃避」，技能收招時閃現可取消硬直並回復 +5 共鳴！',
   },
   ult: {
     key: 'R',

@@ -2,7 +2,15 @@
 // v5 (skills v6 phase B) moves skills / runes to skill ids and adds the 5-slot loadout, passives, core talent
 // and loadout presets (all optional fields: v5 saves written before wave 2 get them built on load).
 import {
+  AI_ACTION_MAP,
+  AI_CONDITION_MAP,
+  AI_FOCUS_TARGETS,
+  AI_STATUS_OPTIONS,
+  AI_STRATEGY_MAX_RULES,
+  AI_STRATEGY_PRESET_MAP,
+  AI_TARGET_TYPES,
   CORE_TALENT_MAP,
+  DEFAULT_AI_STRATEGY,
   DEFAULT_LOADOUT,
   DEFAULT_PRESETS,
   DUAL_RUNE_MAP,
@@ -131,8 +139,84 @@ export function normalizeSkillDualRunes(rawDual, legacySkillRunes, unlockedDual)
 }
 
 // ---------------------------------------------------------------------------
+// AFK AI strategy helpers (skills v6 phase D)
+// ---------------------------------------------------------------------------
+
+const VALID_SLOTS = new Set(['1', '2', '3', '4', '5'])
+const VALID_TARGET_TYPES = new Set(AI_TARGET_TYPES.map((t) => t.id))
+const VALID_FOCUS_TARGETS = new Set(AI_FOCUS_TARGETS.map((t) => t.id))
+const VALID_STATUS_IDS = new Set(AI_STATUS_OPTIONS.map((s) => s.id))
+
+export function normalizeAiRule(raw, idx = 0) {
+  if (!raw || typeof raw !== 'object') return null
+  const cType = raw.condition?.type
+  const aType = raw.action?.type
+  const cDef = AI_CONDITION_MAP[cType]
+  const aDef = AI_ACTION_MAP[aType]
+  if (!cDef || !aDef) return null
+
+  let cVal = null
+  if (cDef.valueKind === 'pct' || cDef.valueKind === 'count') {
+    const n = Math.round(Number(raw.condition?.value))
+    cVal = Number.isFinite(n) ? clamp(n, cDef.min, cDef.max) : cDef.defaultValue
+  } else if (cDef.valueKind === 'target_type') {
+    cVal = VALID_TARGET_TYPES.has(raw.condition?.value) ? raw.condition.value : cDef.defaultValue
+  } else if (cDef.valueKind === 'status') {
+    cVal = VALID_STATUS_IDS.has(raw.condition?.value) ? raw.condition.value : cDef.defaultValue
+  }
+
+  let aVal = null
+  if (aDef.valueKind === 'slot') {
+    const s = String(raw.action?.value ?? '')
+    aVal = VALID_SLOTS.has(s) ? s : aDef.defaultValue
+  } else if (aDef.valueKind === 'focus_target') {
+    aVal = VALID_FOCUS_TARGETS.has(raw.action?.value) ? raw.action.value : aDef.defaultValue
+  }
+
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 24) : `rule_${idx + 1}`
+  return {
+    id,
+    enabled: raw.enabled !== false,
+    condition: { type: cType, value: cVal },
+    action: { type: aType, value: aVal },
+  }
+}
+
+export function normalizeAiStrategy(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { preset: DEFAULT_AI_STRATEGY.preset, rules: [] }
+  }
+  const preset =
+    raw.preset === 'custom' || AI_STRATEGY_PRESET_MAP[raw.preset]
+      ? raw.preset
+      : DEFAULT_AI_STRATEGY.preset
+  const rawRules = Array.isArray(raw.rules)
+    ? raw.rules
+    : AI_STRATEGY_PRESET_MAP[preset]?.rules || []
+  const rules = []
+  for (let i = 0; i < rawRules.length && rules.length < AI_STRATEGY_MAX_RULES; i++) {
+    const norm = normalizeAiRule(rawRules[i], i)
+    if (norm) rules.push(norm)
+  }
+  return { preset, rules }
+}
+
+export function cloneAiStrategy(strategy) {
+  const norm = normalizeAiStrategy(strategy)
+  return {
+    preset: norm.preset,
+    rules: norm.rules.map((r) => ({
+      id: r.id,
+      enabled: r.enabled,
+      condition: { ...r.condition },
+      action: { ...r.action },
+    })),
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Loadout presets (pure helpers; the engine owns the live copy)
-// preset = { id, name, autoApply: 'explore' | 'combat' | null, loadout[5], skillRunes{}, skillDualRunes{}, passives[3], coreTalent }
+// preset = { id, name, autoApply: 'explore' | 'combat' | null, loadout[5], skillRunes{}, skillDualRunes{}, passives[3], coreTalent, aiStrategy }
 // ---------------------------------------------------------------------------
 
 export function makePreset(id, name, autoApply, cfg) {
@@ -145,6 +229,7 @@ export function makePreset(id, name, autoApply, cfg) {
     skillDualRunes: cloneDualRunes(cfg.skillDualRunes),
     passives: Array.from({ length: PASSIVE_SLOT_COUNT }, (_, i) => (cfg.passives && cfg.passives[i]) || null),
     coreTalent: cfg.coreTalent || null,
+    aiStrategy: cloneAiStrategy(cfg.aiStrategy),
   }
 }
 
@@ -197,7 +282,8 @@ export function normalizePresets(raw, ctx) {
     })
     let coreTalent = CORE_TALENT_MAP[r.coreTalent] && ctx.unlockedCore[r.coreTalent] ? r.coreTalent : null
     if (coreTalent === 'lone_wolf' && hasSummonSkill(loadout)) coreTalent = null
-    out.push({ id, name, autoApply: mark, loadout: [...loadout], skillRunes, skillDualRunes, passives, coreTalent })
+    const aiStrategy = normalizeAiStrategy(r.aiStrategy || ctx.fallback?.aiStrategy)
+    out.push({ id, name, autoApply: mark, loadout: [...loadout], skillRunes, skillDualRunes, passives, coreTalent, aiStrategy })
   }
   return out.length > 0 ? out : null
 }
@@ -263,7 +349,8 @@ export function migrateV4toV5(data) {
     unlockedPassives: {},
     passives: Array(PASSIVE_SLOT_COUNT).fill(null),
     coreTalent: null,
-    presets: buildDefaultPresets({ loadout, skillRunes, skillDualRunes, passives: [], coreTalent: null }),
+    aiStrategy: cloneAiStrategy(DEFAULT_AI_STRATEGY),
+    presets: buildDefaultPresets({ loadout, skillRunes, skillDualRunes, passives: [], coreTalent: null, aiStrategy: DEFAULT_AI_STRATEGY }),
     activePresetId: 'p1',
     _migratedFromV4: true,
   }
@@ -363,6 +450,8 @@ export function buildSavePayload(engine) {
     unlockedCoreTalents: engine.unlockedCoreTalents,
     passives: engine.passives,
     coreTalent: engine.coreTalent,
+    // skills v6 phase D: AFK AI strategy
+    aiStrategy: engine.aiStrategy,
     presets: engine.presets,
     activePresetId: engine.activePresetId,
     guildBuffLevels: engine.guildBuffLevels,
@@ -501,12 +590,16 @@ export function applySaveData(engine, data) {
   // lone_wolf never coexists with a summon-type skill: drop the talent (it stays unlocked)
   if (engine.coreTalent === 'lone_wolf' && hasSummonSkill(engine.loadout)) engine.coreTalent = null
 
+  // ---- skills v6 phase D: AFK AI strategy ----
+  engine.aiStrategy = normalizeAiStrategy(data.aiStrategy)
+
   const cfg = {
     loadout: engine.loadout,
     skillRunes: engine.skillRunes,
     skillDualRunes: engine.skillDualRunes,
     passives: engine.passives,
     coreTalent: engine.coreTalent,
+    aiStrategy: engine.aiStrategy,
   }
   const presets = normalizePresets(data.presets, {
     unlockedSkills: engine.unlockedSkills,

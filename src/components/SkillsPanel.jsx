@@ -3,6 +3,7 @@ import { ECONOMY, EXTRA_SKILLS } from '../game/constants.js'
 import { StatusGlossary, StatusTag } from './StatusUI.jsx'
 import PresetBar from './PresetBar.jsx'
 import PassivesSection from './PassivesSection.jsx'
+import AiStrategySection from './AiStrategySection.jsx'
 import { LONE_WOLF_ID, useActionNote } from './passiveData.js'
 import {
   EFFECT_RUNES,
@@ -46,6 +47,24 @@ function MouseTag({ skill }) {
   return (
     <span className="skill-mouse-tag" title="施放位置由滑鼠指標決定（自動戰鬥時瞄準最密集的敵群）">
       滑鼠指定
+    </span>
+  )
+}
+
+function isSkillChargeable(hud, skill) {
+  if (!skill) return false
+  const live = hud?.skills?.[skill.id]?.chargeable
+  if (typeof live === 'boolean') return live
+  if (skill.id === 'rift_pierce' || skill.id === 'meteor') return true
+  const dual = getEquippedDualRuneDetails(hud, skill.id)
+  return dual.form?.def?.id === 'heavy_strike'
+}
+
+function ChargeableTag({ chargeable }) {
+  if (!chargeable) return null
+  return (
+    <span className="skill-charge-tag" title="長按技能鍵或熱鍵按鈕可蓄力強化（最長 1 秒）">
+      可蓄力
     </span>
   )
 }
@@ -240,6 +259,7 @@ function SkillDetail({ skill, st, hud, engine, onSyncHud, loadout, canEdit, lone
         {Number.isFinite(skill.mult) && skill.mult > 0 && <span>倍率 {skill.mult}x</span>}
         <span>{SKILL_TYPE_LABELS[skill.type] || skill.type}</span>
         <MouseTag skill={skill} />
+        <ChargeableTag chargeable={isSkillChargeable(hud, skill)} />
         <SkillStatusTags skill={skill} />
       </div>
 
@@ -463,6 +483,9 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
       {/* ---------------- Passives + core talent ---------------- */}
       <PassivesSection hud={hud} engine={engine} onSyncHud={onSyncHud} />
 
+      {/* ---------------- AFK AI strategy (Phase D) ---------------- */}
+      <AiStrategySection hud={hud} engine={engine} onSyncHud={onSyncHud} />
+
       {/* ---------------- Library ---------------- */}
       <section className="skill-library" aria-label="技能庫">
         {groups.map((group) => {
@@ -508,6 +531,7 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
                             <span>{SKILL_TYPE_LABELS[skill.type] || skill.type}</span>
                             <span>冷卻 {effectiveCd(skill, hud).toFixed(1)}s</span>
                             <MouseTag skill={skill} />
+                            <ChargeableTag chargeable={isSkillChargeable(hud, skill)} />
                           </span>
                           {(dual.form || dual.effect) && (
                             <span className="skill-card-runes" aria-label="已裝備符文">

@@ -306,6 +306,19 @@ export default function App() {
     return () => clearInterval(timer)
   }, [engine])
 
+  // Smooth rAF HUD sync while holding a chargeable skill
+  const isCharging = Boolean(hud.charge)
+  useEffect(() => {
+    if (!isCharging) return undefined
+    let rafId = 0
+    const tick = () => {
+      setHud(engine.getHudSnapshot())
+      rafId = requestAnimationFrame(tick)
+    }
+    rafId = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafId)
+  }, [engine, isCharging])
+
   // Background tab + unload hooks for offline / background AFK rewards
   useEffect(() => {
     const onVisibility = () => {
@@ -330,6 +343,7 @@ export default function App() {
   useEffect(() => {
     if (activePanel || showHelp) {
       MOVEMENT_KEYS.forEach((k) => engine.setKey(k, false))
+      engine.cancelSkillCharge?.()
     }
   }, [engine, activePanel, showHelp])
 
@@ -337,6 +351,7 @@ export default function App() {
   useEffect(() => {
     const clearMovementKeys = () => {
       MOVEMENT_KEYS.forEach((k) => engine.setKey(k, false))
+      engine.cancelSkillCharge?.()
     }
 
     const onKeyDown = (event) => {
@@ -364,7 +379,12 @@ export default function App() {
       }
 
       if (['1', '2', '3', '4', '5'].includes(lower)) {
-        engine.castSkill(lower)
+        if (event.repeat) return
+        if (typeof engine.beginSkillInput === 'function') {
+          engine.beginSkillInput(lower)
+        } else {
+          engine.castSkill(lower)
+        }
         syncHud()
         return
       }
@@ -399,6 +419,11 @@ export default function App() {
       const lower = event.key.toLowerCase()
       if (MOVEMENT_KEYS.includes(lower)) {
         engine.setKey(lower, false)
+        return
+      }
+      if (['1', '2', '3', '4', '5'].includes(lower)) {
+        engine.releaseSkillInput?.(lower)
+        syncHud()
       }
     }
 
@@ -1547,6 +1572,32 @@ export default function App() {
                 )}
               </div>
 
+              {/* Combat Chain Counter (Phase D) */}
+              {!isHub && (hud.chain?.stacks || 0) > 0 && (() => {
+                const chain = hud.chain
+                const stacks = chain.stacks || 0
+                const maxStacks = chain.maxStacks || 4
+                const timer = chain.timer || 0
+                const maxTimer = Math.max(0.01, chain.maxTimer || 2.5)
+                const pct = Math.max(0, Math.min(100, (timer / maxTimer) * 100))
+                const windowOpen = (chain.windowTimer || 0) > 0
+                return (
+                  <div className={`chain-hud-pill ${windowOpen ? 'window-open' : ''}`} aria-live="polite">
+                    <div className="chain-hud-row">
+                      <span className="chain-hud-tag">CHAIN</span>
+                      <strong className="chain-hud-stacks">
+                        連攜 ×{stacks}/{maxStacks}
+                      </strong>
+                      <span className="chain-hud-bonus">+{chain.dmgBonusPct || 0}%</span>
+                      {windowOpen && <span className="chain-hud-window">續接</span>}
+                    </div>
+                    <div className="chain-hud-bar" aria-hidden="true">
+                      <i style={{ width: `${pct.toFixed(1)}%` }} />
+                    </div>
+                  </div>
+                )
+              })()}
+
               {/* Bottom-center Sleek Control Legend */}
               <div className="control-legend">
                 WASD 移動 · SPACE 完美閃避 · 1-5 技能 · R 終極 · TAB 切目標{isExplore ? ' · T 掛機' : ''}
@@ -1887,7 +1938,7 @@ export default function App() {
           {!isHub && (
             <button
               type="button"
-              className={`skill-slot ${dashCd > 0 ? 'cooling' : ''}`}
+              className={`skill-slot ${dashCd > 0 ? 'cooling' : ''} ${hud.canCancel ? 'cancel-ready' : ''}`}
               style={{ '--skill': EXTRA_SKILLS.dash.color }}
               onClick={() => {
                 engine.dash()
@@ -1895,6 +1946,7 @@ export default function App() {
               }}
             >
               <span className="skill-key">SPACE</span>
+              {hud.canCancel && <span className="skill-cancel-badge">取消</span>}
               <span className="skill-glyph">{EXTRA_SKILLS.dash.icon}</span>
               <span className="skill-lv">閃現</span>
               {dashCd > 0 && <span className="skill-cd-overlay">{dashCd.toFixed(1)}</span>}
@@ -1938,22 +1990,56 @@ export default function App() {
             const hasAnyRune = hasDual || isCustomRune
             const accentColor =
               dual.form?.def?.color || dual.effect?.def?.color || (isCustomRune ? activeRune.color : skill.color)
+            const isChargeable =
+              typeof hud.skills?.[skillId]?.chargeable === 'boolean'
+                ? hud.skills[skillId].chargeable
+                : skillId === 'rift_pierce' || skillId === 'meteor' || dual.form?.def?.id === 'heavy_strike'
+            const activeCharge = !isHub && hud.charge?.key === key ? hud.charge : null
+            const chargeRatio = activeCharge ? Math.max(0, Math.min(1, activeCharge.ratio || 0)) : 0
+            const chargeFull = Boolean(activeCharge?.full)
 
             return (
               <button
                 key={key}
                 type="button"
-                className={`skill-slot ${cd > 0 ? 'cooling' : ''} ${hasAnyRune ? 'rune-mod' : ''}`}
+                className={`skill-slot ${cd > 0 ? 'cooling' : ''} ${hasAnyRune ? 'rune-mod' : ''} ${
+                  activeCharge ? 'charging' : ''
+                } ${chargeFull ? 'charge-full' : ''}`}
                 style={{
                   '--skill': accentColor,
                   '--rune-color': accentColor,
                 }}
+                onPointerDown={(event) => {
+                  if (isHub) return
+                  if (event.pointerType === 'mouse' && event.button !== 0) return
+                  event.preventDefault()
+                  if (typeof engine.beginSkillInput === 'function') {
+                    engine.beginSkillInput(key)
+                  } else {
+                    engine.castSkill(key)
+                  }
+                  syncHud()
+                }}
+                onPointerUp={() => {
+                  if (isHub) return
+                  engine.releaseSkillInput?.(key)
+                  syncHud()
+                }}
+                onPointerLeave={() => {
+                  if (!isHub && hud.charge?.key === key) {
+                    engine.cancelSkillCharge?.()
+                    syncHud()
+                  }
+                }}
+                onPointerCancel={() => {
+                  if (!isHub && hud.charge?.key === key) {
+                    engine.cancelSkillCharge?.()
+                    syncHud()
+                  }
+                }}
                 onClick={() => {
                   if (isHub) {
                     setActivePanel('技能')
-                  } else {
-                    engine.castSkill(key)
-                    syncHud()
                   }
                 }}
               >
@@ -1978,6 +2064,29 @@ export default function App() {
                 ) : (
                   isCustomRune && <span className="skill-rune-dot" title={`符文：${activeRune.name}`} />
                 )}
+                {isChargeable && (
+                  <span className="skill-charge-badge" title="可長按蓄力">
+                    蓄
+                  </span>
+                )}
+                {activeCharge && (
+                  <svg
+                    className={`skill-charge-ring ${chargeFull ? 'full' : ''}`}
+                    viewBox="0 0 54 54"
+                    aria-hidden="true"
+                  >
+                    <circle className="skill-charge-track" cx="27" cy="27" r="23" />
+                    <circle
+                      className="skill-charge-progress"
+                      cx="27"
+                      cy="27"
+                      r="23"
+                      stroke={chargeFull ? '#ffe066' : activeCharge.color || accentColor}
+                      strokeDasharray={144.51}
+                      strokeDashoffset={144.51 * (1 - chargeRatio)}
+                    />
+                  </svg>
+                )}
                 <span className="skill-glyph">{skill.icon}</span>
                 <span className="skill-lv">Lv.{lv}</span>
                 {cd > 0 && <span className="skill-cd-overlay">{cd.toFixed(1)}</span>}
@@ -1989,6 +2098,7 @@ export default function App() {
                     {SKILL_TYPE_LABELS[skill.type] || skill.type} · 冷卻 {effectiveCd(skill, hud).toFixed(1)}s
                     {skill.resonance ? ` · 共鳴 +${skill.resonance}` : ''}
                     {skill.targeting === 'mouse' ? ' · 滑鼠指定' : ''}
+                    {isChargeable ? ' · 可長按蓄力' : ''}
                   </span>
                   <p>{skill.desc}</p>
                   {skill.statuses?.length > 0 && (

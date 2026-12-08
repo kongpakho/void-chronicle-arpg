@@ -36,6 +36,10 @@
 //   and a status floating text. Shock discharges reuse the 'lightning' vfx type.
 // ============================================================================
 import {
+  AI_ACTION_MAP,
+  AI_CONDITION_MAP,
+  AI_STRATEGY_MAX_RULES,
+  AI_STRATEGY_PRESET_MAP,
   BLESSINGS,
   BOSS_AFFINITIES,
   BOSS_ROSTER,
@@ -43,6 +47,7 @@ import {
   CORE_TALENTS,
   CORE_TALENT_MAP,
   CORE_TUNING,
+  DEFAULT_AI_STRATEGY,
   ECONOMY,
   EXPLORE_DROPS,
   ELITE_AFFIXES,
@@ -56,6 +61,7 @@ import {
   INITIAL_QUESTS,
   ITEM_ASPECTS,
   LOADOUT_TEXT,
+  MANUAL_TECH_TUNING,
   MATERIALS,
   MATERIAL_EXCHANGE,
   MAX_PRESETS,
@@ -128,11 +134,14 @@ import {
   buildDefaultPresets,
   buildSavePayload,
   clearSave,
+  cloneAiStrategy,
   cloneDualRunes,
   defaultZoneProgress,
   emptyDualRunes,
   hasSummonSkill,
   makePreset,
+  normalizeAiRule,
+  normalizeAiStrategy,
   normalizeSkillDualRunes,
   readSave,
   writeSave,
@@ -339,12 +348,15 @@ export class GameEngine {
     this.passives = Array(PASSIVE_SLOT_COUNT).fill(null)
     this.unlockedCoreTalents = {}
     this.coreTalent = null
+    // v6 phase D: AFK AI strategy (synced with active preset)
+    this.aiStrategy = cloneAiStrategy(DEFAULT_AI_STRATEGY)
     this.presets = buildDefaultPresets({
       loadout: this.loadout,
       skillRunes: this.skillRunes,
       skillDualRunes: this.skillDualRunes,
       passives: this.passives,
       coreTalent: null,
+      aiStrategy: this.aiStrategy,
     })
     this.activePresetId = this.presets[0].id
     this.guildBuffLevels = { atkAura: 0, critArray: 0, lootMatrix: 0 }
@@ -370,6 +382,7 @@ export class GameEngine {
       bossesSlain: 0,
       maxCombo: 0,
       perfectDodges: 0,
+      dashCancels: 0,
     }
 
     this._dpsSamples = []
@@ -412,6 +425,16 @@ export class GameEngine {
     this._vortexPull = null
     this._ultStrikes = []
     this._delayedEvents = []
+    // v6 phase D: manual tech states (chain, charge, dash-cancel)
+    this._chainStacks = 0
+    this._chainTimer = 0
+    this._chainWindow = 0
+    this._chainLastType = null
+    this._chargeState = null
+    this._skillRecoveryTimer = 0
+    this._cancelableSkillId = null
+    this._cancelFlashTimer = 0
+    this._whirlFirstTickStagger = 0
 
     this.hero = {
       x: 50,
@@ -441,6 +464,9 @@ export class GameEngine {
       isDead: false,
       whirlTimer: 0, // 旋刃風暴: > 0 while spinning
       parryTimer: 0, // 反擊架式: > 0 during the 0.6 s stance
+      chargeRatio: 0, // v6 phase D: 0..1 while charging a chargeable skill
+      chargeFull: false,
+      chargeColor: null,
     }
 
     this.keys = {
@@ -551,7 +577,7 @@ export class GameEngine {
     return this.skillDualRunes[k] || { form: null, effect: null }
   }
 
-  getEffectiveSkillMods(idOrKey) {
+  getEffectiveSkillMods(idOrKey, opts = {}) {
     const k = this._skillId(idOrKey)
     const def = SKILL_MAP[k]
     const pair = this.getSkillDualRunes(k)
@@ -562,6 +588,7 @@ export class GameEngine {
     const effectRank = effect ? this.getDualRuneRank(effect) : 0
     const formScale = formRank > 0 ? RUNE_RANK_MULT[formRank - 1] : 1
     const effectScale = effectRank > 0 ? RUNE_RANK_MULT[effectRank - 1] : 1
+    const chargeRatio = clamp(Number(opts.chargeRatio) || 0, 0, 1)
 
     let dmgMult = 1
     let cdMult = 1
@@ -587,8 +614,9 @@ export class GameEngine {
     if (form === 'tri_wave') {
       triWaveMult = T.triWaveMult * formScale
     } else if (form === 'heavy_strike') {
-      // phase D: full 1 s charge scales up to 1.8x
-      dmgMult *= 1 + (T.heavyStrikeMult - 1) * formScale
+      // phase D: uncharged tap deals heavyStrikeMult (1.45x); full 1 s charge scales up to heavyStrikeFullMult (1.8x)
+      const rawHeavy = T.heavyStrikeMult + (T.heavyStrikeFullMult - T.heavyStrikeMult) * chargeRatio
+      dmgMult *= 1 + (rawHeavy - 1) * formScale
       cdMult *= T.heavyStrikeCdMult
     } else if (form === 'whirlwind') {
       isFullCircle = true
@@ -1089,6 +1117,7 @@ export class GameEngine {
     if (this._swiftGuardTimer > 0) moveSpeedMult *= 1 + (this._swiftGuardBonus || DUAL_RUNE_TUNING.swiftGuardMoveBonus)
     if (this.hero.speedBoostTimer > 0) moveSpeedMult *= 1.16
     if (this.hero.whirlTimer > 0) moveSpeedMult *= 0.8 // 旋刃風暴: -20% move speed while spinning
+    if (this._chargeState) moveSpeedMult *= MANUAL_TECH_TUNING.chargeMoveSpeedMult // v6 phase D: slower while charging
     if (this._decoyHasteTimer > 0) moveSpeedMult *= 1.3 // 相位分身: +30% for 1.5 s
     if (this.anomalyId === 'hyper_gravity') moveSpeedMult *= 1.2
 
@@ -1134,9 +1163,9 @@ export class GameEngine {
     const statusedTargetDmgMult = core === 'elemental_affinity' ? CORE_TUNING.affinityStatusedTargetDmg : 1
     const downTimeMult = core === 'night_watch' ? CORE_TUNING.nightWatchDownTime : 1
     const downedDmgMult = core === 'night_watch' ? CORE_TUNING.nightWatchDownedDmg : 1
-    // phase D hooks: no chain / charge mechanic exists yet, so these two only expose the numbers
-    const chainMaxStacks = 4 + (P('chain_master') ? PASSIVE_TUNING.chainMasterCap - 4 : 0) // phase D
-    const chargeTimeMult = P('focus') ? PASSIVE_TUNING.focusChargeTime : 1 // phase D
+    // phase D: active chain cap & charge time multiplier
+    const chainMaxStacks = MANUAL_TECH_TUNING.chainBaseCap + (P('chain_master') ? PASSIVE_TUNING.chainMasterCap - MANUAL_TECH_TUNING.chainBaseCap : 0)
+    const chargeTimeMult = P('focus') ? PASSIVE_TUNING.focusChargeTime : 1
 
     const cp = Math.round(atk * 3.4 + maxHp * 0.42 + def * 3.0 + (noCrit ? naturalCrit : critChance) * 14 + haste * 10 + (critMult - 1) * 120)
 
@@ -1314,6 +1343,19 @@ export class GameEngine {
     this._reviveTimer = 0
     this.combo = 0
     this._comboTimer = 0
+    // v6 phase D: reset manual tech timers
+    this._chainStacks = 0
+    this._chainTimer = 0
+    this._chainWindow = 0
+    this._chainLastType = null
+    this._chargeState = null
+    this._skillRecoveryTimer = 0
+    this._cancelableSkillId = null
+    this._cancelFlashTimer = 0
+    this._whirlFirstTickStagger = 0
+    this.hero.chargeRatio = 0
+    this.hero.chargeFull = false
+    this.hero.chargeColor = null
   }
 
   _resetHeroForScene(fullHeal = true) {
@@ -2581,6 +2623,42 @@ export class GameEngine {
       return null
     }
     const existing = alive.find((m) => m.id === this.targetId)
+
+    // v6 phase D: AFK AI focus_target rule override (no-op when balanced / no matching rule)
+    if (this._autoActive() && this._autoPlayStyle !== 'expert' && this.aiStrategy?.rules?.length > 0) {
+      const focusPref = this._getAiFocusPreference(existing || alive[0], alive)
+      if (focusPref) {
+        if (focusPref === 'nearest') {
+          let best = alive[0]
+          let bestD = dist(this.hero.x, this.hero.y, best.x, best.y)
+          for (let i = 1; i < alive.length; i++) {
+            const d = dist(this.hero.x, this.hero.y, alive[i].x, alive[i].y)
+            if (d < bestD) {
+              best = alive[i]
+              bestD = d
+            }
+          }
+          this.targetId = best.id
+          return best
+        }
+        const matched = alive.filter((m) => this._mobMatchesTargetType(m, focusPref))
+        if (matched.length > 0) {
+          if (existing && this._mobMatchesTargetType(existing, focusPref)) return existing
+          let best = matched[0]
+          let bestD = dist(this.hero.x, this.hero.y, best.x, best.y)
+          for (let i = 1; i < matched.length; i++) {
+            const d = dist(this.hero.x, this.hero.y, matched[i].x, matched[i].y)
+            if (d < bestD) {
+              best = matched[i]
+              bestD = d
+            }
+          }
+          this.targetId = best.id
+          return best
+        }
+      }
+    }
+
     const warden = alive.find((m) => m.kind === 'warden')
     if (existing) {
       // Auto-battle switches to a warden (it shields everything else); manual keeps its target
@@ -4069,6 +4147,7 @@ export class GameEngine {
       canUnlock: !unlocked && met && affordable,
       lockReason,
       rune: this.skillRunes[id] || 'default',
+      chargeable: this.isSkillChargeable(id),
     }
   }
 
@@ -4414,6 +4493,7 @@ export class GameEngine {
     p.skillDualRunes = cloneDualRunes(this.skillDualRunes)
     p.passives = [...this.passives]
     p.coreTalent = this.coreTalent
+    p.aiStrategy = cloneAiStrategy(this.aiStrategy)
   }
 
   // Loads a preset into the live config (ignores the combat rule: callers check it). Anything no longer
@@ -4442,6 +4522,7 @@ export class GameEngine {
     let core = CORE_TALENT_MAP[preset.coreTalent] && this.unlockedCoreTalents[preset.coreTalent] ? preset.coreTalent : null
     if (core === 'lone_wolf' && hasSummonSkill(this.loadout)) core = null
     this.coreTalent = core
+    this.aiStrategy = normalizeAiStrategy(preset.aiStrategy)
     this._recomputeMaxHp(false)
     this._syncActivePreset()
   }
@@ -4511,6 +4592,7 @@ export class GameEngine {
       skillDualRunes: this.skillDualRunes,
       passives: this.passives,
       coreTalent: this.coreTalent,
+      aiStrategy: this.aiStrategy,
     })
     this.presets.push(preset)
     this.activePresetId = preset.id
@@ -4536,6 +4618,175 @@ export class GameEngine {
     this._notify(`已刪除配置「${removed.name}」`, '#c4bddb')
     this._saveState()
     return true
+  }
+
+  // ---- v6 phase D: AFK AI strategy editor (presets + up to 6 priority rules) ----
+
+  setAiStrategyPreset(presetId) {
+    const def = AI_STRATEGY_PRESET_MAP[presetId]
+    if (!def) return false
+    this.aiStrategy = cloneAiStrategy({ preset: def.id, rules: def.rules })
+    this._syncActivePreset()
+    this._notify(`已套用掛機策略：${def.name}`, '#72ebff')
+    this._saveState()
+    return true
+  }
+
+  setAiStrategyRules(rules) {
+    if (!Array.isArray(rules)) return false
+    this.aiStrategy = normalizeAiStrategy({ preset: 'custom', rules })
+    this._syncActivePreset()
+    this._saveState()
+    return true
+  }
+
+  addAiRule(rule = null) {
+    const cur = this.aiStrategy?.rules || []
+    if (cur.length >= AI_STRATEGY_MAX_RULES) return false
+    const fallback = {
+      id: nextId('airule'),
+      enabled: true,
+      condition: { type: 'hp_below', value: 55 },
+      action: { type: 'cast_slot', value: '4' },
+    }
+    const norm = normalizeAiRule(rule ? { id: nextId('airule'), ...rule } : fallback, cur.length)
+    if (!norm) return false
+    this.aiStrategy = {
+      preset: 'custom',
+      rules: [...cur.map((r) => ({ ...r, condition: { ...r.condition }, action: { ...r.action } })), norm],
+    }
+    this._syncActivePreset()
+    this._saveState()
+    return true
+  }
+
+  updateAiRule(index, patch) {
+    const cur = this.aiStrategy?.rules || []
+    if (!Number.isInteger(index) || index < 0 || index >= cur.length || !patch || typeof patch !== 'object') return false
+    const existing = cur[index]
+    const nextCond = patch.condition
+      ? {
+          type: patch.condition.type ?? existing.condition.type,
+          value:
+            patch.condition.type && patch.condition.type !== existing.condition.type && patch.condition.value === undefined
+              ? AI_CONDITION_MAP[patch.condition.type]?.defaultValue ?? null
+              : patch.condition.value !== undefined
+                ? patch.condition.value
+                : existing.condition.value,
+        }
+      : { ...existing.condition }
+    const nextAct = patch.action
+      ? {
+          type: patch.action.type ?? existing.action.type,
+          value:
+            patch.action.type && patch.action.type !== existing.action.type && patch.action.value === undefined
+              ? AI_ACTION_MAP[patch.action.type]?.defaultValue ?? null
+              : patch.action.value !== undefined
+                ? patch.action.value
+                : existing.action.value,
+        }
+      : { ...existing.action }
+    const merged = normalizeAiRule(
+      {
+        id: existing.id,
+        enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
+        condition: nextCond,
+        action: nextAct,
+      },
+      index
+    )
+    if (!merged) return false
+    const nextRules = cur.map((r, i) => (i === index ? merged : { ...r, condition: { ...r.condition }, action: { ...r.action } }))
+    this.aiStrategy = { preset: 'custom', rules: nextRules }
+    this._syncActivePreset()
+    this._saveState()
+    return true
+  }
+
+  removeAiRule(index) {
+    const cur = this.aiStrategy?.rules || []
+    if (!Number.isInteger(index) || index < 0 || index >= cur.length) return false
+    const nextRules = cur
+      .filter((_, i) => i !== index)
+      .map((r) => ({ ...r, condition: { ...r.condition }, action: { ...r.action } }))
+    this.aiStrategy = { preset: 'custom', rules: nextRules }
+    this._syncActivePreset()
+    this._saveState()
+    return true
+  }
+
+  moveAiRule(index, dir) {
+    const cur = this.aiStrategy?.rules || []
+    const step = dir < 0 ? -1 : dir > 0 ? 1 : 0
+    const targetIdx = index + step
+    if (!step || !Number.isInteger(index) || index < 0 || index >= cur.length || targetIdx < 0 || targetIdx >= cur.length) {
+      return false
+    }
+    const nextRules = cur.map((r) => ({ ...r, condition: { ...r.condition }, action: { ...r.action } }))
+    const tmp = nextRules[index]
+    nextRules[index] = nextRules[targetIdx]
+    nextRules[targetIdx] = tmp
+    this.aiStrategy = { preset: 'custom', rules: nextRules }
+    this._syncActivePreset()
+    this._saveState()
+    return true
+  }
+
+  _mobMatchesTargetType(mob, targetType) {
+    if (!mob || !mob.alive) return false
+    if (targetType === 'boss') return mob.kind === 'boss'
+    if (targetType === 'priest') return mob.kind === 'warden'
+    if (targetType === 'elite_plus') return mob.kind === 'boss' || mob.kind === 'warden' || Boolean(mob.affix) || mob.kind === 'guardian'
+    return true
+  }
+
+  _mobHasStatus(mob, statusId) {
+    if (!mob || !mob.alive) return false
+    if (statusId === 'mark') return (mob.markTimer || 0) > 0
+    if (statusId === 'frozen') return (mob.frozenTimer || 0) > 0
+    return Boolean(mob.statuses && mob.statuses[statusId] && mob.statuses[statusId].stacks > 0)
+  }
+
+  _evalAiCondition(cond, ctx) {
+    if (!cond) return false
+    switch (cond.type) {
+      case 'hp_below':
+        return ctx.hpPct * 100 < (cond.value ?? 55)
+      case 'has_shield':
+        return ctx.hasShield
+      case 'no_shield':
+        return !ctx.hasShield
+      case 'nearby_gte':
+        return ctx.nearbyCount >= (cond.value ?? 3)
+      case 'target_is':
+        return Boolean(ctx.target && this._mobMatchesTargetType(ctx.target, cond.value))
+      case 'target_has_status':
+        return Boolean(ctx.target && this._mobHasStatus(ctx.target, cond.value))
+      case 'resonance_full':
+        return ctx.resonanceFull
+      default:
+        return false
+    }
+  }
+
+  _getAiFocusPreference(target, alive) {
+    const rules = this.aiStrategy?.rules || []
+    if (rules.length === 0) return null
+    const hero = this.hero
+    const hpPct = hero.maxHp > 0 ? hero.hp / hero.maxHp : 1
+    const nearbyCount = alive.filter((m) => dist(hero.x, hero.y, m.x, m.y) <= 16 + m.radius).length
+    const ctx = {
+      hpPct,
+      hasShield: hero.shield > 0,
+      nearbyCount,
+      target,
+      resonanceFull: this.resonance >= this._ultCost() && this.cooldowns.ult <= 0,
+    }
+    for (const r of rules) {
+      if (!r || !r.enabled || r.action?.type !== 'focus_target') continue
+      if (this._evalAiCondition(r.condition, ctx)) return r.action.value || 'elite_plus'
+    }
+    return null
   }
 
   // ==================== BLACKSMITH (ENHANCE + PITY, CRAFT, REFORGE) ====================
@@ -5166,13 +5417,17 @@ export class GameEngine {
   }
 
   // opts.noPerfect: the AFK auto-battle dash never counts as a perfect dodge.
+  // opts.noCancel: AFK auto-battle never triggers manual dash-cancel bonus.
   // opts.dir: { dx, dy } dash direction override.
   dash(opts = {}) {
     soundEngine.unlock()
     if (this.hero.isDead || this.cooldowns.dash > 0) return false
 
+    if (this._chargeState) this.cancelSkillCharge()
+
     const isCombat = this.scene === 'combat'
     const isPerfect = isCombat && !opts.noPerfect && this._isHeroInsideTelegraph()
+    const isCancel = isCombat && !opts.noCancel && !opts.auto && this._skillRecoveryTimer > 0
 
     const dir = opts.dir || this._getDesiredDirection()
     const dashDist = isPerfect ? 16.5 : 14.0
@@ -5223,6 +5478,36 @@ export class GameEngine {
         maxLife: 0.9,
         color: '#72ebff',
       })
+    }
+
+    if (isCancel) {
+      this._skillRecoveryTimer = 0
+      this._cancelableSkillId = null
+      this._cancelFlashTimer = 0.45
+      this._basicAtkTimer = Math.min(this._basicAtkTimer, 0.08)
+      this._gainResonance(MANUAL_TECH_TUNING.cancelResonance)
+      this.statsTotals.dashCancels = (this.statsTotals.dashCancels || 0) + 1
+      this._spawnVfx({
+        type: 'dash_cancel',
+        x: startX,
+        y: startY,
+        x2: targetX,
+        y2: targetY,
+        radius: 12,
+        color: '#8cf5ff',
+        duration: 0.36,
+      })
+      this._spawnParticles(startX, startY, 12, '#8cf5ff', 'spark', 18)
+      this._spawnFloatingText(
+        `⚡ 取消 +${MANUAL_TECH_TUNING.cancelResonance} 共鳴`,
+        this.hero.x,
+        this.hero.y - (isPerfect ? 9.5 : 5.5),
+        '#8cf5ff',
+        14,
+        true,
+        false,
+        'status'
+      )
     }
 
     if (isPerfect) {
@@ -5320,8 +5605,122 @@ export class GameEngine {
     }
   }
 
+  // ---- v6 phase D: manual techniques (chain, charge, dash-cancel) ----
+
+  isSkillChargeable(keyOrSkillId) {
+    const id = SKILL_MAP[keyOrSkillId] ? keyOrSkillId : this._slotSkillId(keyOrSkillId)
+    if (!id) return false
+    if (id === 'rift_pierce' || id === 'meteor') return true
+    const def = SKILL_MAP[id]
+    if (def && def.type === 'slash') {
+      const pair = this.getSkillDualRunes(id)
+      if (pair.form === 'heavy_strike' && this.getDualRuneRank('heavy_strike') >= 1) return true
+    }
+    return false
+  }
+
+  getSkillChargeMaxTime() {
+    const mult = this._hasPassive('focus') ? PASSIVE_TUNING.focusChargeTime : 1
+    return Number((MANUAL_TECH_TUNING.chargeMaxTime * mult).toFixed(2))
+  }
+
+  beginSkillInput(key) {
+    soundEngine.unlock()
+    if (this.scene !== 'combat') return this.castSkill(key)
+    const k = String(key)
+    const skillId = this._slotSkillId(k)
+    const skill = skillId ? SKILL_MAP[skillId] : null
+    if (!skill || this.hero.isDead) return false
+    if ((this.cooldowns[k] || 0) > 0) return false
+    if (!this.isSkillChargeable(skillId)) return this.castSkill(k)
+    if (this._chargeState && this._chargeState.key === k) return true
+    const maxTime = this.getSkillChargeMaxTime()
+    this._chargeState = {
+      key: k,
+      skillId,
+      elapsed: 0,
+      maxTime,
+      holdAfterFull: 0,
+      ratio: 0,
+      full: false,
+      color: skill.color || '#ffd870',
+    }
+    this.hero.chargeRatio = 0
+    this.hero.chargeFull = false
+    this.hero.chargeColor = this._chargeState.color
+    return true
+  }
+
+  releaseSkillInput(key = null, opts = {}) {
+    if (!this._chargeState) return false
+    if (key != null && String(key) !== this._chargeState.key) return false
+    const st = this._chargeState
+    this._chargeState = null
+    this.hero.chargeRatio = 0
+    this.hero.chargeFull = false
+    this.hero.chargeColor = null
+    const ratio = st.elapsed < MANUAL_TECH_TUNING.chargeTapThreshold ? 0 : st.ratio
+    return this.castSkill(st.key, { ...opts, chargeRatio: ratio })
+  }
+
+  cancelSkillCharge() {
+    if (!this._chargeState) return false
+    this._chargeState = null
+    this.hero.chargeRatio = 0
+    this.hero.chargeFull = false
+    this.hero.chargeColor = null
+    return true
+  }
+
+  _updateManualTech(dt) {
+    if (this._chainWindow > 0) this._chainWindow = Math.max(0, this._chainWindow - dt)
+    if (this._chainTimer > 0) {
+      this._chainTimer = Math.max(0, this._chainTimer - dt)
+      if (this._chainTimer <= 0) {
+        this._chainStacks = 0
+        this._chainLastType = null
+        this._chainWindow = 0
+      }
+    }
+    if (this._skillRecoveryTimer > 0) {
+      this._skillRecoveryTimer = Math.max(0, this._skillRecoveryTimer - dt)
+      if (this._skillRecoveryTimer <= 0) this._cancelableSkillId = null
+    }
+    if (this._cancelFlashTimer > 0) this._cancelFlashTimer = Math.max(0, this._cancelFlashTimer - dt)
+
+    if (this._chargeState) {
+      const st = this._chargeState
+      if (this.hero.isDead || this.scene !== 'combat') {
+        this.cancelSkillCharge()
+        return
+      }
+      st.elapsed += dt
+      st.ratio = clamp(st.elapsed / Math.max(0.1, st.maxTime), 0, 1)
+      const wasFull = st.full
+      st.full = st.ratio >= 0.999
+      this.hero.chargeRatio = st.ratio
+      this.hero.chargeFull = st.full
+      this.hero.chargeColor = st.color
+      if (st.full && !wasFull) {
+        soundEngine.playEquip()
+        this._spawnParticles(this.hero.x, this.hero.y, 10, '#ffd870', 'diamond', 14)
+      }
+      if (st.full) {
+        st.holdAfterFull += dt
+        if (st.holdAfterFull >= MANUAL_TECH_TUNING.chargeHoldAutoRelease) {
+          this.releaseSkillInput(st.key)
+        }
+      }
+    } else if (this.hero.chargeRatio > 0 || this.hero.chargeFull) {
+      this.hero.chargeRatio = 0
+      this.hero.chargeFull = false
+      this.hero.chargeColor = null
+    }
+  }
+
   // key: loadout slot '1'..'5'. opts: { auto: true } (auto-battle: clustered aim, 0.3 s late),
-  // { aim: { x, y } } overrides the mouse position for mouse-targeted skills.
+  // { aim: { x, y } } overrides the mouse position for mouse-targeted skills,
+  // { chargeRatio: 0..1 } applies charge scaling for chargeable skills.
   castSkill(key, opts = {}) {
     soundEngine.unlock()
     if (this.scene !== 'combat') {
@@ -5334,15 +5733,62 @@ export class GameEngine {
     if (!skill || this.hero.isDead) return false
     if ((this.cooldowns[k] || 0) > 0) return false
 
+    if (this._chargeState) this.cancelSkillCharge()
+
     const levelMult = this._skillLevelMult(skillId)
     const lvl = this.skillLevels[skillId] || 1
     const rune = this._getSkillRune(skillId)
-    const mods = this.getEffectiveSkillMods(skillId)
+    const chargeRatio = this.isSkillChargeable(skillId) ? clamp(Number(opts.chargeRatio) || 0, 0, 1) : 0
+    const fullCharge = chargeRatio >= 0.99
+    const mods = this.getEffectiveSkillMods(skillId, { chargeRatio })
     const stats = this._computeStats()
     const target = this._ensureValidTarget()
 
     // Chain lightning needs something to jump to: refuse without spending the cooldown
     if (skillId === 'arc_chain' && !this._findNearestMob(this.hero.x, this.hero.y, skill.range * mods.rangeMult + 6)) return false
+
+    // v6 phase D: Chain combo — chaining a different skill type within 0.8 s increments stacks (+6% dmg/stack)
+    const chainMax =
+      MANUAL_TECH_TUNING.chainBaseCap +
+      (this._hasPassive('chain_master') ? PASSIVE_TUNING.chainMasterCap - MANUAL_TECH_TUNING.chainBaseCap : 0)
+    if (this._chainTimer > 0 && this._chainWindow > 0 && this._chainLastType && this._chainLastType !== skill.type) {
+      this._chainStacks = Math.min(chainMax, this._chainStacks + 1)
+    }
+    const chainMult = 1 + this._chainStacks * MANUAL_TECH_TUNING.chainDmgPerStack
+    mods.dmgMult *= chainMult
+    this._chainLastType = skill.type
+    this._chainWindow = MANUAL_TECH_TUNING.chainWindow
+    this._chainTimer = MANUAL_TECH_TUNING.chainDecay
+
+    // v6 phase D: Charge scaling for 斷空突刺 / 星隕術 & 蓄能 (+30 stagger on full charge)
+    if (skillId === 'rift_pierce' && chargeRatio > 0) {
+      mods.dmgMult *= 1 + (MANUAL_TECH_TUNING.riftPierceChargeDmgMult - 1) * chargeRatio
+    }
+    if (skillId === 'meteor' && chargeRatio > 0) {
+      mods.rangeMult *= 1 + MANUAL_TECH_TUNING.meteorChargeRadiusBonus * chargeRatio
+    }
+    const chargeStaggerBonus = fullCharge && this._hasPassive('focus') ? PASSIVE_TUNING.focusStagger : 0
+    if (fullCharge) {
+      this._spawnVfx({
+        type: 'charge_release',
+        x: this.hero.x,
+        y: this.hero.y,
+        radius: 14,
+        color: skill.color || '#ffd870',
+        duration: 0.42,
+      })
+      this._spawnParticles(this.hero.x, this.hero.y, 16, '#ffd870', 'diamond', 20)
+      this._spawnFloatingText(
+        chargeStaggerBonus > 0 ? `◎ 滿蓄力！破韌 +${chargeStaggerBonus}` : '◎ 滿蓄力！',
+        this.hero.x,
+        this.hero.y - 6.5,
+        '#ffd870',
+        15,
+        true,
+        false,
+        'status'
+      )
+    }
 
     // Apply exact Rune CD trade-offs (legacy + phase C dual runes)
     let baseCd = this._skillBaseCd(skillId)
@@ -5364,7 +5810,23 @@ export class GameEngine {
       this.hero.facing = target.x >= this.hero.x ? 'right' : 'left'
     }
 
-    const ctx = { k, skillId, skill, lvl, levelMult, rune, mods, stats, target, opts, cdFactor, echo: null }
+    const ctx = {
+      k,
+      skillId,
+      skill,
+      lvl,
+      levelMult,
+      rune,
+      mods,
+      stats,
+      target,
+      opts,
+      cdFactor,
+      chargeRatio,
+      fullCharge,
+      chargeStaggerBonus,
+      echo: null,
+    }
     switch (skillId) {
       case 'slash':
         this._castSlash(ctx)
@@ -5456,6 +5918,10 @@ export class GameEngine {
       }
     }
 
+    // v6 phase D: open dash-cancel recovery window
+    this._skillRecoveryTimer = Math.max(MANUAL_TECH_TUNING.cancelMinRecovery, this.hero.actionTimer || 0)
+    this._cancelableSkillId = skillId
+
     return true
   }
 
@@ -5507,7 +5973,7 @@ export class GameEngine {
     }
   }
 
-  _fireTriWave(skillId, levelMult, mods, baseMult, color = '#6ceeff') {
+  _fireTriWave(skillId, levelMult, mods, baseMult, color = '#6ceeff', extraStagger = 0) {
     this._addShake(0.24)
     this._spawnVfx({
       type: 'slash',
@@ -5539,7 +6005,7 @@ export class GameEngine {
         trail: [],
         _hitIds: [],
         _mult: waveMult,
-        _stagger: 10,
+        _stagger: 10 + (extraStagger || 0),
         _applyMark: false,
         _isSkill1: true,
         _sourceSkillId: skillId,
@@ -5587,7 +6053,7 @@ export class GameEngine {
     })
   }
 
-  _castSlash({ skillId, skill, levelMult, rune, mods }) {
+  _castSlash({ skillId, skill, levelMult, rune, mods, chargeStaggerBonus }) {
     this.hero.action = 'slash'
     this.hero.actionTimer = 0.42
     this.hero.actionDuration = 0.42
@@ -5595,7 +6061,7 @@ export class GameEngine {
     soundEngine.playSlash(this.hero.comboStep)
 
     if (mods.triWaveMult > 0 || (rune === 'tri_wave' && !mods.form)) {
-      this._fireTriWave(skillId, levelMult, mods, mods.triWaveMult || 0.72, '#6ceeff')
+      this._fireTriWave(skillId, levelMult, mods, mods.triWaveMult || 0.72, '#6ceeff', chargeStaggerBonus || 0)
     } else {
       const range = skill.range * mods.rangeMult
       this._addShake(0.28)
@@ -5619,7 +6085,7 @@ export class GameEngine {
           this._damageMob(mob, skill.mult * levelMult * mods.dmgMult, {
             isSkill: true,
             isSkill1: true,
-            staggerDmg: 16,
+            staggerDmg: 16 + (chargeStaggerBonus || 0),
             color: skill.color,
             applyMark: true,
             sourceSkillId: skillId,
@@ -5846,20 +6312,20 @@ export class GameEngine {
     this._spawnFloatingText(`星刃陣 ×${bladeCount}`, this.hero.x, this.hero.y - 5.5, skill.color, 14, true, false)
   }
 
-  // 斷空突刺: straight dash of 16 units, pierces everything on the line, 1 shock each.
-  _castRiftPierce({ skillId, skill, levelMult, mods, target }) {
+  // 斷空突刺: straight dash of 16 units (up to 24 when full-charged), pierces everything on the line, 1 shock each.
+  _castRiftPierce({ skillId, skill, levelMult, mods, target, chargeRatio, chargeStaggerBonus }) {
     if (mods.triWaveMult > 0) {
       this.hero.action = 'slash'
       this.hero.actionTimer = 0.36
       this.hero.actionDuration = 0.36
       soundEngine.playSlash(2)
-      this._fireTriWave(skillId, levelMult, mods, mods.triWaveMult, skill.color)
+      this._fireTriWave(skillId, levelMult, mods, mods.triWaveMult, skill.color, chargeStaggerBonus || 0)
       return
     }
     const startX = this.hero.x
     const startY = this.hero.y
     const ang = target ? Math.atan2(target.y - startY, target.x - startX) : this.hero.aimAngle
-    const len = 16
+    const len = 16 * (1 + MANUAL_TECH_TUNING.riftPierceChargeRangeBonus * (chargeRatio || 0))
     const destX = clamp(startX + Math.cos(ang) * len, WORLD_BOUNDS.minX + 2, WORLD_BOUNDS.maxX - 2)
     const destY = clamp(startY + Math.sin(ang) * len, WORLD_BOUNDS.minY + 2, WORLD_BOUNDS.maxY - 2)
     const width = 8 * mods.rangeMult
@@ -5902,7 +6368,7 @@ export class GameEngine {
         this._damageMob(mob, skill.mult * levelMult * mods.dmgMult, {
           isSkill: true,
           isSkill1: true,
-          staggerDmg: 14,
+          staggerDmg: 14 + (chargeStaggerBonus || 0),
           color: skill.color,
           statuses: { shock: 1 },
           srcX: startX,
@@ -5921,13 +6387,13 @@ export class GameEngine {
   }
 
   // 旋刃風暴: 2.5 s spin (hero.whirlTimer), ticks every 0.25 s from _updateWhirl.
-  _castWhirl({ skillId, skill, lvl, levelMult, mods }) {
+  _castWhirl({ skillId, skill, lvl, levelMult, mods, chargeStaggerBonus }) {
     if (mods.triWaveMult > 0) {
       this.hero.action = 'slash'
       this.hero.actionTimer = 0.38
       this.hero.actionDuration = 0.38
       soundEngine.playSlash(1)
-      this._fireTriWave(skillId, levelMult, mods, mods.triWaveMult * 1.4, skill.color)
+      this._fireTriWave(skillId, levelMult, mods, mods.triWaveMult * 1.4, skill.color, chargeStaggerBonus || 0)
       return
     }
     const dur = 2.5 + (lvl >= 10 ? 0.5 : 0)
@@ -5938,6 +6404,7 @@ export class GameEngine {
     this._whirlRadius = radius
     this._whirlColor = skill.color
     this._whirlSkillId = skillId
+    this._whirlFirstTickStagger = chargeStaggerBonus || 0
     this.hero.action = 'slash'
     this.hero.actionTimer = 0.3
     this.hero.actionDuration = 0.3
@@ -5969,12 +6436,14 @@ export class GameEngine {
       h.actionTimer = 0.3
       h.actionDuration = 0.3
       h.comboStep = (h.comboStep + 1) % 3
+      const bonusStagger = this._whirlFirstTickStagger || 0
+      this._whirlFirstTickStagger = 0
       for (const mob of this.mobs.slice()) {
         if (mob.alive && dist(h.x, h.y, mob.x, mob.y) <= this._whirlRadius + mob.radius) {
           this._damageMob(mob, this._whirlMult, {
             isSkill: true,
             isSkill1: true,
-            staggerDmg: SKILL_TUNING.whirlStagger,
+            staggerDmg: SKILL_TUNING.whirlStagger + bonusStagger,
             color: this._whirlColor,
             srcX: h.x,
             srcY: h.y,
@@ -5988,7 +6457,7 @@ export class GameEngine {
 
   // 星隕術: mouse-targeted, lands after 1 s (auto-battle aims 0.3 s late), 2 burn.
   _castMeteor(ctx) {
-    const { skillId, skill, levelMult, mods, target, opts } = ctx
+    const { skillId, skill, levelMult, mods, target, opts, chargeStaggerBonus } = ctx
     const radius = skill.range * mods.rangeMult
     const p = this._resolveSkillAim(opts, radius, target)
     const delay = 1.0 + (opts.auto && !opts.exact ? 0.3 : 0)
@@ -6012,7 +6481,7 @@ export class GameEngine {
           if (mob.alive && dist(x, y, mob.x, mob.y) <= radius + mob.radius) {
             this._damageMob(mob, skill.mult * levelMult * mods.dmgMult, {
               isSkill: true,
-              staggerDmg: 22,
+              staggerDmg: 22 + (chargeStaggerBonus || 0),
               color: skill.color,
               statuses: { burn: 2 },
               srcX: x,
@@ -6967,6 +7436,8 @@ export class GameEngine {
   }
 
   _updateHeroCombat(dt) {
+    this._updateManualTech(dt)
+
     if (this.hero.isDead) {
       if (this.stageModeId === 'zone_boss') return
       this._reviveTimer -= dt
@@ -7049,7 +7520,7 @@ export class GameEngine {
         const remaining = threat.duration - threat.elapsed
         if (!expert && remaining < 0.18 && this.cooldowns.dash <= 0 && this._autoDashRolled !== threat.id) {
           this._autoDashRolled = threat.id
-          if (Math.random() < MOB_ATTACKS.autoDashChance) this.dash({ noPerfect: true, dir: esc })
+          if (Math.random() < MOB_ATTACKS.autoDashChance) this.dash({ noPerfect: true, noCancel: true, dir: esc })
         }
       } else if (this.chests.length > 0 && (!target || this.stageModeId === 'treasure')) {
         const ch = this.chests[0]
@@ -7058,7 +7529,14 @@ export class GameEngine {
         vy = Math.sin(ang) * baseSpeed * 0.96
       } else if (target) {
         const d = dist(this.hero.x, this.hero.y, target.x, target.y)
-        if (d > 10.5) {
+        const stratPreset = !expert ? AI_STRATEGY_PRESET_MAP[this.aiStrategy?.preset] : null
+        const retreatPct = stratPreset ? stratPreset.retreatHpPct || 0 : 0
+        const hpPct = this.hero.maxHp > 0 ? this.hero.hp / this.hero.maxHp : 1
+        if (retreatPct > 0 && hpPct < retreatPct && d < 15) {
+          const awayAng = Math.atan2(this.hero.y - target.y, this.hero.x - target.x)
+          vx = Math.cos(awayAng) * baseSpeed * 0.92
+          vy = Math.sin(awayAng) * baseSpeed * 0.92
+        } else if (d > 10.5) {
           const ang = Math.atan2(target.y - this.hero.y, target.x - this.hero.x)
           vx = Math.cos(ang) * baseSpeed * 0.92
           vy = Math.sin(ang) * baseSpeed * 0.92
@@ -7174,25 +7652,61 @@ export class GameEngine {
     }
   }
 
-  // Auto-battle skill AI (v6 phase B): every equipped skill is used by its own rule from SKILLS_V6 §2,
-  // regardless of which slot it sits in. One cast per call (every 0.38 s).
+  // Auto-battle skill AI (v6 phase B + phase D custom strategy rules):
+  // Evaluates user-defined strategy rules top-down first (when not in expert test mode),
+  // then falls back to each skill's default rule from SKILLS_V6 §2. One cast per call (every 0.38 s).
   _autoCastSkills(target, expert) {
     const hero = this.hero
     const slotOf = (id) => this._slotKeyOf(id)
-    const ready = (id) => {
-      const k = slotOf(id)
-      return k !== null && (this.cooldowns[k] || 0) <= 0
-    }
-    const cast = (id) => this.castSkill(slotOf(id), { auto: true, exact: expert })
     const d = dist(hero.x, hero.y, target.x, target.y)
     const hpPct = hero.maxHp > 0 ? hero.hp / hero.maxHp : 1
     const alive = this.mobs.filter((m) => m.alive)
     const countWithin = (r) => alive.filter((m) => dist(hero.x, hero.y, m.x, m.y) <= r + m.radius).length
     const strong = target.kind === 'boss' || Boolean(target.affix) || target.kind === 'guardian' || target.kind === 'warden'
 
-    if (this.resonance >= this._ultCost() && this.cooldowns.ult <= 0) {
+    const skippedSlots = new Set()
+    let holdUltForElite = false
+    const rules = !expert && Array.isArray(this.aiStrategy?.rules) ? this.aiStrategy.rules : []
+    const aiCtx =
+      rules.length > 0
+        ? {
+            hpPct,
+            hasShield: hero.shield > 0,
+            nearbyCount: countWithin(16),
+            target,
+            resonanceFull: this.resonance >= this._ultCost() && this.cooldowns.ult <= 0,
+          }
+        : null
+
+    if (aiCtx) {
+      for (const r of rules) {
+        if (!r || !r.enabled) continue
+        if (!this._evalAiCondition(r.condition, aiCtx)) continue
+        if (r.action?.type === 'skip_slot' && r.action.value) skippedSlots.add(String(r.action.value))
+        else if (r.action?.type === 'hold_ult_elite') holdUltForElite = true
+      }
+    }
+
+    const ready = (id) => {
+      const k = slotOf(id)
+      return k !== null && !skippedSlots.has(k) && (this.cooldowns[k] || 0) <= 0
+    }
+    const cast = (id) => this.castSkill(slotOf(id), { auto: true, exact: expert })
+
+    if (this.resonance >= this._ultCost() && this.cooldowns.ult <= 0 && (!holdUltForElite || strong)) {
       this.castUltimate()
       return
+    }
+
+    // Priority custom cast_slot rules (top to bottom)
+    if (aiCtx) {
+      for (const r of rules) {
+        if (!r || !r.enabled || r.action?.type !== 'cast_slot') continue
+        if (!this._evalAiCondition(r.condition, aiCtx)) continue
+        const slotKey = String(r.action.value || '')
+        if (!slotKey || skippedSlots.has(slotKey) || (this.cooldowns[slotKey] || 0) > 0) continue
+        if (this.castSkill(slotKey, { auto: true, exact: expert })) return
+      }
     }
     if (ready('heal') && hpPct < 0.55) return void cast('heal')
     if (ready('sanctuary') && d <= 20) return void cast('sanctuary')
@@ -8800,9 +9314,32 @@ export class GameEngine {
         skillRunes: { ...pr.skillRunes },
         skillDualRunes: cloneDualRunes(pr.skillDualRunes),
         passives: [...pr.passives],
+        aiStrategy: cloneAiStrategy(pr.aiStrategy),
       })),
       activePresetId: this.activePresetId,
       maxPresets: MAX_PRESETS,
+      // v6 phase D: manual tech & AFK AI strategy
+      chain: {
+        stacks: this._chainStacks,
+        maxStacks: stats.chainMaxStacks,
+        timer: Number((this._chainTimer || 0).toFixed(2)),
+        maxTimer: MANUAL_TECH_TUNING.chainDecay,
+        windowTimer: Number((this._chainWindow || 0).toFixed(2)),
+        lastType: this._chainLastType,
+        dmgBonusPct: Math.round(this._chainStacks * MANUAL_TECH_TUNING.chainDmgPerStack * 100),
+      },
+      charge: this._chargeState
+        ? {
+            key: this._chargeState.key,
+            skillId: this._chargeState.skillId,
+            ratio: Number(this._chargeState.ratio.toFixed(3)),
+            full: Boolean(this._chargeState.full),
+            maxTime: this._chargeState.maxTime,
+            color: this._chargeState.color,
+          }
+        : null,
+      canCancel: this._skillRecoveryTimer > 0 && this.cooldowns.dash <= 0,
+      aiStrategy: cloneAiStrategy(this.aiStrategy),
       ultCost: this._ultCost(),
       skillLevels: { ...this.skillLevels },
       skillRunes: { ...this.skillRunes },

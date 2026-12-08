@@ -502,3 +502,18 @@ Bump the save version. v4 → v5 per §8: legacy key-based levels/runes → id-b
 - **重擊形態（`heavy_strike`）**：長按蓄力屬 D 期範圍；C 期先實作直接生效的高爆發版（`×1.45`、冷卻 `+30%`）並保留 `// phase D` hook。
 - **渲染 VFX（`skillFx.js` / `PixiArena.jsx`）**：新增 `whirlwind_slash`、`aftershock`、`guard_burst`、`support_share` 與 `guardian_summon` 嘲諷光環（`drawGuardianAura`）。
 - **測試（`tests/engine/c9.mjs`）**：150 項斷言全綠，已併入 `npm run test:engine`。
+
+---
+
+## 17. Phase D 實作契約與完成紀錄（手動技巧與掛機 AI 策略編輯器）
+
+- **資料常數（`constants.js`）**：新增 `MANUAL_TECH_TUNING`、`AI_STRATEGY_MAX_RULES = 6`、`AI_TARGET_TYPES`、`AI_FOCUS_TARGETS`、`AI_STATUS_OPTIONS`、`AI_CONDITION_DEFS`（7 條件）、`AI_ACTION_DEFS`（4 動作）、`AI_STRATEGY_PRESETS`（均衡／安全／爆發 3 預設）、`DEFAULT_AI_STRATEGY`；`DUAL_RUNE_TUNING` 補入 `heavyStrikeFullMult = 1.8`。
+- **手動技巧狀態機（`engine.js`）**：
+  - **連攜（Chain）**：`0.8s` 內接不同類型技能 `+1` 層（基礎上限 `4`，`chain_master` 升至 `6`），每層下一技傷害 `+6%`，`2.5s` 未接上歸零；HUD 暴露 `chain`。
+  - **蓄力（Charge）**：`beginSkillInput` / `releaseSkillInput` / `cancelSkillCharge` 與 `isSkillChargeable`（涵蓋 `rift_pierce`、`meteor` 與裝備 `heavy_strike` 的斬擊技）；短按 `< 0.12s` 為 0% 瞬發，長按滿 `1.0s`（`focus` 被動為 `0.6s`）觸發滿蓄力特效與 `focus` 破韌 `+30`（滿蓄持續握持超過 `2.0s` 自動安全釋放）；`heavy_strike` 短按維持 `1.45×`、滿蓄達 `1.8×`（隨階級縮放）；HUD 暴露 `charge` 與 `skills[id].chargeable`，`hero` 暴露 `chargeRatio` / `chargeFull` / `chargeColor`。
+  - **閃現取消（Dash Cancel）**：技能收招窗內手動閃現立即清除後搖並回復 `+5` 共鳴、累計 `statsTotals.dashCancels` 並觸發 `dash_cancel` VFX；AFK 自動閃現傳入 `noCancel: true` 不觸發取消獎勵；HUD 暴露 `canCancel`。
+- **掛機 AI 策略編輯器（`engine.js` / `save.js` / `AiStrategySection.jsx`）**：
+  - 支援 `balanced`（行為與原掛機 AI 完全一致，維持 `idle.js` 誤差 ±6% 內）、`safe`（低血量 `< 45%` 拉開距離並優先防禦治療）、`burst`（鎖定精英以上並保留終極技）與 `custom`（最多 6 條優先規則、支援即時增刪／排序／啟停）。
+  - 維持 `void_chronicle_save_v5` 向後相容，將 `aiStrategy` 同步保存於存檔與每個配置預設（`presets[i]`）。
+- **介面與視覺特效**：`App.jsx` 支援鍵盤與指標長按蓄力、快捷欄蓄力環／`蓄` 徽章／閃現 `取消` 提示與戰鬥 `CHAIN` 計數膠囊；`PixiArena.jsx` & `skillFx.js` 新增主角蓄力聚能發光與 `dash_cancel`、`charge_release` 特效。
+- **測試（`tests/engine/d10.mjs`）**：124 項斷言全綠，已併入 `npm run test:engine`（全套 7 支測試 `smoke`～`d10` 全綠）。

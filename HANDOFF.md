@@ -1,6 +1,6 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-08　｜　最新進度：Skills v6 C 期（符文雙槽、掉落與升階）完成
+> 最後更新：2026-12-08　｜　最新進度：Skills v6 A～D 全期完成（含手動技巧與掛機 AI 策略編輯器）
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件。
 
 ## 1. 專案是什麼
@@ -16,7 +16,7 @@
 ```powershell
 npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
 npx vite build                # 正式建置（輸出到 dist/）
-npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9，全綠才算通過（約 5～8 分鐘）
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10，全綠才算通過（約 5～8 分鐘）
 python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
 ```
 
@@ -36,7 +36,7 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | `src/game/PixiArena.jsx` | Pixi 渲染主檔（每幀讀引擎狀態來畫） |
 | `src/game/render/*.js` | 渲染輔助：`actorAnim`（程序動畫）、`arenaFx`、`poses`（姿勢圖載入）、`statusFx`（狀態與反應特效）、`skillFx`（新技能特效）、`mobState`、`draw` |
 | `src/App.jsx` | 主介面（HUD、技能列、據點、戰鬥 UI） |
-| `src/components/` | `SystemModal`（系統視窗，分頁分 4 組）、`SkillsPanel` / `PresetBar` / `PassivesSection`（技能頁）、`AfkUI`、`CombatUI`、`StatusUI`，以及資料工具 `skillData.js`、`passiveData.js` |
+| `src/components/` | `SystemModal`（系統視窗，分頁分 4 組）、`SkillsPanel` / `PresetBar` / `PassivesSection` / `AiStrategySection`（技能頁）、`AfkUI`、`CombatUI`、`StatusUI`，以及資料工具 `skillData.js`、`passiveData.js` |
 | `src/styles.css`、`src/panels.css` | 樣式 |
 | `public/sprites/` | 角色圖（512×512 透明 PNG）與 `poses.json` |
 | `tests/engine/` | 引擎測試（node 直接跑，會 stub 掉 localStorage）。`loadouts.mjs`、`bal8.mjs`、`live8.mjs`、`rates.mjs` 是平衡量測腳本 |
@@ -60,15 +60,16 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | v5 戰鬥（預警、怪物定位、新怪物、戰鬥 UI、姿勢圖） | ✅ | `d88e299` |
 | v6 A 期：狀態、反應、處刑、套裝與威能改版、頭目抗性 | ✅ | `061fd54` |
 | v6 B 期：16 技能庫、5 格配置、11 新技能、15 被動、5 核心天賦、3 組預設、存檔 v5 | ✅ | `222108e`、`22cc518` |
-| v6 C 期：符文雙槽（形態 + 效果）、符文掉落與升階 | ✅ | 本次提交 |
-| v6 D 期：連攜、蓄力、取消、掛機 AI 策略編輯器 | ⏳ 未開始 | — |
+| v6 C 期：符文雙槽（形態 + 效果）、符文掉落與升階 | ✅ | `c11beb3` |
+| v6 D 期：連攜、蓄力、取消、掛機 AI 策略編輯器 | ✅ | 本次提交 |
 
 ## 6. 待辦（建議順序）
 
-1. **D 期：手動技巧與掛機 AI 策略（建議下一步）。** 規格在 `docs/SKILLS_V6.md` 第 4、5 節。被動「連攜大師」、「蓄能」與形態符文「重擊」已經在資料裡，效果掛在標了 `// phase D` 的 hook，D 期要接上連攜層數、長按蓄力、閃現取消與掛機策略編輯器。
-2. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
+1. **缺的姿勢圖（5 張）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
+2. **後續體驗打磨（選做）：** 依實際遊玩回饋微調手動技巧手感、擴充掛機策略條件或加入新區域／高塔層級。
 
 ### 已完成／已決定事項（2026-12-08）
+- ✅ **v6 D 期（手動技巧與掛機 AI 策略編輯器）**：實作連攜層數（0.8s 接異類技能 +1 層、每層 +6%、2.5s 歸零，接上被動 `chain_master` 上限 4→6 層）、長按蓄力（`rift_pierce` 距離 +50% / 傷害 ×1.5、`meteor` 範圍 +40%、`heavy_strike` 短按 ×1.45 → 滿蓄 ×1.8，接上被動 `focus` 蓄力時間 ×0.6 與滿蓄破韌 +30）、閃現取消（收招硬直中閃現立即取消並 +5 共鳴）、掛機 AI 策略編輯器（均衡／安全／爆發 3 預設 + 最多 6 條優先規則、7 條件 × 4 動作、與 Preset 與 v5 存檔雙向同步）、主角蓄力發光與 `dash_cancel` / `charge_release` 特效，以及 `tests/engine/d10.mjs`（124 項斷言全綠）。
 - ✅ **v6 C 期（符文雙槽、掉落與升階）**：實作 15 顆形態符文 + 9 顆效果符文全域解鎖與 1→2→3 階升階（2 階 +25%、3 階 +50%、代價不變，滿階補償 120 星晶）、區域頭目掉效果符文／高塔每 5 層與試煉掉形態符文、舊符文無損遷移至雙槽、技能頁雙槽選擇器與結算掉落橫幅、5 種形態 VFX（`whirlwind_slash`、`aftershock`、`guard_burst`、`guardian_aura`、`support_share`）與 `tests/engine/c9.mjs`（150 項斷言全綠）。
 - ✅ **終極技比重與主動技重平衡**：`EXTRA_SKILLS.ult.cd` 拉長至 7s（共鳴核心減半）、普攻／擊殺／技能共鳴調降、終極單柱倍率調至 `0.62×`（破韌 `12`），同步提高主動技能倍率與元素親和（狀態／反應傷害 +75%、對帶元素狀態目標傷害 +40%，模擬達 +19～26%），並重新校準 `ZONE_BOSS_CONFIG` 與 `idle.js`（`KILLS_PER_MIN_BY_TIER` 與 `idleKillMult.resonance_core`）。
 - ✅ **UI 小修**：技能頁核心天賦槽改讀 `hud.coreSlotRule`；`skillData.effectiveCd` 優先讀 `hud.cooldownMax` 並補上 Lv.5 `-10%` 冷卻與雙槽冷卻修正。
