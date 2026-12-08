@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ECONOMY, EXTRA_SKILLS } from '../game/constants.js'
 import { StatusGlossary, StatusTag } from './StatusUI.jsx'
 import PresetBar from './PresetBar.jsx'
@@ -294,14 +294,14 @@ function SkillDetail({ skill, st, hud, engine, onSyncHud, loadout, canEdit, lone
               {maxed ? '已滿級' : `升級技能 Lv.${level} → ${level + 1}（-1 技能點）`}
             </button>
             <div className="skill-equip-row" role="group" aria-label="裝備到配置格">
-              <small>{loneBlocked ? '🐺 孤狼：無法裝備召喚技能' : '裝備到'}</small>
+              <small>{loneBlocked ? "🐺 孤狼：無法裝備召喚技能" : "裝備到按鍵"}</small>
               {SLOT_KEYS.map((key, i) => (
                 <button
                   key={key}
                   type="button"
                   className={`skill-equip-btn ${loadout[i] === skill.id ? 'on' : ''}`}
                   disabled={!canEdit || loneBlocked || loadout[i] === skill.id}
-                  title={loadout[i] === skill.id ? `已在格 ${key}` : `裝備到格 ${key}`}
+                  title={loadout[i] === skill.id ? `已在 ${key} 鍵` : `裝備到 ${key} 鍵`}
                   onClick={() => {
                     engine?.equipSkill?.(i, skill.id)
                     onSyncHud?.()
@@ -323,19 +323,113 @@ function SkillDetail({ skill, st, hud, engine, onSyncHud, loadout, canEdit, lone
   )
 }
 
+
+/** One row of the active loadout (left column): everything about the equipped skill at a glance. */
+function LoadoutRow({ slotKey, index, skillId, hud, armed, selected, canEdit, sp, onClick, onUpgrade }) {
+  const skill = skillId ? SKILL_BY_ID[skillId] : null
+  if (!skill) {
+    return (
+      <button
+        type="button"
+        className={`loadout-row empty ${armed ? 'armed' : ''}`}
+        disabled={!canEdit}
+        aria-pressed={armed}
+        onClick={() => onClick(index)}
+      >
+        <span className="loadout-row-key">{slotKey}</span>
+        <span className="loadout-row-icon">＋</span>
+        <span className="loadout-row-body">
+          <strong>空格</strong>
+          <span className="loadout-row-meta">點這格，再從右側選一個技能放進來</span>
+        </span>
+      </button>
+    )
+  }
+  const st = getSkillState(hud, skillId)
+  const level = st?.level ?? 1
+  const dual = getEquippedDualRuneDetails(hud, skillId)
+  const canUpgrade = sp > 0 && level < MAX_SKILL_LEVEL
+  return (
+    <div
+      className={`loadout-row ${armed ? 'armed' : ''} ${selected ? 'selected' : ''}`}
+      style={{ '--skill': skill.color }}
+    >
+      <button
+        type="button"
+        className="loadout-row-main"
+        aria-pressed={armed}
+        title={canEdit ? `點選後從右側換成其他技能（${slotKey} 鍵）` : '戰鬥中無法更換技能'}
+        onClick={() => onClick(index)}
+      >
+        <span className="loadout-row-key">{slotKey}</span>
+        <span className="loadout-row-icon">{skill.icon}</span>
+        <span className="loadout-row-body">
+          <strong>
+            {skill.name}
+            <span className="lv-tag">Lv.{level}</span>
+          </strong>
+          <span className="loadout-row-meta">
+            <span>{SKILL_TYPE_LABELS[skill.type] || skill.type}</span>
+            <span>冷卻 {effectiveCd(skill, hud).toFixed(1)}s</span>
+            <MouseTag skill={skill} />
+            <ChargeableTag chargeable={isSkillChargeable(hud, skill)} />
+            <SkillStatusTags skill={skill} />
+          </span>
+          <span className="loadout-row-runes">
+            <span className={dual.form ? 'on' : ''} style={dual.form ? { '--rune-color': dual.form.def.color } : undefined}>
+              形態：{dual.form ? `${dual.form.def.icon} ${dual.form.def.name} ${dual.form.rank}階` : '未裝備'}
+            </span>
+            <span className={dual.effect ? 'on' : ''} style={dual.effect ? { '--rune-color': dual.effect.def.color } : undefined}>
+              效果：{dual.effect ? `${dual.effect.def.icon} ${dual.effect.def.name} ${dual.effect.rank}階` : '未裝備'}
+            </span>
+          </span>
+        </span>
+      </button>
+      {canUpgrade && (
+        <button
+          type="button"
+          className="loadout-row-upgrade"
+          title={`升級 ${skill.name}：Lv.${level} → ${level + 1}（-1 技能點）`}
+          onClick={() => onUpgrade(skillId)}
+        >
+          升級
+          <small>
+            Lv.{level}→{level + 1}
+          </small>
+        </button>
+      )}
+    </div>
+  )
+}
+
+const SKILL_TABS = [
+  { id: 'active', label: '主動技能' },
+  { id: 'passive', label: '被動與天賦' },
+  { id: 'ai', label: '掛機 AI' },
+]
+
 /**
- * 技能 panel: loadout (5 slots) + 16-skill library grouped by type + detail / runes.
+ * 技能 panel: shared preset bar + SP header, then 3 tabs.
+ * 主動技能: loadout rows (left, sticky) + skill library with the selected skill's detail (right).
  * Interaction: click a slot then a skill (or a skill then a slot) to equip.
  */
 export default function SkillsPanel({ hud, engine, onSyncHud }) {
+  const [tab, setTab] = useState('active')
   const [selectedId, setSelectedId] = useState(null)
   // pending equip intent: { kind: 'slot', index } | { kind: 'skill', id } | null
   const [pending, setPending] = useState(null)
+  const detailRef = useRef(null)
+
+  // the detail card sits at the top of the right column: bring it into view when a skill is picked
+  useEffect(() => {
+    if (selectedId) detailRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [selectedId])
 
   const loadout = getLoadout(hud)
   const canEdit = hud?.canEditLoadout !== false
   const gold = hud?.gold ?? 0
   const cores = hud?.cores ?? 0
+  const sp = hud?.skillPoints ?? 0
 
   const [equipNote, runEquip] = useActionNote(engine, onSyncHud)
   const loneWolf = hud?.coreTalent === LONE_WOLF_ID
@@ -344,6 +438,11 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
   const equip = (slotIndex, id) => {
     setPending(null)
     runEquip(() => engine?.equipSkill?.(slotIndex, id), '無法裝備技能')
+  }
+
+  const upgrade = (id) => {
+    engine?.upgradeSkill?.(id)
+    onSyncHud?.()
   }
 
   const onSlotClick = (i) => {
@@ -387,10 +486,10 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
     setPending(canEdit && st.unlocked && !blocked ? { kind: 'skill', id: skill.id } : null)
   }
 
-  let hint = '點選配置格，再點選技能即可裝備（反之亦可）；已在其他格的技能會與該格互換。'
+  let hint = '點左邊的格子，再點右邊的技能就能換上；也可以先點技能再點格子。'
   if (!canEdit) hint = '戰鬥中無法更換技能'
-  else if (pending?.kind === 'skill') hint = `已選取「${SKILL_BY_ID[pending.id]?.name || ''}」：點選上方配置格來裝備`
-  else if (pending?.kind === 'slot') hint = `已選取配置格 ${pending.index + 1}：點選下方技能來裝備（或點另一格互換）`
+  else if (pending?.kind === 'skill') hint = `已選取「${SKILL_BY_ID[pending.id]?.name || ''}」：點左邊的格子把它放進去`
+  else if (pending?.kind === 'slot') hint = `已選取 ${pending.index + 1} 鍵：點右邊的技能換上（點另一格可互換）`
 
   const groups = SKILL_TYPE_LIST.map((typeKey) => ({
     typeKey,
@@ -399,14 +498,35 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
   })).filter((g) => g.skills.length > 0)
 
   const ult = EXTRA_SKILLS?.ult
+  const selectedSkill = selectedId ? SKILL_BY_ID[selectedId] : null
+  const selectedState = selectedSkill ? getSkillState(hud, selectedSkill.id) : null
+  const passivesOn = (hud?.passives || []).filter(Boolean).length
+  const upgradable = sp > 0 && loadout.some((id) => id && (getSkillState(hud, id)?.level ?? 1) < MAX_SKILL_LEVEL)
 
   return (
     <div className="skills-sheet-list skills-panel">
       <PresetBar hud={hud} engine={engine} onSyncHud={onSyncHud} />
-      <div className="trainer-header-bar">
+
+      <div className="skills-tabbar">
+        <div className="skills-tabs" role="tablist" aria-label="技能頁分頁">
+          {SKILL_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`skills-tab ${tab === t.id ? 'active' : ''}`}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+              {t.id === 'active' && upgradable && <span className="skills-tab-dot" title="有技能點可以升級技能" />}
+              {t.id === 'passive' && <small>{passivesOn}/3</small>}
+            </button>
+          ))}
+        </div>
         <div className="trainer-resources">
-          <span>
-            可用技能點：<b className="gold">{hud?.skillPoints ?? 0} SP</b>
+          <span title="升級技能、解鎖技能與被動會用到">
+            技能點 <b className="gold">{sp} SP</b>
           </span>
           <span>
             🪙 <b className="gold">{gold.toLocaleString()}</b>
@@ -414,217 +534,189 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
           <span>
             ❖ <b className="core">{cores}</b>
           </span>
+          <button
+            type="button"
+            className="respec-btn"
+            disabled={gold < RESPEC_COST}
+            title="退回所有已花費的技能點"
+            onClick={() => {
+              engine?.respecSkills?.()
+              onSyncHud?.()
+            }}
+          >
+            🔄 重置技能點（{RESPEC_COST.toLocaleString()} 星幣）
+          </button>
         </div>
-        <button
-          type="button"
-          className="respec-btn"
-          disabled={gold < RESPEC_COST}
-          onClick={() => {
-            engine?.respecSkills?.()
-            onSyncHud?.()
-          }}
-        >
-          🔄 重置技能點 (🪙 {RESPEC_COST.toLocaleString()} 星幣)
-        </button>
       </div>
 
-      {/* ---------------- Loadout ---------------- */}
-      <section className={`loadout-bar ${canEdit ? '' : 'locked'}`} aria-label="技能配置">
-        <div className="loadout-head">
-          <b>技能配置</b>
-          {!canEdit && <span className="loadout-lock-tag">戰鬥中無法更換技能</span>}
-        </div>
-        <div className="loadout-slots">
-          {SLOT_KEYS.map((key, i) => {
-            const id = loadout[i]
-            const skill = id ? SKILL_BY_ID[id] : null
-            const st = skill ? getSkillState(hud, id) : null
-            const dual = skill ? getEquippedDualRuneDetails(hud, id) : { form: null, effect: null }
-            const armed = pending?.kind === 'slot' && pending.index === i
-            const slotRuneTitle = [
-              dual.form ? `形態：${dual.form.def.name}(${dual.form.rank}階)` : null,
-              dual.effect ? `效果：${dual.effect.def.name}(${dual.effect.rank}階)` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')
-            return (
-              <button
-                key={key}
-                type="button"
-                className={`loadout-slot ${armed ? 'armed' : ''} ${skill ? '' : 'empty'}`}
-                style={{ '--skill': skill?.color || '#8d86b0' }}
-                disabled={!canEdit && !skill}
-                aria-pressed={armed}
-                title={
-                  skill
-                    ? `${skill.name} Lv.${st?.level ?? 1}${slotRuneTitle ? ` · ${slotRuneTitle}` : ''}`
-                    : '空格'
-                }
-                onClick={() => onSlotClick(i)}
-              >
-                <span className="loadout-key">{key}</span>
-                {(dual.form || dual.effect) && (
-                  <span className="loadout-rune-dots" aria-hidden="true">
-                    {dual.form && <i className="loadout-rune-dot" style={{ '--rune-color': dual.form.def.color }} />}
-                    {dual.effect && <i className="loadout-rune-dot" style={{ '--rune-color': dual.effect.def.color }} />}
-                  </span>
-                )}
-                <span className="loadout-icon">{skill ? skill.icon : '＋'}</span>
-                <span className="loadout-name">{skill ? skill.name : '空'}</span>
-                {skill && <span className="loadout-lv">Lv.{st?.level ?? 1}</span>}
-              </button>
-            )
-          })}
-        </div>
-        <p className={`loadout-hint ${canEdit ? '' : 'warn'}`}>{hint}</p>
-        {equipNote && <p className="passive-note warn">{equipNote}</p>}
-      </section>
+      {tab === 'passive' && <PassivesSection hud={hud} engine={engine} onSyncHud={onSyncHud} />}
 
-      {/* ---------------- Passives + core talent ---------------- */}
-      <PassivesSection hud={hud} engine={engine} onSyncHud={onSyncHud} />
+      {tab === 'ai' && <AiStrategySection hud={hud} engine={engine} onSyncHud={onSyncHud} />}
 
-      {/* ---------------- AFK AI strategy (Phase D) ---------------- */}
-      <AiStrategySection hud={hud} engine={engine} onSyncHud={onSyncHud} />
+      {tab === 'active' && (
+        <div className="skills-split">
+          {/* ---------------- Left: loadout ---------------- */}
+          <section className={`loadout-col ${canEdit ? '' : 'locked'}`} aria-label="技能配置">
+            <div className="loadout-head">
+              <b>技能配置（1～5 鍵）</b>
+              {!canEdit && <span className="loadout-lock-tag">戰鬥中無法更換技能</span>}
+            </div>
+            <div className="loadout-rows">
+              {SLOT_KEYS.map((key, i) => (
+                <LoadoutRow
+                  key={key}
+                  slotKey={key}
+                  index={i}
+                  skillId={loadout[i]}
+                  hud={hud}
+                  armed={pending?.kind === 'slot' && pending.index === i}
+                  selected={Boolean(loadout[i]) && selectedId === loadout[i]}
+                  canEdit={canEdit}
+                  sp={sp}
+                  onClick={onSlotClick}
+                  onUpgrade={upgrade}
+                />
+              ))}
+            </div>
+            <p className={`loadout-hint ${canEdit ? '' : 'warn'}`}>{hint}</p>
+            {equipNote && <p className="passive-note warn">{equipNote}</p>}
 
-      {/* ---------------- Library ---------------- */}
-      <section className="skill-library" aria-label="技能庫">
-        {groups.map((group) => {
-          const unlockedCount = group.skills.filter((s) => getSkillState(hud, s.id).unlocked).length
-          return (
-            <div key={group.typeKey} className={`skill-type-group type-${group.typeKey}`}>
-              <h4 className="skill-type-title">
-                {group.label}
-                <small>
-                  {unlockedCount} / {group.skills.length} 已解鎖
-                </small>
-              </h4>
-              <div className="skill-lib-grid">
-                {group.skills.map((skill) => {
-                  const st = getSkillState(hud, skill.id)
-                  const selected = selectedId === skill.id
-                  const armed = pending?.kind === 'skill' && pending.id === skill.id
-                  const equipped = st.equippedSlot != null && st.equippedSlot >= 0
-                  const loneBlocked = isLoneBlocked(skill)
-                  const dual = st.unlocked ? getEquippedDualRuneDetails(hud, skill.id) : { form: null, effect: null }
-                  return (
-                    <div
-                      key={skill.id}
-                      className={`skill-lib-card ${st.unlocked ? '' : 'locked'} ${selected ? 'selected' : ''} ${
-                        armed ? 'armed' : ''
-                      } ${equipped ? 'equipped' : ''} ${loneBlocked ? 'lone-blocked' : ''}`}
-                      style={{ '--skill': skill.color }}
-                    >
-                      <button
-                        type="button"
-                        className="skill-lib-main"
-                        aria-expanded={selected}
-                        onClick={() => onCardClick(skill, st)}
-                      >
-                        <span className="skill-lib-icon">{skill.icon}</span>
-                        <span className="skill-lib-body">
-                          <strong>
-                            {skill.name}
-                            {st.unlocked && <span className="lv-tag">Lv.{st.level}</span>}
-                            {equipped && <span className="skill-slot-chip">格 {st.equippedSlot + 1}</span>}
-                          </strong>
-                          <span className="skill-lib-meta">
-                            <span>{SKILL_TYPE_LABELS[skill.type] || skill.type}</span>
-                            <span>冷卻 {effectiveCd(skill, hud).toFixed(1)}s</span>
-                            <MouseTag skill={skill} />
-                            <ChargeableTag chargeable={isSkillChargeable(hud, skill)} />
-                          </span>
-                          {(dual.form || dual.effect) && (
-                            <span className="skill-card-runes" aria-label="已裝備符文">
-                              {dual.form && (
-                                <span
-                                  className="skill-rune-mini"
-                                  style={{ '--rune-color': dual.form.def.color }}
-                                  title={`形態符文：${dual.form.def.name}（${dual.form.rank}階）`}
-                                >
-                                  <i className="skill-rune-mini-dot" />
-                                  {dual.form.def.icon} {dual.form.def.name} {dual.form.rank}階
-                                </span>
-                              )}
-                              {dual.effect && (
-                                <span
-                                  className="skill-rune-mini"
-                                  style={{ '--rune-color': dual.effect.def.color }}
-                                  title={`效果符文：${dual.effect.def.name}（${dual.effect.rank}階）`}
-                                >
-                                  <i className="skill-rune-mini-dot" />
-                                  {dual.effect.def.icon} {dual.effect.def.name} {dual.effect.rank}階
-                                </span>
-                              )}
-                            </span>
-                          )}
-                          <SkillStatusTags skill={skill} />
-                          {loneBlocked && <span className="lone-blocked-hint">🐺 孤狼生效中：無法裝備召喚技能</span>}
-                        </span>
-                      </button>
+            {ult && (
+              <div className="loadout-ult-row" style={{ '--skill': ult.color }}>
+                <span className="loadout-row-key">R</span>
+                <span className="loadout-row-icon">{ult.icon}</span>
+                <span className="loadout-row-body">
+                  <strong>
+                    {ult.name}
+                    <span className="lv-tag">終極技・共鳴 100% 時可用</span>
+                  </strong>
+                  <span className="loadout-row-meta">{ult.desc}</span>
+                </span>
+              </div>
+            )}
+          </section>
 
-                      {!st.unlocked && (
-                        <div className="skill-lib-lock">
-                          {st.canUnlock ? (
+          {/* ---------------- Right: detail + library ---------------- */}
+          <section className="library-col" aria-label="技能庫">
+            {selectedSkill && selectedState && (
+              <div ref={detailRef} className="skill-detail-card" style={{ '--skill': selectedSkill.color }}>
+                <div className="skill-detail-card-head">
+                  <span className="skill-lib-icon">{selectedSkill.icon}</span>
+                  <strong>
+                    {selectedSkill.name}
+                    {selectedState.unlocked && <span className="lv-tag">Lv.{selectedState.level}</span>}
+                    {selectedState.equippedSlot != null && selectedState.equippedSlot >= 0 && (
+                      <span className="skill-slot-chip">已裝備・{selectedState.equippedSlot + 1} 鍵</span>
+                    )}
+                  </strong>
+                  <button
+                    type="button"
+                    className="skill-detail-close"
+                    aria-label="關閉技能詳情"
+                    onClick={() => {
+                      setSelectedId(null)
+                      setPending(null)
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+                <SkillDetail
+                  key={selectedSkill.id}
+                  skill={selectedSkill}
+                  st={selectedState}
+                  hud={hud}
+                  engine={engine}
+                  onSyncHud={onSyncHud}
+                  loadout={loadout}
+                  canEdit={canEdit}
+                  loneBlocked={isLoneBlocked(selectedSkill)}
+                />
+              </div>
+            )}
+
+            <div className="skill-library">
+              <p className="library-col-title">
+                {pending?.kind === 'slot'
+                  ? `選擇要放進 ${pending.index + 1} 鍵的技能`
+                  : '技能庫：點技能看詳情、升級與符文'}
+              </p>
+              {groups.map((group) => {
+                const unlockedCount = group.skills.filter((s) => getSkillState(hud, s.id).unlocked).length
+                return (
+                  <div key={group.typeKey} className={`skill-type-group type-${group.typeKey}`}>
+                    <h4 className="skill-type-title">
+                      {group.label}
+                      <small>
+                        {unlockedCount} / {group.skills.length} 已解鎖
+                      </small>
+                    </h4>
+                    <div className="skill-lib-grid">
+                      {group.skills.map((skill) => {
+                        const st = getSkillState(hud, skill.id)
+                        const selected = selectedId === skill.id
+                        const armed = pending?.kind === 'skill' && pending.id === skill.id
+                        const equipped = st.equippedSlot != null && st.equippedSlot >= 0
+                        const loneBlocked = isLoneBlocked(skill)
+                        return (
+                          <div
+                            key={skill.id}
+                            className={`skill-lib-card compact ${st.unlocked ? '' : 'locked'} ${selected ? 'picked' : ''} ${
+                              armed ? 'armed' : ''
+                            } ${equipped ? 'equipped' : ''} ${loneBlocked ? 'lone-blocked' : ''}`}
+                            style={{ '--skill': skill.color }}
+                          >
                             <button
                               type="button"
-                              className="upgrade-btn skill-unlock-btn"
-                              onClick={() => {
-                                engine?.unlockSkill?.(skill.id)
-                                onSyncHud?.()
-                              }}
+                              className="skill-lib-main"
+                              aria-pressed={selected}
+                              onClick={() => onCardClick(skill, st)}
                             >
-                              <UnlockLabel skill={skill} />
+                              <span className="skill-lib-icon">{skill.icon}</span>
+                              <span className="skill-lib-body">
+                                <strong>
+                                  {skill.name}
+                                  {st.unlocked && <span className="lv-tag">Lv.{st.level}</span>}
+                                  {equipped && <span className="skill-slot-chip">已裝備・{st.equippedSlot + 1} 鍵</span>}
+                                </strong>
+                                <span className="skill-lib-meta">
+                                  <span>冷卻 {effectiveCd(skill, hud).toFixed(1)}s</span>
+                                  <ChargeableTag chargeable={isSkillChargeable(hud, skill)} />
+                                  <SkillStatusTags skill={skill} />
+                                </span>
+                                {loneBlocked && <span className="lone-blocked-hint">🐺 孤狼生效中：無法裝備召喚技能</span>}
+                              </span>
                             </button>
-                          ) : (
-                            <span className="skill-lock-reason">🔒 {st.lockReason || skill.unlock?.label || '尚未解鎖'}</span>
-                          )}
-                        </div>
-                      )}
 
-                      {selected && (
-                        <SkillDetail
-                          key={skill.id}
-                          skill={skill}
-                          st={st}
-                          hud={hud}
-                          engine={engine}
-                          onSyncHud={onSyncHud}
-                          loadout={loadout}
-                          canEdit={canEdit}
-                          loneBlocked={loneBlocked}
-                        />
-                      )}
+                            {!st.unlocked && (
+                              <div className="skill-lib-lock">
+                                {st.canUnlock ? (
+                                  <button
+                                    type="button"
+                                    className="upgrade-btn skill-unlock-btn"
+                                    onClick={() => {
+                                      engine?.unlockSkill?.(skill.id)
+                                      onSyncHud?.()
+                                    }}
+                                  >
+                                    <UnlockLabel skill={skill} />
+                                  </button>
+                                ) : (
+                                  <span className="skill-lock-reason">🔒 {st.lockReason || skill.unlock?.label || '尚未解鎖'}</span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>
-                  )
-                })}
-              </div>
+                  </div>
+                )
+              })}
             </div>
-          )
-        })}
-      </section>
 
-      <StatusGlossary />
-
-      {/* Ultimate Skill Info Row */}
-      {ult && (
-        <div className="skill-upgrade-card ult-card">
-          <div className="skill-upgrade-row">
-            <div className="skill-upgrade-icon" style={{ color: ult.color, borderColor: `${ult.color}66` }}>
-              {ult.icon}
-            </div>
-            <div className="skill-upgrade-info">
-              <strong>
-                <span className="skill-key-chip">R</span>
-                {ult.name}
-                <span className="lv-tag">終極共鳴 (R)</span>
-                <span className="lv-tag" style={{ color: '#ffd870', borderColor: '#ffd87066' }}>
-                  隨攻擊力與星核共振祝福成長
-                </span>
-              </strong>
-              <p>{ult.desc}</p>
-            </div>
-            <span className="lv-tag">100% 共鳴啟動</span>
-          </div>
+            <StatusGlossary />
+          </section>
         </div>
       )}
     </div>

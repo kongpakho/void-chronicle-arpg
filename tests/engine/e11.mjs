@@ -230,8 +230,9 @@ function mob(e, kind, x, y, opts = {}) {
   const pBase = C.getItemPower(highTierWeapon)
   const pZero = C.getItemPower(highTierWeapon, 0)
   const pEnh5 = C.getItemPower(highTierWeapon, 5)
-  const expectedBase = Math.round(120 * 4.2 + 8 * 14 + 4 * 9)
-  const expectedEnh5 = Math.round(120 * (1 + 5 * 0.11) * 4.2 + 8 * 14 + 4 * 9)
+  // gear v7.1: item weights match hero stat CP (ATK 3.4, crit 14, haste 10)
+  const expectedBase = Math.round(120 * 3.4 + 8 * 14 + 4 * 10)
+  const expectedEnh5 = Math.round(120 * (1 + 5 * 0.11) * 3.4 + 8 * 14 + 4 * 10)
   assert(
     pBase === expectedBase && pZero === expectedBase && pEnh5 === expectedEnh5 && pEnh5 > pBase,
     `getItemPower(item) compares pure base (${pBase}) while getItemPower(item, 5) applies slot multiplier (${pEnh5})`

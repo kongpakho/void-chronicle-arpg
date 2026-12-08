@@ -1824,6 +1824,16 @@ export default function App() {
                           </i>
                         </span>
                       </div>
+                      {(() => {
+                        const part = (hud.stats?.setCpParts || []).find((p) => p.setId === s.id)
+                        if (!part) return null
+                        return (
+                          <div className={`rail-set-cp ${part.fit ? '' : 'unfit'}`}>
+                            戰力 +{Math.round((part.value || 0) * 100)}%
+                            {!part.fit && part.needsLabel ? ` · 缺少${part.needsLabel}，效果減弱` : ''}
+                          </div>
+                        )
+                      })()}
                     </div>
                   )
                 })

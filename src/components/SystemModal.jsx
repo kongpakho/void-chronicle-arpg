@@ -357,6 +357,13 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
     return map
   }, [hud.activeSets])
 
+  // gear v7.1: whole-build CP if each bag item were equipped (set pieces gained / lost included)
+  const equipPreviews = useMemo(
+    () => (activePanel === '背包' && typeof engine?.getEquipCpPreviews === 'function' ? engine.getEquipCpPreviews() : {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activePanel, engine, inventory, equipment, hud.stats?.cp, hud.loadout?.join(','), hud.totalSlotEnhance]
+  )
+
   if (!activePanel) return null
 
   const slotEnhanceMap = hud.slotEnhance || {}
@@ -381,6 +388,8 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   const selectedBagCp = getItemPower(selectedBagItem)
   const equippedCompareCp = getItemPower(equippedCompare)
   const cpDelta = selectedBagCp - equippedCompareCp
+  const selectedPreview = selectedBagItem ? equipPreviews[selectedBagItem.id] || null : null
+  const selectedSetFit = selectedBagSet ? engine?.getSetLoadoutFit?.(selectedBagSet.id) || null : null
   const selectedBagSlotEnh = selectedBagItem ? getSlotEnh(selectedBagItem.slot) : 0
 
   const selectedSlotDef = EQUIP_SLOTS.find((s) => s.key === selectedSlot) || EQUIP_SLOTS[0]
@@ -867,6 +876,11 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   <div className="metric-card">
                     <small>戰力 (CP)</small>
                     <b>{(hud.stats?.cp || 0).toLocaleString()}</b>
+                    {(hud.stats?.setCpBonus || 0) > 0 && (
+                      <em className="cp-set-share" title="屬性戰力之外，已啟動套裝效果折算的戰力加成">
+                        屬性 {(hud.stats?.statCp || 0).toLocaleString()} · 套裝 +{Math.round((hud.stats?.setCpBonus || 0) * 100)}%
+                      </em>
+                    )}
                   </div>
                   <div className="metric-card">
                     <small>最大生命</small>
@@ -1357,8 +1371,11 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                     const aspectInfo = item.aspect ? ITEM_ASPECTS[item.aspect] : null
                     const setInfo = item.setId ? GEAR_SETS[item.setId] : null
                     const itemCp = getItemPower(item)
-                    const eqCp = getItemPower(equipment[item.slot])
-                    const isUpgrade = itemCp > eqCp
+                    const preview = equipPreviews[item.id] || null
+                    // Arrow = whole-build CP change (set pieces included); falls back to single-item CP
+                    const buildDelta = preview ? preview.delta : itemCp - getItemPower(equipment[item.slot])
+                    const isUpgrade = buildDelta > 0
+                    const breaksSet = Boolean(preview?.setChanges?.some((c) => c.lost > 0))
 
                     return (
                       <button
@@ -1369,11 +1386,13 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                         }`}
                         onClick={() => setSelectedBagId(item.id)}
                         title={
-                          equipment[item.slot]
-                            ? `${item.name}（CP ${itemCp}）
-已裝備：${equipment[item.slot].name}（CP ${eqCp}）
-差值 ${itemCp - eqCp >= 0 ? '+' : ''}${itemCp - eqCp}`
-                            : `${item.name}（CP ${itemCp}）· 此部位尚未裝備`
+                          `${item.name}（單件 CP ${itemCp}）
+${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚未裝備'}
+換上後角色戰力 ${buildDelta >= 0 ? '+' : ''}${buildDelta}${
+                            preview?.setChanges?.length
+                              ? `\n${preview.setChanges.map((c) => `${c.short} ${c.from}→${c.to} 件`).join('、')}`
+                              : ''
+                          }`
                         }
                       >
                         {item.locked && <span className="lock-badge" title="已上鎖保護">🔒</span>}
@@ -1402,15 +1421,14 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                         <span className="inv-item-name" style={{ color: rarityInfo.color }}>
                           {item.name}
                         </span>
-                        <span className={`inv-item-cp ${isUpgrade ? 'up' : itemCp < eqCp ? 'down' : ''}`}>
+                        <span className={`inv-item-cp ${isUpgrade ? 'up' : buildDelta < 0 ? 'down' : ''}`}>
                           CP {itemCp}{' '}
-                          {equipment[item.slot]
-                            ? itemCp > eqCp
-                              ? `▲${itemCp - eqCp}`
-                              : itemCp < eqCp
-                                ? `▼${eqCp - itemCp}`
-                                : '='
-                            : '▲'}
+                          {buildDelta > 0 ? `▲${buildDelta}` : buildDelta < 0 ? `▼${-buildDelta}` : '='}
+                          {breaksSet && (
+                            <span className="inv-set-break" title="換上會拆掉已啟動的套裝效果">
+                              拆套
+                            </span>
+                          )}
                         </span>
                       </button>
                     )
@@ -1446,21 +1464,77 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                         </h3>
                       </div>
 
-                      {/* CP Comparison Strip */}
-                      <div className="cp-compare-banner">
-                        <div>
-                          <small>基礎戰力</small>
-                          <b>{selectedBagCp.toLocaleString()}</b>
+                      {/* CP Comparison Strip: whole-build CP (sets included) when the engine can preview */}
+                      {selectedPreview ? (
+                        <div className="cp-compare-banner">
+                          <div>
+                            <small>目前角色戰力</small>
+                            <b>{selectedPreview.cpBefore.toLocaleString()}</b>
+                          </div>
+                          <div className="cp-vs-sep">→</div>
+                          <div>
+                            <small>換上後</small>
+                            <b>{selectedPreview.cpAfter.toLocaleString()}</b>
+                          </div>
+                          <em
+                            className={
+                              selectedPreview.delta > 0 ? 'delta-pos' : selectedPreview.delta < 0 ? 'delta-neg' : 'delta-zero'
+                            }
+                          >
+                            {selectedPreview.delta > 0
+                              ? `+${selectedPreview.delta}`
+                              : selectedPreview.delta < 0
+                                ? `${selectedPreview.delta}`
+                                : '±0'}
+                          </em>
                         </div>
-                        <div className="cp-vs-sep">VS</div>
-                        <div>
-                          <small>已裝備</small>
-                          <b>{equippedCompareCp.toLocaleString()}</b>
+                      ) : (
+                        <div className="cp-compare-banner">
+                          <div>
+                            <small>基礎戰力</small>
+                            <b>{selectedBagCp.toLocaleString()}</b>
+                          </div>
+                          <div className="cp-vs-sep">VS</div>
+                          <div>
+                            <small>已裝備</small>
+                            <b>{equippedCompareCp.toLocaleString()}</b>
+                          </div>
+                          <em className={cpDelta > 0 ? 'delta-pos' : cpDelta < 0 ? 'delta-neg' : 'delta-zero'}>
+                            {cpDelta > 0 ? `+${cpDelta}` : cpDelta < 0 ? `${cpDelta}` : '±0'}
+                          </em>
                         </div>
-                        <em className={cpDelta > 0 ? 'delta-pos' : cpDelta < 0 ? 'delta-neg' : 'delta-zero'}>
-                          {cpDelta > 0 ? `+${cpDelta}` : cpDelta < 0 ? `${cpDelta}` : '±0'}
-                        </em>
-                      </div>
+                      )}
+
+                      {selectedPreview && (
+                        <div className="cp-breakdown-note">
+                          屬性 {selectedPreview.statDelta >= 0 ? '+' : ''}
+                          {selectedPreview.statDelta}
+                          {' · '}套裝加成 {Math.round((selectedPreview.setBonusBefore || 0) * 100)}% →{' '}
+                          {Math.round((selectedPreview.setBonusAfter || 0) * 100)}%
+                          {' · '}單件 CP {selectedBagCp} vs {equippedCompareCp}
+                        </div>
+                      )}
+
+                      {selectedPreview?.setChanges?.length > 0 && (
+                        <div className="set-change-list">
+                          {selectedPreview.setChanges.map((c) => (
+                            <span
+                              key={c.setId}
+                              className={`set-change-chip ${c.lost ? 'lost' : c.gained ? 'gained' : ''}`}
+                              style={{ '--set-color': c.color }}
+                            >
+                              {c.icon} {c.short} {c.from}→{c.to} 件
+                              {c.lost ? `・失去 ${c.lost} 件效果` : c.gained ? `・啟動 ${c.gained} 件效果` : ''}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {selectedSetFit && selectedSetFit.needs && !selectedSetFit.fit && (
+                        <div className="set-fit-warning">
+                          ⚠ 目前技能配置沒有{selectedSetFit.needsLabel}，{selectedBagSet?.short}套裝只能發揮部分價值（戰力折算已降低）
+                        </div>
+                      )}
 
                       {selectedBagSlotEnh > 0 && (
                         <div className="bag-slot-inherit-note">

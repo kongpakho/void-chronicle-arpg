@@ -26,7 +26,7 @@ export const HAS_PASSIVES = PASSIVE_LIST.length > 0 || CORE_LIST.length > 0
 export const LONE_WOLF_ID = 'lone_wolf'
 export const MAX_PRESETS = 3
 
-export const AUTO_APPLY_LABELS = { explore: '探索自動', combat: '討伐自動' }
+export const AUTO_APPLY_LABELS = { explore: '探索時自動', combat: '討伐時自動' }
 
 /** The 3 equipped passive ids. */
 export function getPassiveSlots(hud) {

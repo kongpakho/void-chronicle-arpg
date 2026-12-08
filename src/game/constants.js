@@ -430,6 +430,62 @@ export const GEAR_SETS = {
 
 export const GEAR_SET_LIST = Object.values(GEAR_SETS)
 
+// ---- gear v7.1: set value inside CP ----
+// Stat CP (ATK / HP / DEF / crit / haste) cannot see set multipliers (skill, summon, reaction damage) but does
+// see their HP / DEF costs, so off-set pieces with bigger numbers always looked better. Each active set now adds
+// a CP fraction on top of stat CP. Full value when the loadout can trigger the set (`needs`), `offFit` share
+// otherwise. Calibration (seeded AFK sims, zone 2, default + reaction loadouts): value = CP a plain build needs
+// (via ATK) to match the set's measured offense, minus the set's haste that stat CP already counts, over the
+// set build's stat CP. HP / DEF pros and cons stay in stat CP as survival. Blood is a design estimate (its value
+// is lifesteal / low-HP burst, which immortal sims can't see). Checked by tests/engine/f12.mjs (±15%).
+// two: 2-piece value; four: total at 4 pieces (includes two); fourR3: total at 4 pieces + Awakening III.
+export const SET_CP_NEEDS = {
+  shock: '感電技能',
+  chill: '凍結技能',
+  burn: '灼燒技能',
+  mark: '印記技能',
+  sentinel: '星光哨兵或星刃陣',
+  charge: '可蓄力技能',
+}
+export const SET_CP_VALUE = {
+  storm: { needs: 'shock', offFit: 0.25, two: 0.04, four: 0.115, fourR3: 0.37 },
+  blood: { needs: 'burn', offFit: 0.5, two: 0.025, four: 0.05, fourR3: 0.09 },
+  bastion: { needs: null, offFit: 1, two: 0, four: 0.025, fourR3: 0.055 },
+  fleet: { needs: 'sentinel', offFit: 0.1, two: 0, four: 0.055, fourR3: 0.24 },
+  frost: { needs: 'chill', offFit: 0.1, two: 0.02, four: 0.06, fourR3: 0.12 },
+  eclipse: { needs: 'mark', offFit: 0.5, two: 0.025, four: 0.055, fourR3: 0.14 },
+  titan: { needs: 'charge', offFit: 0.35, two: 0.01, four: 0.115, fourR3: 0.22 },
+  chrono: { needs: null, offFit: 1, two: 0, four: 0.02, fourR3: 0.185 },
+}
+// Share of the four → fourR3 gap reached at each resonance tier (0..3); 2-piece value ×1.25 from Resonance I.
+export const SET_CP_RES_STEPS = [0, 0.25, 0.6, 1]
+export const SET_CP_TWO_RES_MULT = 1.25
+
+/**
+ * CP fraction added by gear sets.
+ * @param {Object<string, number>} setCounts  pieces per set id
+ * @param {number} resonanceTier  0..3
+ * @param {(needs: string) => boolean} canTrigger  whether the current loadout can trigger a requirement
+ * @returns {{ total: number, parts: Array<{ setId, pieces, value, fit, needs, needsLabel }> }}
+ */
+export function getSetCpBonus(setCounts = {}, resonanceTier = 0, canTrigger = () => true) {
+  const parts = []
+  let total = 0
+  const tier = Math.max(0, Math.min(3, Math.floor(resonanceTier || 0)))
+  for (const [setId, def] of Object.entries(SET_CP_VALUE)) {
+    const pieces = setCounts[setId] || 0
+    if (pieces < 2) continue
+    let raw
+    if (pieces >= 4) raw = def.four + (def.fourR3 - def.four) * SET_CP_RES_STEPS[tier]
+    else raw = def.two * (tier >= 1 ? SET_CP_TWO_RES_MULT : 1)
+    const fit = !def.needs || Boolean(canTrigger(def.needs))
+    const value = raw * (fit ? 1 : def.offFit)
+    total += value
+    parts.push({ setId, pieces, value, fit, needs: def.needs, needsLabel: def.needs ? SET_CP_NEEDS[def.needs] : null })
+  }
+  return { total, parts }
+}
+
 // ============================================================================
 // SKILLS v6 (phase B): 16-skill pool, 5-slot loadout, id-keyed runes
 // ============================================================================
@@ -1671,6 +1727,8 @@ const ITEM_NOUNS = {
   core: ['異界核心', '黎明反應爐', '星脈心核', '奇點爐心'],
 }
 
+// Single-item power (bag sorting, auto-salvage). Stat weights match hero stat CP (engine _computeStats);
+// the real equip decision uses engine.previewEquipCp, which also counts set pieces gained / lost.
 export function getItemPower(item, slotEnhance = null) {
   if (!item) return 0
   const enhLevel = slotEnhance != null ? Math.max(0, Number(slotEnhance) || 0) : item.enhance || 0
@@ -1682,7 +1740,7 @@ export function getItemPower(item, slotEnhance = null) {
   const haste = item.haste || 0
   const aspectBonus = item.aspect ? 38 : 0
   const setBonus = item.setId ? 22 : 0
-  return Math.round(atk * 4.2 + hp * 0.45 + def * 3.2 + crit * 14 + haste * 9 + aspectBonus + setBonus)
+  return Math.round(atk * 3.4 + hp * 0.42 + def * 3.0 + crit * 14 + haste * 10 + aspectBonus + setBonus)
 }
 
 export function createStarterEquipment() {

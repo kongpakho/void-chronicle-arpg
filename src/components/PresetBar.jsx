@@ -49,7 +49,7 @@ export default function PresetBar({ hud, engine, onSyncHud }) {
     <section className={`preset-bar ${canEdit ? '' : 'locked'}`} aria-label="配置預設">
       <div className="preset-head">
         <b>配置預設</b>
-        <small>主動技能 · 符文 · 被動 · 核心天賦</small>
+        <small>每組各自記住主動技能、符文、被動、核心天賦與掛機 AI</small>
         {!canEdit && <span className="loadout-lock-tag">戰鬥中無法切換配置</span>}
       </div>
 
@@ -157,27 +157,25 @@ export default function PresetBar({ hud, engine, onSyncHud }) {
               ))}
           </div>
 
-          <div className="preset-auto-row" role="group" aria-label="自動套用">
-            <small>自動套用於</small>
+          <div className="preset-auto-row" role="group" aria-label="自動切換">
+            <small>什麼時候自動換成這組：</small>
             {[
-              { mode: 'explore', label: '探索' },
-              { mode: 'combat', label: '討伐' },
-              { mode: null, label: '無' },
-            ].map(({ mode, label }) => (
+              { mode: 'explore', label: '進入探索區', title: '進入探索區（掛機刷素材）時自動切換成這組配置' },
+              { mode: 'combat', label: '進入討伐／高塔／試煉', title: '進入討伐戰、深淵高塔或限時試煉時自動切換成這組配置' },
+              { mode: null, label: '不自動', title: '只在你手動點選時才使用這組配置' },
+            ].map(({ mode, label, title }) => (
               <button
                 key={label}
                 type="button"
                 className={`preset-seg ${(active.autoApply || null) === mode ? 'on' : ''}`}
                 aria-pressed={(active.autoApply || null) === mode}
+                title={title}
                 onClick={() => setAuto(mode)}
               >
                 {label}
               </button>
             ))}
           </div>
-          <small className="preset-auto-hint">
-            探索 = 進入探索區時自動套用；討伐 = 進入討伐戰 / 高塔 / 試煉時自動套用。每種模式只能有一組。
-          </small>
         </div>
       )}
 

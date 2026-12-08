@@ -125,12 +125,12 @@ export default function PassivesSection({ hud, engine, onSyncHud }) {
     setPending(pending?.kind === 'core' && pending.id === def.id ? null : { kind: 'core', id: def.id })
   }
 
-  let hint = '點選被動槽，再點選下方被動即可裝備（反之亦可）；點已裝備的被動可卸下。'
+  let hint = '點左邊的格子，再點右邊的被動就能裝上；點已裝備的被動可卸下。'
   if (!canEdit) hint = '戰鬥中無法更換被動'
-  else if (pending?.kind === 'passive') hint = `已選取「${PASSIVE_BY_ID[pending.id]?.name || ''}」：點選上方被動槽來裝備`
-  else if (pending?.kind === 'core') hint = `已選取「${CORE_BY_ID[pending.id]?.name || ''}」：點選核心天賦槽來裝備`
+  else if (pending?.kind === 'passive') hint = `已選取「${PASSIVE_BY_ID[pending.id]?.name || ''}」：點左邊的被動格把它裝上`
+  else if (pending?.kind === 'core') hint = `已選取「${CORE_BY_ID[pending.id]?.name || ''}」：點左邊的核心格把它裝上`
   else if (pending?.kind === 'slot') {
-    hint = pending.slot === 'core' ? '已選取核心天賦槽：點選下方核心天賦來裝備' : `已選取被動槽 ${pending.slot + 1}：點選下方被動來裝備`
+    hint = pending.slot === 'core' ? '已選取核心格：點右邊的核心天賦來裝上' : `已選取被動 ${pending.slot + 1}：點右邊的被動來裝上`
   }
 
   const groups = PASSIVE_CATEGORY_LIST.map((key) => ({
@@ -139,86 +139,137 @@ export default function PassivesSection({ hud, engine, onSyncHud }) {
     list: PASSIVE_LIST.filter((p) => p.category === key),
   })).filter((g) => g.list.length > 0)
 
-  return (
-    <section className={`passive-section ${canEdit ? '' : 'locked'}`} aria-label="被動技能">
-      <div className="passive-head">
-        <b>被動技能</b>
-        <small>3 被動 + 1 核心天賦</small>
-        {!canEdit && <span className="loadout-lock-tag">戰鬥中無法更換被動</span>}
-      </div>
+  const unlockedPassives = PASSIVE_LIST.filter((p) => getPassiveState(hud, p.id).unlocked)
+  // nearest unlock for the empty state: anything unlockable now, else the lowest-level requirement
+  const nextUnlock = (() => {
+    if (unlockedPassives.length > 0) return null
+    const ready = PASSIVE_LIST.find((p) => getPassiveState(hud, p.id).canUnlock)
+    if (ready) return { def: ready, ready: true }
+    const byLevel = PASSIVE_LIST.filter((p) => p.unlock?.kind === 'level').sort((a, b) => (a.unlock.value || 0) - (b.unlock.value || 0))
+    const def = byLevel[0] || PASSIVE_LIST[0]
+    return def ? { def, ready: false } : null
+  })()
 
-      {/* ---- slots ---- */}
-      <div className="passive-slots">
-        {slots.map((id, i) => {
-          const def = id ? PASSIVE_BY_ID[id] : null
-          const armed = pending?.kind === 'slot' && pending.slot === i
-          return (
-            <div key={i} className={`passive-slot-wrap ${def ? 'filled' : ''}`}>
-              <button
-                type="button"
-                className={`passive-slot ${armed ? 'armed' : ''} ${def ? '' : 'empty'}`}
-                disabled={!canEdit && !def}
-                aria-pressed={armed}
-                title={def ? `${def.name}：${def.desc}` : `被動槽 ${i + 1}`}
-                onClick={() => onSlotClick(i)}
-              >
-                <span className="passive-slot-no">被動 {i + 1}</span>
-                <span className="passive-slot-icon">{def ? def.icon : '＋'}</span>
-                <span className="passive-slot-name">{def ? def.name : '空'}</span>
-              </button>
-              {def && canEdit && (
-                <button
-                  type="button"
-                  className="passive-slot-x"
-                  aria-label={`卸下 ${def.name}`}
-                  title="卸下"
-                  onClick={() => unequipPassive(i)}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          )
-        })}
-
-        <div className={`passive-slot-wrap core ${core ? 'filled' : ''}`}>
+  const slotRow = (i) => {
+    const id = slots[i]
+    const def = id ? PASSIVE_BY_ID[id] : null
+    const armed = pending?.kind === 'slot' && pending.slot === i
+    return (
+      <div key={i} className={`loadout-row passive-row ${armed ? 'armed' : ''} ${def ? '' : 'empty'}`}>
+        <button
+          type="button"
+          className="loadout-row-main"
+          disabled={!canEdit && !def}
+          aria-pressed={armed}
+          title={def ? `${def.name}：${def.desc}` : `被動 ${i + 1}`}
+          onClick={() => onSlotClick(i)}
+        >
+          <span className="loadout-row-key">被動 {i + 1}</span>
+          <span className="loadout-row-icon">{def ? def.icon : '＋'}</span>
+          <span className="loadout-row-body">
+            <strong>
+              {def ? def.name : '空'}
+              {def?.afkOnly && <span className="passive-afk-tag">僅掛機時生效</span>}
+            </strong>
+            <span className="loadout-row-meta">
+              {def
+                ? def.desc
+                : unlockedPassives.length === 0
+                  ? '還沒有解鎖任何被動'
+                  : '點這格，再從右側選一個已解鎖的被動'}
+            </span>
+          </span>
+        </button>
+        {def && canEdit && (
           <button
             type="button"
-            className={`passive-slot core ${coreOpen ? '' : 'closed'} ${core ? '' : 'empty'} ${
-              pending?.kind === 'slot' && pending.slot === 'core' ? 'armed' : ''
-            }`}
-            disabled={!coreOpen || (!canEdit && !core)}
-            aria-pressed={pending?.kind === 'slot' && pending.slot === 'core'}
-            title={coreOpen ? (core ? `${core.name}：${core.desc}` : '核心天賦槽') : (hud?.coreSlotRule || CORE_UNLOCK_HINT)}
-            onClick={() => onSlotClick('core')}
+            className="loadout-row-x"
+            aria-label={`卸下 ${def.name}`}
+            title="卸下"
+            onClick={() => unequipPassive(i)}
           >
-            <span className="passive-slot-no">核心</span>
-            <span className="passive-slot-icon">{!coreOpen ? '🔒' : core ? core.icon : '＋'}</span>
-            <span className="passive-slot-name">{!coreOpen ? '未開放' : core ? core.name : '空'}</span>
+            ×
           </button>
-          {core && canEdit && coreOpen && (
+        )}
+      </div>
+    )
+  }
+
+  const coreArmed = pending?.kind === 'slot' && pending.slot === 'core'
+
+  return (
+    <section className={`passive-section skills-split ${canEdit ? '' : 'locked'}`} aria-label="被動技能">
+      {/* ---- left: slots ---- */}
+      <div className={`loadout-col ${canEdit ? '' : 'locked'}`}>
+        <div className="loadout-head">
+          <b>被動與核心天賦</b>
+          <small>3 個被動 + 1 個核心天賦</small>
+          {!canEdit && <span className="loadout-lock-tag">戰鬥中無法更換被動</span>}
+        </div>
+        <div className="loadout-rows">
+          {slots.map((_, i) => slotRow(i))}
+
+          <div className={`loadout-row passive-row core ${coreArmed ? 'armed' : ''} ${core ? '' : 'empty'} ${coreOpen ? '' : 'closed'}`}>
             <button
               type="button"
-              className="passive-slot-x"
-              aria-label={`卸下 ${core.name}`}
-              title="卸下"
-              onClick={() => equipCore(null)}
+              className="loadout-row-main"
+              disabled={!coreOpen || (!canEdit && !core)}
+              aria-pressed={coreArmed}
+              title={coreOpen ? (core ? `${core.name}：${core.desc}` : '核心天賦') : hud?.coreSlotRule || CORE_UNLOCK_HINT}
+              onClick={() => onSlotClick('core')}
             >
-              ×
+              <span className="loadout-row-key">核心</span>
+              <span className="loadout-row-icon">{!coreOpen ? '🔒' : core ? core.icon : '＋'}</span>
+              <span className="loadout-row-body">
+                <strong>{!coreOpen ? '核心天賦（未開放）' : core ? core.name : '空'}</strong>
+                <span className="loadout-row-meta">
+                  {!coreOpen
+                    ? `開放條件：${hud?.coreSlotRule || CORE_UNLOCK_HINT}`
+                    : core
+                      ? `${core.desc}　代價：${core.cost}`
+                      : '點這格，再從右側選一個核心天賦（改變規則、附帶代價）'}
+                </span>
+              </span>
             </button>
-          )}
+            {core && canEdit && coreOpen && (
+              <button
+                type="button"
+                className="loadout-row-x"
+                aria-label={`卸下 ${core.name}`}
+                title="卸下"
+                onClick={() => equipCore(null)}
+              >
+                ×
+              </button>
+            )}
+          </div>
         </div>
+
+        {nextUnlock && (
+          <p className="passive-empty-guide">
+            {nextUnlock.ready
+              ? `可以解鎖第一個被動了：「${nextUnlock.def.name}」（右側清單按「解鎖」）。`
+              : `還沒有已解鎖的被動。最近的解鎖條件：${nextUnlock.def.unlock?.label || '見右側清單'}（${nextUnlock.def.name}）。`}
+          </p>
+        )}
+        <p className={`loadout-hint ${canEdit ? '' : 'warn'}`}>{hint}</p>
+        {loneWolf && (
+          <p className="passive-note warn" role="status">
+            🐺 孤狼生效中：無法裝備召喚類技能，技能庫中的召喚技能已停用。
+          </p>
+        )}
+        {note && <p className="passive-note warn">{note}</p>}
       </div>
 
-      {!coreOpen && <p className="passive-core-hint">🔒 核心天賦槽：{hud?.coreSlotRule || CORE_UNLOCK_HINT}</p>}
-      <p className={`loadout-hint ${canEdit ? '' : 'warn'}`}>{hint}</p>
-      {loneWolf && (
-        <p className="passive-note warn" role="status">
-          🐺 孤狼生效中：無法裝備召喚類技能，技能庫中的召喚技能已停用。
-        </p>
-      )}
-      {note && <p className="passive-note warn">{note}</p>}
-
+      {/* ---- right: library ---- */}
+      <div className="library-col">
+      <p className="library-col-title">
+        {pending?.kind === 'slot'
+          ? pending.slot === 'core'
+            ? '選擇要裝備的核心天賦'
+            : `選擇要放進被動 ${pending.slot + 1} 的被動`
+          : '被動清單：點已解鎖的被動來裝備，點已裝備的可卸下'}
+      </p>
       {/* ---- passive library ---- */}
       <div className="passive-library">
         {groups.map((group) => {
@@ -254,7 +305,7 @@ export default function PassivesSection({ hud, engine, onSyncHud }) {
                         <span className="passive-card-body">
                           <strong>
                             {def.name}
-                            {equipped && <span className="skill-slot-chip">槽 {st.equippedSlot + 1}</span>}
+                            {equipped && <span className="skill-slot-chip">已裝備・被動 {st.equippedSlot + 1}</span>}
                             {def.afkOnly && <span className="passive-afk-tag">僅掛機時生效</span>}
                           </strong>
                           <span className="passive-card-desc">{def.desc}</span>
@@ -348,6 +399,7 @@ export default function PassivesSection({ hud, engine, onSyncHud }) {
           </div>
         </div>
       )}
+      </div>
     </section>
   )
 }

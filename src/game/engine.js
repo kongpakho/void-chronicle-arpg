@@ -110,6 +110,9 @@ import {
   getComboRank,
   getItemPower,
   getSetResonanceTier,
+  getSetCpBonus,
+  SET_CP_NEEDS,
+  SET_CP_VALUE,
   getZoneTheme,
   rollRandomAspect,
 } from './constants.js'
@@ -961,6 +964,97 @@ export class GameEngine {
     }).filter((s) => s.count > 0)
   }
 
+  // gear v7.1: whether the current loadout can trigger a set requirement (SET_CP_VALUE.needs)
+  _loadoutCanTrigger(needs, { bastion4 = false } = {}) {
+    if (!needs) return true
+    const ids = (this.loadout || []).filter(Boolean)
+    switch (needs) {
+      case 'shock':
+      case 'burn':
+      case 'mark':
+        return ids.some((id) => SKILL_MAP[id]?.statuses?.includes(needs))
+      case 'chill':
+        // 聖域 4 件: defensive skills also apply 凍結
+        return ids.some((id) => SKILL_MAP[id]?.statuses?.includes('chill') || (bastion4 && SKILL_MAP[id]?.type === 'guard'))
+      case 'sentinel':
+        return ids.includes('summon') || ids.includes('blade_orbit')
+      case 'charge':
+        return ids.some((id) => this.isSkillChargeable(id))
+      default:
+        return true
+    }
+  }
+
+  /** { needs, needsLabel, fit } — whether the current loadout can trigger this set's value (SET_CP_VALUE). */
+  getSetLoadoutFit(setId) {
+    const def = SET_CP_VALUE[setId]
+    if (!def) return null
+    const bastion4 = (this._getGearSetCounts().bastion || 0) >= 4
+    return {
+      needs: def.needs,
+      needsLabel: def.needs ? SET_CP_NEEDS[def.needs] : null,
+      fit: this._loadoutCanTrigger(def.needs, { bastion4 }),
+    }
+  }
+
+  // Set count changes when `item` replaces whatever is in its slot; thresholds crossed are 2 / 4 pieces.
+  _diffSetCounts(before, after) {
+    const changes = []
+    for (const def of GEAR_SET_LIST) {
+      const from = before[def.id] || 0
+      const to = after[def.id] || 0
+      if (from === to) continue
+      const lost = from >= 4 && to < 4 ? 4 : from >= 2 && to < 2 ? 2 : 0
+      const gained = to >= 4 && from < 4 ? 4 : to >= 2 && from < 2 ? 2 : 0
+      changes.push({ setId: def.id, name: def.name, short: def.short, icon: def.icon, color: def.color, from, to, lost, gained })
+    }
+    return changes
+  }
+
+  _previewEquipWith(item, baseStats, baseCounts) {
+    const slot = item.slot
+    const prev = this.equipment[slot] || null
+    let after
+    let afterCounts
+    this.equipment[slot] = item
+    try {
+      after = this._computeStats()
+      afterCounts = this._getGearSetCounts()
+    } finally {
+      this.equipment[slot] = prev
+    }
+    return {
+      itemId: item.id,
+      slot,
+      cpBefore: baseStats.cp,
+      cpAfter: after.cp,
+      delta: after.cp - baseStats.cp,
+      statDelta: after.statCp - baseStats.statCp,
+      setBonusBefore: baseStats.setCpBonus,
+      setBonusAfter: after.setCpBonus,
+      setChanges: this._diffSetCounts(baseCounts, afterCounts),
+    }
+  }
+
+  /** Whole-build CP if this bag item were equipped (set pieces gained / lost included). */
+  previewEquipCp(itemId) {
+    const item = this.inventory.find((it) => it && it.id === itemId)
+    if (!item || !item.slot || !EQUIP_SLOTS.some((s) => s.key === item.slot)) return null
+    return this._previewEquipWith(item, this._computeStats(), this._getGearSetCounts())
+  }
+
+  /** previewEquipCp for every bag item: { [itemId]: preview } (one base stat pass). */
+  getEquipCpPreviews() {
+    const base = this._computeStats()
+    const counts = this._getGearSetCounts()
+    const out = {}
+    for (const item of this.inventory) {
+      if (!item || !item.slot || !EQUIP_SLOTS.some((s) => s.key === item.slot)) continue
+      out[item.id] = this._previewEquipWith(item, base, counts)
+    }
+    return out
+  }
+
   _getActiveAspectIdSet() {
     const set = new Set()
     for (const item of Object.values(this.equipment)) {
@@ -1271,7 +1365,12 @@ export class GameEngine {
       (eclipse4 && r2 ? 1 : 0)
     const chargeTimeMult = (P('focus') ? PASSIVE_TUNING.focusChargeTime : 1) * (titan2 ? 0.8 : 1)
 
-    const cp = Math.round(atk * 3.4 + maxHp * 0.42 + def * 3.0 + (noCrit ? naturalCrit : critChance) * 14 + haste * 10 + (critMult - 1) * 120)
+    const statCp = Math.round(atk * 3.4 + maxHp * 0.42 + def * 3.0 + (noCrit ? naturalCrit : critChance) * 14 + haste * 10 + (critMult - 1) * 120)
+    // gear v7.1: active sets add their calibrated value on top of stat CP (see SET_CP_VALUE)
+    const setCp = this._rawCpOnly
+      ? { total: 0, parts: [] }
+      : getSetCpBonus(setCounts, resTier, (needs) => this._loadoutCanTrigger(needs, { bastion4 }))
+    const cp = Math.round(statCp * (1 + setCp.total))
 
     const cutoff = this.time - 5.0
     this._dpsSamples = this._dpsSamples.filter((s) => s.t >= cutoff)
@@ -1280,6 +1379,9 @@ export class GameEngine {
 
     return {
       cp,
+      statCp,
+      setCpBonus: Number(setCp.total.toFixed(3)),
+      setCpParts: setCp.parts.map((p) => ({ ...p, value: Number(p.value.toFixed(3)) })),
       atk,
       def,
       maxHp,

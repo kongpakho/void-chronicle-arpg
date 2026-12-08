@@ -2959,6 +2959,17 @@ input:focus-visible {
   font-weight: 700;
 }
 
+/* gear v7.1: set value inside CP */
+.rail-set-cp {
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--set-color, var(--emerald));
+}
+
+.rail-set-cp.unfit {
+  color: var(--gold-strong);
+}
+
 .buff-pill.clickable:hover {
   border-color: var(--gold);
   color: var(--gold-strong);
