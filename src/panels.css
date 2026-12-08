@@ -5393,3 +5393,278 @@
     min-width: 0;
   }
 }
+
+/* ==========================================================================
+   Gear v7: Unified Slot Enhancement, 8-Set Resonance Tiers & Zone Quality
+   ========================================================================== */
+
+.zone-target-set.zone-quality-row {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
+.zone-target-set.zone-quality-row span,
+.zone-target-set.zone-quality-row small {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.zone-target-set.zone-quality-row b {
+  flex: 1 1 160px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+/* Forge -> Unified Slot Enhancement Banner */
+.forge-enhance-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.slot-resonance-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(235, 199, 125, 0.42);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(114, 235, 255, 0.12), transparent 55%),
+    linear-gradient(135deg, rgba(44, 34, 66, 0.82), rgba(15, 17, 36, 0.94));
+  box-shadow: inset 0 0 22px rgba(177, 123, 255, 0.1);
+}
+
+.slot-res-banner-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.slot-res-total small {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--cyan);
+}
+
+.slot-res-total strong {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-num);
+  font-size: 16px;
+  color: var(--gold-strong);
+  letter-spacing: 0.03em;
+}
+
+.slot-res-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.slot-res-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(114, 106, 164, 0.4);
+  background: rgba(16, 18, 36, 0.78);
+  color: var(--text-dim);
+  transition: border-color 0.15s, color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.slot-res-pill.unlocked {
+  border-color: color-mix(in srgb, var(--tier-color, #ffd670) 78%, transparent);
+  background: color-mix(in srgb, var(--tier-color, #ffd670) 18%, rgba(16, 18, 36, 0.92));
+  color: var(--tier-color, #ffd670);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--tier-color, #ffd670) 28%, transparent);
+}
+
+.slot-res-reassurance {
+  margin: 0;
+  font-size: 11px;
+  color: #bdeedb;
+  padding-top: 6px;
+  border-top: 1px solid rgba(114, 106, 164, 0.22);
+}
+
+/* Character Sheet: Equipped Slots & 8-Set Resonance Details */
+.char-equip-section,
+.char-sets-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.char-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.char-section-head h4 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--gold-strong);
+  letter-spacing: 0.03em;
+}
+
+.char-section-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.char-goto-forge-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 157, 92, 0.55);
+  background: rgba(66, 36, 20, 0.72);
+  color: #ffbe8a;
+  font-size: 11px;
+  font-weight: 700;
+  transition: filter 0.14s, transform 0.14s;
+}
+
+.char-goto-forge-btn:hover {
+  filter: brightness(1.15);
+  transform: translateY(-1px);
+}
+
+.char-equip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.char-equip-card {
+  padding: 9px 10px;
+}
+
+.resonance-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid rgba(116, 108, 164, 0.42);
+  background: rgba(16, 18, 36, 0.82);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.resonance-tier-pill.compact {
+  padding: 1px 7px;
+  font-size: 10px;
+}
+
+.resonance-tier-pill.unlocked {
+  border-color: color-mix(in srgb, var(--res-color, #ffd670) 75%, transparent);
+  background: color-mix(in srgb, var(--res-color, #ffd670) 16%, rgba(16, 18, 36, 0.92));
+  color: var(--res-color, #ffd670);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--res-color, #ffd670) 24%, transparent);
+}
+
+.res-milestones-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.res-milestone-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--font-num);
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid rgba(114, 106, 164, 0.35);
+  background: rgba(16, 18, 36, 0.78);
+  color: var(--text-dim);
+}
+
+.res-milestone-chip.unlocked {
+  border-color: color-mix(in srgb, var(--tier-color, #ffd670) 72%, transparent);
+  background: color-mix(in srgb, var(--tier-color, #ffd670) 15%, rgba(16, 18, 36, 0.9));
+  color: var(--tier-color, #ffd670);
+}
+
+.set-overview-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.set-resonance-lines {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(116, 108, 164, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.set-res-line {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-dim);
+  opacity: 0.78;
+}
+
+.set-res-line.active {
+  opacity: 1;
+  color: var(--tier-color, #ffd670);
+  font-weight: 600;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--tier-color, #ffd670) 28%, transparent);
+}
+
+/* Backpack Slot Enhance Inheritance Note & Inspector Resonance Lines */
+.bag-slot-inherit-note {
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(110, 231, 168, 0.38);
+  background: rgba(14, 40, 36, 0.56);
+  color: #9bf0c5;
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.inspector-res-note {
+  color: var(--text-dim) !important;
+  font-size: 9.5px !important;
+}
+
+/* Forge -> Craft 8-Set Pill Wrapping Refinement */
+.craft-pills button {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+@media (max-width: 760px) {
+  .char-equip-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .slot-res-banner-top {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

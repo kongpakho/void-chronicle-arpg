@@ -9,9 +9,11 @@ import {
   GEAR_SET_LIST,
   ITEM_ASPECTS,
   RIFT_ANOMALIES,
+  SET_RESONANCE_TIERS,
   SHOP_ITEMS,
   STAGE_MODES,
   TRIAL_MODES,
+  getSetResonanceTier,
 } from './game/constants.js'
 import SystemModal from './components/SystemModal.jsx'
 import {
@@ -133,42 +135,79 @@ function normalizeBlessings(rawBlessings) {
 }
 
 function normalizeActiveSets(hud) {
-  const counts = {}
+  const fallbackTotalEnh =
+    typeof hud?.totalSlotEnhance === 'number'
+      ? hud.totalSlotEnhance
+      : Object.values(hud?.slotEnhance || {}).reduce((s, v) => s + (Number(v) || 0), 0)
+  const fallbackResTier =
+    typeof hud?.setResonanceTier === 'number'
+      ? hud.setResonanceTier
+      : getSetResonanceTier(fallbackTotalEnh)
+
+  const entriesById = {}
   const raw = hud?.activeSets
   if (Array.isArray(raw)) {
     raw.forEach((entry) => {
       if (!entry) return
       const id = typeof entry === 'string' ? entry : entry.id || entry.setId
       if (id && GEAR_SETS[id]) {
-        counts[id] = typeof entry.count === 'number' ? entry.count : (counts[id] || 0) + 1
+        const prevCount = entriesById[id]?.count || 0
+        entriesById[id] = {
+          ...(typeof entry === 'object' ? entry : {}),
+          count: typeof entry.count === 'number' ? entry.count : prevCount + 1,
+        }
       }
     })
   } else if (raw && typeof raw === 'object') {
     Object.entries(raw).forEach(([id, val]) => {
       if (!GEAR_SETS[id]) return
       const c = typeof val === 'number' ? val : val?.count || 0
-      if (c > 0) counts[id] = c
+      if (c > 0) {
+        entriesById[id] = {
+          ...(typeof val === 'object' && val ? val : {}),
+          count: c,
+        }
+      }
     })
   }
 
-  if (Object.keys(counts).length === 0 && hud?.equipment) {
+  if (Object.keys(entriesById).length === 0 && hud?.equipment) {
     Object.values(hud.equipment).forEach((item) => {
       if (item?.setId && GEAR_SETS[item.setId]) {
-        counts[item.setId] = (counts[item.setId] || 0) + 1
+        const prev = entriesById[item.setId]?.count || 0
+        entriesById[item.setId] = { count: prev + 1 }
       }
     })
   }
 
   return GEAR_SET_LIST.map((setDef) => {
-    const count = counts[setDef.id] || 0
+    const entry = entriesById[setDef.id]
+    if (!entry) return null
+    const count = entry.count || 0
+    if (count <= 0) return null
+    const has2 = typeof entry.has2 === 'boolean' ? entry.has2 : count >= 2
+    const has4 = typeof entry.has4 === 'boolean' ? entry.has4 : count >= 4
+    const totalSlotEnhance = typeof entry.totalSlotEnhance === 'number' ? entry.totalSlotEnhance : fallbackTotalEnh
+    const resonanceTier = typeof entry.resonanceTier === 'number' ? entry.resonanceTier : fallbackResTier
+    const res1Active = typeof entry.res1Active === 'boolean' ? entry.res1Active : has2 && resonanceTier >= 1
+    const res2Active = typeof entry.res2Active === 'boolean' ? entry.res2Active : has4 && resonanceTier >= 2
+    const res3Active = typeof entry.res3Active === 'boolean' ? entry.res3Active : has4 && resonanceTier >= 3
     return {
       ...setDef,
+      ...entry,
       count,
-      twoActive: count >= 2,
-      fourActive: count >= 4,
+      has2,
+      has4,
+      twoActive: has2,
+      fourActive: has4,
+      totalSlotEnhance,
+      resonanceTier,
+      res1Active,
+      res2Active,
+      res3Active,
     }
   })
-    .filter((s) => s.count > 0)
+    .filter(Boolean)
     .sort((a, b) => b.count - a.count)
 }
 
@@ -497,9 +536,17 @@ export default function App() {
     EXPLORE_ZONES[0]
 
   const activeTrialDef = hud.activeTrial || TRIAL_MODE_MAP[hud.activeTrialId || stageMode.id] || null
-  const activeTargetSet = isExplore && activeExploreZone?.targetSet ? GEAR_SETS[activeExploreZone.targetSet] : null
   const activeZoneBoss = isZoneBoss ? getZoneBoss(activeExploreZone) : null
   const activeZoneBossInfo = isZoneBoss ? getZoneBossInfo(hud, engine, activeExploreZone?.id) : null
+  const totalSlotEnhance =
+    typeof hud.totalSlotEnhance === 'number'
+      ? hud.totalSlotEnhance
+      : Object.values(hud.slotEnhance || {}).reduce((s, v) => s + (Number(v) || 0), 0)
+  const setResonanceTier =
+    typeof hud.setResonanceTier === 'number'
+      ? hud.setResonanceTier
+      : getSetResonanceTier(totalSlotEnhance)
+  const activeResonanceDef = SET_RESONANCE_TIERS.find((t) => t.tier === setResonanceTier) || null
 
   const locationLabel = isHub
     ? '🏰 星墜觀測據點'
@@ -659,9 +706,13 @@ export default function App() {
             <span className="pulse-dot" />
             <b>{locationLabel}</b>
             {isTower && towerFloor % 5 === 0 && <em className="boss-floor-tag">BOSS層</em>}
-            {activeTargetSet && (
-              <em className="zone-set-tag" style={{ color: activeTargetSet.color }}>
-                {activeTargetSet.icon} {activeTargetSet.short}
+            {isExplore && activeExploreZone && (
+              <em
+                className="zone-set-tag"
+                style={{ color: activeExploreZone.qualityColor || activeExploreZone.color || '#72ebff' }}
+                title={activeExploreZone.qualityLabel || ''}
+              >
+                T{activeExploreZone.dropTier ?? activeExploreZone.tier ?? 1} 全套裝
               </em>
             )}
           </div>
@@ -897,7 +948,16 @@ export default function App() {
               {leftTab === '流派' && (
                 <div className="build-rail-box">
                   <div className="build-mini-section">
-                    <small>已穿戴套裝</small>
+                    <div className="mini-section-head">
+                      <small>已穿戴套裝</small>
+                      <span
+                        className={`mini-res-badge ${activeResonanceDef ? 'unlocked' : ''}`}
+                        style={activeResonanceDef ? { '--res-color': activeResonanceDef.color } : undefined}
+                        title={activeResonanceDef ? activeResonanceDef.desc : '全部位總強化達 +12 解鎖共鳴 I'}
+                      >
+                        {activeResonanceDef ? activeResonanceDef.name : `總強化 +${totalSlotEnhance}/12`}
+                      </span>
+                    </div>
                     {activeSets.length === 0 ? (
                       <div className="mini-empty-note">尚未穿戴任何流派套裝，可於探索區或鍛造爐獲取。</div>
                     ) : (
@@ -906,13 +966,32 @@ export default function App() {
                           key={setInfo.id}
                           className={`mini-set-row ${setInfo.twoActive ? 'lit' : ''}`}
                           style={{ '--set-color': setInfo.color }}
+                          title={`${setInfo.twoPiece}\n${setInfo.fourPiece}\n${setInfo.res1}\n${setInfo.res2}\n${setInfo.res3}`}
                         >
-                          <span>
-                            {setInfo.icon} {setInfo.name}
-                          </span>
-                          <b>
-                            {setInfo.count}/4 {setInfo.fourActive ? '【4件】' : setInfo.twoActive ? '【2件】' : ''}
-                          </b>
+                          <div className="mini-set-main">
+                            <span>
+                              {setInfo.icon} {setInfo.name}
+                            </span>
+                            <b>
+                              {setInfo.count}/4 {setInfo.fourActive ? '【4件】' : setInfo.twoActive ? '【2件】' : ''}
+                            </b>
+                          </div>
+                          {setInfo.twoActive && (
+                            <div className="mini-set-res-lines">
+                              <small className={setInfo.res1Active ? 'on' : ''}>
+                                {setInfo.res1Active ? '✦ ' : '○ '}
+                                {setInfo.res1}
+                              </small>
+                              <small className={setInfo.res2Active ? 'on' : ''}>
+                                {setInfo.res2Active ? '✦ ' : '○ '}
+                                {setInfo.res2}
+                              </small>
+                              <small className={setInfo.res3Active ? 'on' : ''}>
+                                {setInfo.res3Active ? '✦ ' : '○ '}
+                                {setInfo.res3}
+                              </small>
+                            </div>
+                          )}
                         </div>
                       ))
                     )}
@@ -1692,26 +1771,62 @@ export default function App() {
                   尚未啟動套裝共鳴 · 前往打造或探索 →
                 </button>
               ) : (
-                activeSets.map((s) => (
-                  <div
-                    key={s.id}
-                    className={`rail-set-card ${s.twoActive ? 'active' : ''}`}
-                    style={{ '--set-color': s.color }}
-                    title={`${s.twoPiece}\n${s.fourPiece}`}
-                    onClick={() => setActivePanel('角色')}
-                  >
-                    <div className="rail-set-top">
-                      <b>
-                        {s.icon} {s.name}
-                      </b>
-                      <span className="rail-set-count">{s.count} / 4 件</span>
+                activeSets.map((s) => {
+                  const resDef = SET_RESONANCE_TIERS.find((t) => t.tier === s.resonanceTier) || null
+                  return (
+                    <div
+                      key={s.id}
+                      className={`rail-set-card ${s.twoActive ? 'active' : ''}`}
+                      style={{ '--set-color': s.color }}
+                      title={`${s.twoPiece}\n${s.fourPiece}\n${s.res1}\n${s.res2}\n${s.res3}`}
+                      onClick={() => setActivePanel('角色')}
+                    >
+                      <div className="rail-set-top">
+                        <b>
+                          {s.icon} {s.name}
+                        </b>
+                        <div className="rail-set-top-right">
+                          {s.twoActive && (
+                            <span
+                              className={`rail-res-tier-pill ${resDef ? 'unlocked' : ''}`}
+                              style={resDef ? { '--res-color': resDef.color } : undefined}
+                            >
+                              {resDef ? resDef.name : `+${s.totalSlotEnhance}/12`}
+                            </span>
+                          )}
+                          <span className="rail-set-count">{s.count} / 4 件</span>
+                        </div>
+                      </div>
+                      <div className="rail-set-tiers">
+                        <em className={s.twoActive ? 'on' : ''}>2件 {s.twoActive ? '✓' : '○'}</em>
+                        <em className={s.fourActive ? 'on' : ''}>4件 {s.fourActive ? '✓' : '○'}</em>
+                        <span className="rail-res-chips">
+                          <i
+                            className={`rail-res-chip ${s.res1Active ? 'on' : ''}`}
+                            style={{ '--res-color': SET_RESONANCE_TIERS[0].color }}
+                            title={s.res1}
+                          >
+                            {SET_RESONANCE_TIERS[0].short}
+                          </i>
+                          <i
+                            className={`rail-res-chip ${s.res2Active ? 'on' : ''}`}
+                            style={{ '--res-color': SET_RESONANCE_TIERS[1].color }}
+                            title={s.res2}
+                          >
+                            {SET_RESONANCE_TIERS[1].short}
+                          </i>
+                          <i
+                            className={`rail-res-chip ${s.res3Active ? 'on' : ''}`}
+                            style={{ '--res-color': SET_RESONANCE_TIERS[2].color }}
+                            title={s.res3}
+                          >
+                            {SET_RESONANCE_TIERS[2].short}
+                          </i>
+                        </span>
+                      </div>
                     </div>
-                    <div className="rail-set-tiers">
-                      <em className={s.twoActive ? 'on' : ''}>2件 {s.twoActive ? '✓' : '○'}</em>
-                      <em className={s.fourActive ? 'on' : ''}>4件 {s.fourActive ? '✓' : '○'}</em>
-                    </div>
-                  </div>
-                ))
+                  )
+                })
               )}
             </div>
 
@@ -2242,7 +2357,7 @@ export default function App() {
                   <br />
                   2. <strong style={{ color: '#ff8ec7' }}>區域頭目討伐戰</strong>：用該區的常見＋稀有素材鍛造討伐印記，親手挑戰區域頭目（不能自動、倒下即失敗）。首次討伐解鎖下一個探索區並取得頭目戰利品。
                   <br />
-                  3. <strong style={{ color: 'var(--gold-strong)' }}>素材用途</strong>：稀有素材用於定向打造對應套裝；頭目戰利品用於神話鍛造與 +11 以上強化；商店可將 10 個常見素材兌換成 1 個稀有素材。
+                  3. <strong style={{ color: 'var(--gold-strong)' }}>素材用途</strong>：任意探索區稀有素材皆可用於定向打造全 8 大套裝；頭目戰利品用於神話鍛造與 +11 以上部位強化；商店可將 10 個常見素材兌換成 1 個稀有素材。
                   <br />
                   4. <strong style={{ color: 'var(--cyan)' }}>手動挑戰模式</strong>：深淵高塔與限時試煉同樣必須親手操作，考驗閃避與流派爆發。
                 </p>

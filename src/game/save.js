@@ -35,7 +35,7 @@ import {
   expForLevel,
   createStarterEquipment,
 } from './constants.js'
-import { normalizeItem } from './items.js'
+import { MAX_ENHANCE, normalizeItem } from './items.js'
 
 export const SAVE_VERSION = 5
 export const SAVE_KEY = 'void_chronicle_save_v5'
@@ -61,6 +61,32 @@ export function defaultZoneProgress() {
   const out = {}
   for (const z of EXPLORE_ZONES) {
     out[z.id] = { unlocked: !z.unlockAfter, cleared: false, clears: 0 }
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// Unified Slot Enhancement helpers (gear v7)
+// ---------------------------------------------------------------------------
+
+export function emptySlotEnhance() {
+  return Object.fromEntries(EQUIP_SLOTS.map((s) => [s.key, 0]))
+}
+
+export function normalizeSlotEnhance(rawSlotEnhance, equipment = null) {
+  const out = emptySlotEnhance()
+  for (const s of EQUIP_SLOTS) {
+    let val = 0
+    if (rawSlotEnhance && typeof rawSlotEnhance === 'object') {
+      const n = Math.floor(Number(rawSlotEnhance[s.key]))
+      if (Number.isFinite(n) && n > 0) val = clamp(n, 0, MAX_ENHANCE)
+    }
+    // Seamless migration from legacy per-item enhancement on equipped gear
+    const eqEnh = Math.floor(Number(equipment?.[s.key]?.enhance) || 0)
+    if (Number.isFinite(eqEnh) && eqEnh > val) {
+      val = clamp(eqEnh, 0, MAX_ENHANCE)
+    }
+    out[s.key] = val
   }
   return out
 }
@@ -434,6 +460,7 @@ export function buildSavePayload(engine) {
     shopPurchases: engine.shopPurchases,
     activeElixirs: engine.activeElixirs,
     enhancePity: engine.enhancePity,
+    slotEnhance: engine.slotEnhance,
     settings: engine.settings,
     equipment: engine.equipment,
     inventory: engine.inventory,
@@ -520,6 +547,12 @@ export function applySaveData(engine, data) {
       if (merged[slotKey]) merged[slotKey] = normalizeItem(merged[slotKey])
     }
     engine.equipment = merged
+  }
+
+  // gear v7: unified slot enhancement (automatically migrates legacy item.enhance on equipped gear)
+  engine.slotEnhance = normalizeSlotEnhance(data.slotEnhance, engine.equipment)
+  for (const s of EQUIP_SLOTS) {
+    if (engine.equipment[s.key]) engine.equipment[s.key].enhance = 0
   }
 
   if (Array.isArray(data.inventory)) {

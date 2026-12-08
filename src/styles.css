@@ -4216,3 +4216,139 @@ input:focus-visible {
     font-size: 12px;
   }
 }
+
+/* ==========================================================================
+   Gear v7: Sidebar Active Sets & Resonance Tier Indicators
+   ========================================================================== */
+
+.mini-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.mini-section-head small {
+  margin-bottom: 0;
+}
+
+.mini-res-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--font-num);
+  font-size: 9.5px;
+  font-weight: 700;
+  border: 1px solid rgba(114, 106, 164, 0.38);
+  background: rgba(14, 16, 32, 0.8);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.mini-res-badge.unlocked {
+  border-color: color-mix(in srgb, var(--res-color, #ffd670) 70%, transparent);
+  background: color-mix(in srgb, var(--res-color, #ffd670) 16%, rgba(14, 16, 32, 0.9));
+  color: var(--res-color, #ffd670);
+}
+
+.mini-set-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.mini-set-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.mini-set-res-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(114, 106, 164, 0.25);
+}
+
+.mini-set-res-lines small {
+  margin: 0;
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+.mini-set-res-lines small.on {
+  color: #ffe8a3;
+  font-weight: 600;
+}
+
+.rail-set-top {
+  gap: 6px;
+}
+
+.rail-set-top b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-set-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.rail-res-tier-pill {
+  padding: 0 5px;
+  border-radius: 999px;
+  font-family: var(--font-num);
+  font-size: 9px;
+  font-weight: 700;
+  border: 1px solid rgba(114, 106, 164, 0.38);
+  background: rgba(12, 14, 28, 0.8);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rail-res-tier-pill.unlocked {
+  border-color: color-mix(in srgb, var(--res-color, #ffd670) 70%, transparent);
+  background: color-mix(in srgb, var(--res-color, #ffd670) 18%, rgba(12, 14, 28, 0.92));
+  color: var(--res-color, #ffd670);
+}
+
+.rail-set-tiers {
+  align-items: center;
+  gap: 7px;
+}
+
+.rail-res-chips {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.rail-res-chip {
+  font-style: normal;
+  font-family: var(--font-num);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(114, 106, 164, 0.34);
+  background: rgba(12, 14, 28, 0.75);
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+
+.rail-res-chip.on {
+  border-color: color-mix(in srgb, var(--res-color, #ffd670) 75%, transparent);
+  background: color-mix(in srgb, var(--res-color, #ffd670) 20%, rgba(12, 14, 28, 0.92));
+  color: var(--res-color, #ffd670);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--res-color, #ffd670) 30%, transparent);
+}

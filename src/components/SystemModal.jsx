@@ -22,9 +22,11 @@ import {
   ITEM_ASPECT_LIST,
   MOB_TEMPLATES,
   RARITIES,
+  SET_RESONANCE_TIERS,
   SHOP_ITEMS,
   TRIAL_MODES,
   getItemPower,
+  getSetResonanceTier,
 } from '../game/constants.js'
 
 
@@ -343,8 +345,32 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   const activeBlessings = useMemo(() => resolveBlessings(hud.blessings), [hud.blessings])
   const activeElixirIds = useMemo(() => resolveActiveElixirs(hud), [hud])
   const setCounts = useMemo(() => resolveSetCounts(hud), [hud])
+  const activeSetMap = useMemo(() => {
+    const map = {}
+    if (Array.isArray(hud.activeSets)) {
+      hud.activeSets.forEach((entry) => {
+        if (entry?.id) map[entry.id] = entry
+      })
+    }
+    return map
+  }, [hud.activeSets])
 
   if (!activePanel) return null
+
+  const slotEnhanceMap = hud.slotEnhance || {}
+  const getSlotEnh = (slotKey) => {
+    if (typeof slotEnhanceMap[slotKey] === 'number') return slotEnhanceMap[slotKey]
+    return equipment[slotKey]?.enhance || 0
+  }
+  const totalSlotEnhance =
+    typeof hud.totalSlotEnhance === 'number'
+      ? hud.totalSlotEnhance
+      : EQUIP_SLOTS.reduce((sum, s) => sum + getSlotEnh(s.key), 0)
+  const setResonanceTier =
+    typeof hud.setResonanceTier === 'number'
+      ? hud.setResonanceTier
+      : getSetResonanceTier(totalSlotEnhance)
+  const activeResonanceDef = SET_RESONANCE_TIERS.find((t) => t.tier === setResonanceTier) || null
 
   const selectedBagItem = filteredInventory.find((item) => item.id === selectedBagId) || null
   const equippedCompare = selectedBagItem ? equipment[selectedBagItem.slot] || null : null
@@ -353,22 +379,27 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   const selectedBagCp = getItemPower(selectedBagItem)
   const equippedCompareCp = getItemPower(equippedCompare)
   const cpDelta = selectedBagCp - equippedCompareCp
+  const selectedBagSlotEnh = selectedBagItem ? getSlotEnh(selectedBagItem.slot) : 0
 
+  const selectedSlotDef = EQUIP_SLOTS.find((s) => s.key === selectedSlot) || EQUIP_SLOTS[0]
+  const selectedSlotEnh = getSlotEnh(selectedSlot)
   const selectedEquipItem = equipment[selectedSlot] || null
   const selectedEquipAspect = selectedEquipItem?.aspect ? ITEM_ASPECTS[selectedEquipItem.aspect] || null : null
-  const selectedEquipSet = selectedEquipItem?.setId ? GEAR_SETS[selectedEquipItem.setId] || null : null
   const canReforgeAspect = Boolean(selectedEquipItem && REFORGEABLE_RARITIES.has(selectedEquipItem.rarity))
 
-  // Enhancement info directly from hud.enhanceInfo / engine.getEnhanceInfo
+  // Unified slot enhancement info directly from hud.enhanceInfo / engine.getEnhanceInfo (works even on empty slots)
   const enhanceInfo = (() => {
-    if (!selectedEquipItem) return null
     const raw = hud.enhanceInfo?.[selectedSlot] || engine?.getEnhanceInfo?.(selectedSlot)
     if (raw) {
+      const cur = raw.enhance ?? selectedSlotEnh
+      const max = raw.maxEnhance ?? 15
       return {
-        current: raw.enhance ?? selectedEquipItem.enhance ?? 0,
-        next: (raw.enhance ?? selectedEquipItem.enhance ?? 0) + 1,
-        max: raw.maxEnhance ?? 15,
-        isMax: Boolean(raw.isMax),
+        slotKey: raw.slotKey || selectedSlot,
+        slotLabel: raw.slotLabel || selectedSlotDef.label,
+        current: cur,
+        next: cur + 1,
+        max,
+        isMax: Boolean(raw.isMax ?? cur >= max),
         baseRate: raw.baseRate ?? 100,
         pityBonus: raw.pityBonus ?? 0,
         successRate: raw.successRate ?? 100,
@@ -379,18 +410,22 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
         canAfford: Boolean(raw.canAfford),
       }
     }
-    const enh = selectedEquipItem.enhance || 0
+    const enh = selectedSlotEnh
+    const isMax = enh >= 15
+    const baseRate = enh < 4 ? 100 : Math.max(30, 90 - (enh - 3) * 8)
     return {
+      slotKey: selectedSlot,
+      slotLabel: selectedSlotDef.label,
       current: enh,
       next: enh + 1,
       max: 15,
-      isMax: enh >= 15,
-      baseRate: 100,
+      isMax,
+      baseRate,
       pityBonus: 0,
-      successRate: 100,
-      goldCost: 90 * (enh + 1),
-      crystalCost: 16 + enh * 14,
-      coreCost: enh >= 9 ? 2 : enh >= 5 ? 1 : 0,
+      successRate: isMax ? 0 : baseRate,
+      goldCost: isMax ? 0 : Math.round(600 * (enh + 1)),
+      crystalCost: isMax ? 0 : Math.round(60 + enh * 50),
+      coreCost: isMax ? 0 : enh >= 9 ? 2 : enh >= 5 ? 1 : 0,
       materials: null,
       canAfford: false,
     }
@@ -410,12 +445,19 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   // Targeted set crafting adds material costs, so ask the engine with the chosen set when one is picked.
   const craftTargetSet = craftSetId === 'random' ? null : craftSetId
   const resolveCraftCost = (mythic, fallback) => {
-    if (craftTargetSet && typeof engine?.getCraftCost === 'function') {
-      try {
-        const res = engine.getCraftCost(mythic, craftTargetSet)
-        if (res && typeof res === 'object') return res
-      } catch {
-        // fall through to hud snapshot
+    if (craftTargetSet) {
+      if (typeof engine?.getCraftCost === 'function') {
+        try {
+          const res = engine.getCraftCost(mythic, craftTargetSet)
+          if (res && typeof res === 'object') return res
+        } catch {
+          // fall through to hud snapshot
+        }
+      }
+      const bySet = hud.craftCosts?.bySet?.[craftTargetSet]
+      if (bySet) {
+        const entry = mythic ? bySet.mythic : bySet.standard
+        if (entry && typeof entry === 'object') return entry
       }
     }
     return (mythic ? hud.craftCosts?.mythic : hud.craftCosts?.standard) || engine?.getCraftCost?.(mythic) || fallback
@@ -545,7 +587,6 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
               {portalTab === 'explore' && (
                 <div className="portal-explore-grid">
                   {EXPLORE_ZONES.map((zone) => {
-                    const targetSet = GEAR_SETS[zone.targetSet]
                     const cpReady = (hud.stats?.cp || 0) >= zone.recCp * 0.85
                     const unlocked = isZoneUnlocked(hud, zone)
                     const prevZone = zone.unlockAfter ? EXPLORE_ZONES.find((z) => z.id === zone.unlockAfter) : null
@@ -579,16 +620,14 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           </div>
                         </div>
 
-                        {targetSet && (
+                        {zone.qualityLabel && (
                           <div
-                            className="zone-target-set"
-                            style={{ '--set-color': targetSet.color }}
+                            className="zone-target-set zone-quality-row"
+                            style={{ '--set-color': zone.qualityColor || zone.color }}
                           >
-                            <span>專產套裝：</span>
-                            <b>
-                              {targetSet.icon} {targetSet.name}
-                            </b>
-                            <small>星幣 ×{zone.goldBonus.toFixed(1)}</small>
+                            <span>掉落品質：</span>
+                            <b>{zone.qualityLabel}</b>
+                            <small>星幣 ×{(zone.goldBonus ?? 1).toFixed(1)}</small>
                           </div>
                         )}
 
@@ -855,35 +894,170 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                 </div>
               </div>
 
-              {/* 4 Archetype Gear Sets Overview */}
-              <div className="sets-overview-grid">
-                {GEAR_SET_LIST.map((setDef) => {
-                  const count = setCounts[setDef.id] || 0
-                  const twoOn = count >= 2
-                  const fourOn = count >= 4
-                  return (
-                    <div
-                      key={setDef.id}
-                      className={`set-overview-card ${twoOn ? 'lit' : ''}`}
-                      style={{ '--set-color': setDef.color }}
+              {/* Equipped Gear & Unified Slot Enhancement Overview */}
+              <div className="char-equip-section">
+                <div className="char-section-head">
+                  <h4>⚔ 已裝備部位與強化槽位</h4>
+                  <div className="char-section-meta">
+                    <span
+                      className={`resonance-tier-pill ${activeResonanceDef ? 'unlocked' : ''}`}
+                      style={activeResonanceDef ? { '--res-color': activeResonanceDef.color } : undefined}
+                      title={activeResonanceDef ? activeResonanceDef.desc : '全部位總強化達 +12 解鎖套裝共鳴 I'}
                     >
-                      <div className="set-overview-head">
-                        <b>
-                          {setDef.icon} {setDef.name}
-                        </b>
-                        <span className="set-count-chip">{count} / 4 件</span>
-                      </div>
-                      <p className={`set-tier-line ${twoOn ? 'active' : ''}`}>
-                        {twoOn ? '✓ ' : '○ '}
-                        {setDef.twoPiece}
-                      </p>
-                      <p className={`set-tier-line ${fourOn ? 'active' : ''}`}>
-                        {fourOn ? '✓ ' : '○ '}
-                        {setDef.fourPiece}
-                      </p>
-                    </div>
-                  )
-                })}
+                      {activeResonanceDef
+                        ? `✦ ${activeResonanceDef.name} (總強化 +${totalSlotEnhance})`
+                        : `總強化 +${totalSlotEnhance}/12`}
+                    </span>
+                    <button
+                      type="button"
+                      className="char-goto-forge-btn"
+                      onClick={() => {
+                        setForgeTab('enhance')
+                        setActivePanel('鍛造')
+                      }}
+                    >
+                      ⚒ 部位強化
+                    </button>
+                  </div>
+                </div>
+                <div className="char-equip-grid">
+                  {EQUIP_SLOTS.map((slot) => {
+                    const item = equipment[slot.key]
+                    const slotEnh = getSlotEnh(slot.key)
+                    const rarityInfo = item ? RARITIES[item.rarity] || RARITIES.rare : null
+                    const setInfo = item?.setId ? GEAR_SETS[item.setId] : null
+                    const effCp = item ? getItemPower(item, slotEnh) : 0
+                    return (
+                      <button
+                        key={slot.key}
+                        type="button"
+                        className={`equip-slot-card char-equip-card ${item ? `rarity-${item.rarity}` : ''}`}
+                        onClick={() => {
+                          setSelectedSlot(slot.key)
+                          setForgeTab('enhance')
+                          setActivePanel('鍛造')
+                        }}
+                        title="點擊前往鍛造強化此部位槽位"
+                      >
+                        {slotEnh > 0 && <span className="enhance-badge">+{slotEnh}</span>}
+                        <div
+                          className="equip-slot-glyph"
+                          style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
+                        >
+                          {slot.icon}
+                        </div>
+                        <div className="equip-slot-info">
+                          <small>
+                            {slot.label}
+                            {item ? ` · CP ${effCp.toLocaleString()}` : ' · 空欄位'}
+                          </small>
+                          <b style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}>
+                            {item ? item.name : '未裝備'}
+                          </b>
+                          {setInfo && (
+                            <span className="equip-slot-aspect" style={{ color: setInfo.color }}>
+                              {setInfo.icon} {setInfo.name}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* 8 Archetype Gear Sets & Resonance Tiers Overview */}
+              <div className="char-sets-section">
+                <div className="char-section-head">
+                  <h4>✦ 流派套裝與強化共鳴 ({GEAR_SET_LIST.length} 大流派)</h4>
+                  <div className="res-milestones-inline">
+                    {SET_RESONANCE_TIERS.map((tierDef) => {
+                      const unlocked = totalSlotEnhance >= tierDef.minTotal
+                      return (
+                        <span
+                          key={tierDef.tier}
+                          className={`res-milestone-chip ${unlocked ? 'unlocked' : ''}`}
+                          style={{ '--tier-color': tierDef.color }}
+                          title={tierDef.desc}
+                        >
+                          {unlocked ? '✓' : '○'} +{tierDef.minTotal} {tierDef.name}
+                        </span>
+                      )
+                    })}
+                  </div>
+                </div>
+                <div className="sets-overview-grid">
+                  {[...GEAR_SET_LIST]
+                    .sort((a, b) => (setCounts[b.id] || 0) - (setCounts[a.id] || 0))
+                    .map((setDef) => {
+                      const activeEntry = activeSetMap[setDef.id] || null
+                      const count = activeEntry?.count ?? setCounts[setDef.id] ?? 0
+                      const twoOn = activeEntry ? Boolean(activeEntry.has2) : count >= 2
+                      const fourOn = activeEntry ? Boolean(activeEntry.has4) : count >= 4
+                      const res1Active = activeEntry ? Boolean(activeEntry.res1Active) : twoOn && setResonanceTier >= 1
+                      const res2Active = activeEntry ? Boolean(activeEntry.res2Active) : fourOn && setResonanceTier >= 2
+                      const res3Active = activeEntry ? Boolean(activeEntry.res3Active) : fourOn && setResonanceTier >= 3
+                      const cardTotalEnh = activeEntry?.totalSlotEnhance ?? totalSlotEnhance
+                      const cardResTier = activeEntry?.resonanceTier ?? setResonanceTier
+                      const cardResDef = SET_RESONANCE_TIERS.find((t) => t.tier === cardResTier) || null
+                      return (
+                        <div
+                          key={setDef.id}
+                          className={`set-overview-card ${twoOn ? 'lit' : ''}`}
+                          style={{ '--set-color': setDef.color }}
+                        >
+                          <div className="set-overview-head">
+                            <b>
+                              {setDef.icon} {setDef.name}
+                            </b>
+                            <div className="set-overview-badges">
+                              {twoOn && (
+                                <span
+                                  className={`resonance-tier-pill compact ${cardResDef ? 'unlocked' : ''}`}
+                                  style={cardResDef ? { '--res-color': cardResDef.color } : undefined}
+                                  title={cardResDef ? cardResDef.desc : '全部位總強化達 +12 解鎖共鳴 I'}
+                                >
+                                  {cardResDef ? cardResDef.name : `總強化 +${cardTotalEnh}/12`}
+                                </span>
+                              )}
+                              <span className="set-count-chip">{count} / 4 件</span>
+                            </div>
+                          </div>
+                          <p className={`set-tier-line ${twoOn ? 'active' : ''}`}>
+                            {twoOn ? '✓ ' : '○ '}
+                            {setDef.twoPiece}
+                          </p>
+                          <p className={`set-tier-line ${fourOn ? 'active' : ''}`}>
+                            {fourOn ? '✓ ' : '○ '}
+                            {setDef.fourPiece}
+                          </p>
+                          <div className="set-resonance-lines">
+                            <p
+                              className={`set-res-line ${res1Active ? 'active' : ''}`}
+                              style={{ '--tier-color': SET_RESONANCE_TIERS[0].color }}
+                            >
+                              {res1Active ? '✦ ' : '○ '}
+                              {setDef.res1}
+                            </p>
+                            <p
+                              className={`set-res-line ${res2Active ? 'active' : ''}`}
+                              style={{ '--tier-color': SET_RESONANCE_TIERS[1].color }}
+                            >
+                              {res2Active ? '✦ ' : '○ '}
+                              {setDef.res2}
+                            </p>
+                            <p
+                              className={`set-res-line ${res3Active ? 'active' : ''}`}
+                              style={{ '--tier-color': SET_RESONANCE_TIERS[2].color }}
+                            >
+                              {res3Active ? '✦ ' : '○ '}
+                              {setDef.res3}
+                            </p>
+                          </div>
+                        </div>
+                      )
+                    })}
+                </div>
               </div>
 
               {/* Active Aspects & Blessings/Elixirs */}
@@ -1270,7 +1444,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                       {/* CP Comparison Strip */}
                       <div className="cp-compare-banner">
                         <div>
-                          <small>物品戰力</small>
+                          <small>基礎戰力</small>
                           <b>{selectedBagCp.toLocaleString()}</b>
                         </div>
                         <div className="cp-vs-sep">VS</div>
@@ -1282,6 +1456,13 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           {cpDelta > 0 ? `+${cpDelta}` : cpDelta < 0 ? `${cpDelta}` : '±0'}
                         </em>
                       </div>
+
+                      {selectedBagSlotEnh > 0 && (
+                        <div className="bag-slot-inherit-note">
+                          ⚒ 換裝自動繼承部位 +{selectedBagSlotEnh}（實戰 CP{' '}
+                          {getItemPower(selectedBagItem, selectedBagSlotEnh).toLocaleString()}）
+                        </div>
+                      )}
 
                       <div className="compare-table">
                         <StatDelta label="攻擊" nextVal={selectedBagItem.atk} curVal={equippedCompare?.atk} />
@@ -1308,6 +1489,9 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           </b>
                           <small>{selectedBagSet.twoPiece}</small>
                           <small>{selectedBagSet.fourPiece}</small>
+                          {selectedBagSet.res1 && <small className="inspector-res-note">{selectedBagSet.res1}</small>}
+                          {selectedBagSet.res2 && <small className="inspector-res-note">{selectedBagSet.res2}</small>}
+                          {selectedBagSet.res3 && <small className="inspector-res-note">{selectedBagSet.res3}</small>}
                         </div>
                       )}
 
@@ -1385,7 +1569,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   className={forgeTab === 'enhance' ? 'active' : ''}
                   onClick={() => setForgeTab('enhance')}
                 >
-                  ⚒ 強化突破
+                  ⚒ 部位強化
                 </button>
                 <button
                   type="button"
@@ -1403,154 +1587,228 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                 </button>
               </div>
 
-              {/* Sub-tab 1: Enhance & Breakthrough */}
+              {/* Sub-tab 1: Unified Slot Enhancement */}
               {forgeTab === 'enhance' && (
-                <div className="equipment-layout">
-                  <div className="equipment-slots-grid">
-                    {EQUIP_SLOTS.map((slot) => {
-                      const item = equipment[slot.key]
-                      const rarityInfo = item ? RARITIES[item.rarity] || RARITIES.rare : null
-                      const setInfo = item?.setId ? GEAR_SETS[item.setId] : null
-                      return (
-                        <button
-                          key={slot.key}
-                          type="button"
-                          className={`equip-slot-card ${item ? `rarity-${item.rarity}` : ''} ${
-                            selectedSlot === slot.key ? 'selected' : ''
-                          }`}
-                          onClick={() => setSelectedSlot(slot.key)}
-                        >
-                          {item && item.enhance > 0 && <span className="enhance-badge">+{item.enhance}</span>}
-                          <div
-                            className="equip-slot-glyph"
-                            style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
-                          >
-                            {slot.icon}
-                          </div>
-                          <div className="equip-slot-info">
-                            <small>
-                              {slot.label} · CP {getItemPower(item)}
-                            </small>
-                            <b style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}>
-                              {item ? item.name : '空欄位'}
-                            </b>
-                            {setInfo && (
-                              <span className="equip-slot-aspect" style={{ color: setInfo.color }}>
-                                {setInfo.icon} {setInfo.name}
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      )
-                    })}
+                <div className="forge-enhance-wrap">
+                  <div className="slot-resonance-banner">
+                    <div className="slot-res-banner-top">
+                      <div className="slot-res-total">
+                        <small>UNIFIED SLOT ENHANCEMENT · 套裝共鳴進度</small>
+                        <strong>全部位總強化：+{totalSlotEnhance} / 90</strong>
+                      </div>
+                      <div className="slot-res-milestones">
+                        {SET_RESONANCE_TIERS.map((tierDef) => {
+                          const unlocked = totalSlotEnhance >= tierDef.minTotal
+                          return (
+                            <span
+                              key={tierDef.tier}
+                              className={`slot-res-pill ${unlocked ? 'unlocked' : 'locked'}`}
+                              style={{ '--tier-color': tierDef.color }}
+                              title={tierDef.desc}
+                            >
+                              {unlocked ? '✓' : '○'} +{tierDef.minTotal} {tierDef.name}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    </div>
+                    <p className="slot-res-reassurance">
+                      ✦ 強化綁定部位槽位，更換任何新裝備皆 100% 無損繼承。
+                    </p>
                   </div>
 
-                  <aside className="inspector-card">
-                    {!selectedEquipItem || !enhanceInfo ? (
-                      <div className="inspector-empty">請選擇已裝備欄位進行強化</div>
-                    ) : (
-                      <>
-                        <div className="inspector-head">
-                          <small style={{ color: (RARITIES[selectedEquipItem.rarity] || RARITIES.rare).color }}>
-                            {EQUIP_SLOTS.find((s) => s.key === selectedSlot)?.label} · T
-                            {selectedEquipItem.tier || 1}
-                          </small>
-                          <h3 style={{ color: (RARITIES[selectedEquipItem.rarity] || RARITIES.rare).color }}>
-                            {selectedEquipItem.name} +{enhanceInfo.current} → +{enhanceInfo.next}
-                          </h3>
-                        </div>
-
-                        <div className="enhance-rate-box">
-                          <div className="enhance-rate-top">
-                            <span>強化成功率</span>
-                            <strong
-                              className={
-                                enhanceInfo.successRate >= 80
-                                  ? 'high'
-                                  : enhanceInfo.successRate >= 50
-                                    ? 'mid'
-                                    : 'low'
-                              }
+                  <div className="equipment-layout">
+                    <div className="equipment-slots-grid">
+                      {EQUIP_SLOTS.map((slot) => {
+                        const item = equipment[slot.key]
+                        const slotEnh = getSlotEnh(slot.key)
+                        const rarityInfo = item ? RARITIES[item.rarity] || RARITIES.rare : null
+                        const setInfo = item?.setId ? GEAR_SETS[item.setId] : null
+                        return (
+                          <button
+                            key={slot.key}
+                            type="button"
+                            className={`equip-slot-card ${item ? `rarity-${item.rarity}` : ''} ${
+                              selectedSlot === slot.key ? 'selected' : ''
+                            }`}
+                            onClick={() => setSelectedSlot(slot.key)}
+                          >
+                            {slotEnh > 0 && <span className="enhance-badge">+{slotEnh}</span>}
+                            <div
+                              className="equip-slot-glyph"
+                              style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
                             >
-                              {enhanceInfo.successRate}%
-                              {enhanceInfo.pityBonus > 0 && <em> (保底 +{enhanceInfo.pityBonus}%)</em>}
-                            </strong>
-                          </div>
-                          <div className="rate-bar-track">
-                            <i style={{ width: `${enhanceInfo.successRate}%` }} />
-                          </div>
-                          <small className="pity-hint">
-                            失敗不降級且每次失敗累積 +12% 保底成功率！
-                            {enhanceInfo.coreCost > 0 && '（+6/+10 以上突破需消耗星淵核心）'}
-                          </small>
-                        </div>
+                              {slot.icon}
+                            </div>
+                            <div className="equip-slot-info">
+                              <small>
+                                {slot.label}
+                                {item
+                                  ? ` · CP ${getItemPower(item, slotEnh).toLocaleString()}`
+                                  : ` · 槽位加成 +${slotEnh * 11}%`}
+                              </small>
+                              <b style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}>
+                                {item ? item.name : '空欄位（可先強化）'}
+                              </b>
+                              {setInfo && (
+                                <span className="equip-slot-aspect" style={{ color: setInfo.color }}>
+                                  {setInfo.icon} {setInfo.name}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
 
-                        <div className="compare-table">
-                          <div className="compare-row">
-                            <span>攻擊</span>
-                            <b>{selectedEquipItem.atk || 0}</b>
-                            <em className="delta-pos">
-                              +{Math.max(3, Math.round((selectedEquipItem.atk || 0) * 0.11 + 3))}
-                            </em>
+                    <aside className="inspector-card">
+                      {!enhanceInfo ? (
+                        <div className="inspector-empty">請選擇部位槽位進行強化</div>
+                      ) : (
+                        <>
+                          <div className="inspector-head">
+                            <small
+                              style={{
+                                color: selectedEquipItem
+                                  ? (RARITIES[selectedEquipItem.rarity] || RARITIES.rare).color
+                                  : 'var(--cyan)',
+                              }}
+                            >
+                              {selectedEquipItem
+                                ? `已裝備：${selectedEquipItem.name} (T${selectedEquipItem.tier || 1})`
+                                : '目前未裝備物品 · 槽位強化將永久保存'}
+                            </small>
+                            <h3
+                              style={{
+                                color: selectedEquipItem
+                                  ? (RARITIES[selectedEquipItem.rarity] || RARITIES.rare).color
+                                  : 'var(--gold-strong)',
+                              }}
+                            >
+                              {enhanceInfo.isMax
+                                ? `${enhanceInfo.slotLabel}槽位 +${enhanceInfo.current} (MAX)`
+                                : `${enhanceInfo.slotLabel}槽位 +${enhanceInfo.current} → +${enhanceInfo.next}`}
+                            </h3>
                           </div>
-                          <div className="compare-row">
-                            <span>生命</span>
-                            <b>{selectedEquipItem.hp || 0}</b>
-                            <em className="delta-pos">
-                              +{selectedEquipItem.hp > 0 ? Math.round(selectedEquipItem.hp * 0.11 + 10) : 0}
-                            </em>
-                          </div>
-                          <div className="compare-row">
-                            <span>防禦</span>
-                            <b>{selectedEquipItem.def || 0}</b>
-                            <em className="delta-pos">
-                              +{selectedEquipItem.def > 0 ? Math.round(selectedEquipItem.def * 0.11 + 2) : 0}
-                            </em>
-                          </div>
-                        </div>
 
-                        <div className="cost-strip">
-                          <span className={gold >= enhanceInfo.goldCost ? 'ok' : 'lack'}>
-                            🪙 {enhanceInfo.goldCost} 星幣
-                          </span>
-                          <span className={crystals >= enhanceInfo.crystalCost ? 'ok' : 'lack'}>
-                            ◆ {enhanceInfo.crystalCost} 星晶
-                          </span>
-                          {enhanceInfo.coreCost > 0 && (
-                            <span className={cores >= enhanceInfo.coreCost ? 'ok core' : 'lack'}>
-                              ❖ {enhanceInfo.coreCost} 核心
+                          <div className="enhance-rate-box">
+                            <div className="enhance-rate-top">
+                              <span>強化成功率</span>
+                              <strong
+                                className={
+                                  enhanceInfo.isMax
+                                    ? 'high'
+                                    : enhanceInfo.successRate >= 80
+                                      ? 'high'
+                                      : enhanceInfo.successRate >= 50
+                                        ? 'mid'
+                                        : 'low'
+                                }
+                              >
+                                {enhanceInfo.isMax ? 'MAX' : `${enhanceInfo.successRate}%`}
+                                {!enhanceInfo.isMax && enhanceInfo.pityBonus > 0 && (
+                                  <em> (保底 +{enhanceInfo.pityBonus}%)</em>
+                                )}
+                              </strong>
+                            </div>
+                            <div className="rate-bar-track">
+                              <i style={{ width: `${enhanceInfo.isMax ? 100 : enhanceInfo.successRate}%` }} />
+                            </div>
+                            <small className="pity-hint">
+                              失敗不降級且每次失敗累積 +12% 保底成功率！
+                              {enhanceInfo.coreCost > 0 && '（+6/+10 以上突破需消耗星淵核心）'}
+                            </small>
+                          </div>
+
+                          <div className="compare-table">
+                            <div className="compare-row">
+                              <span>槽位倍率</span>
+                              <b>+{enhanceInfo.current * 11}%</b>
+                              <em className={enhanceInfo.isMax ? 'delta-zero' : 'delta-pos'}>
+                                {enhanceInfo.isMax ? 'MAX' : `+11% (→ +${enhanceInfo.next * 11}%)`}
+                              </em>
+                            </div>
+                            {selectedEquipItem && (() => {
+                              const curMult = 1 + enhanceInfo.current * 0.11
+                              const nextMult = 1 + (enhanceInfo.isMax ? enhanceInfo.current : enhanceInfo.next) * 0.11
+                              const curAtk = Math.round((selectedEquipItem.atk || 0) * curMult)
+                              const nextAtk = Math.round((selectedEquipItem.atk || 0) * nextMult)
+                              const curHp = Math.round((selectedEquipItem.hp || 0) * curMult)
+                              const nextHp = Math.round((selectedEquipItem.hp || 0) * nextMult)
+                              const curDef = Math.round((selectedEquipItem.def || 0) * curMult)
+                              const nextDef = Math.round((selectedEquipItem.def || 0) * nextMult)
+                              return (
+                                <>
+                                  <div className="compare-row">
+                                    <span>實戰攻擊</span>
+                                    <b>{curAtk}</b>
+                                    <em className={nextAtk > curAtk ? 'delta-pos' : 'delta-zero'}>
+                                      {nextAtk > curAtk ? `+${nextAtk - curAtk}` : '±0'}
+                                    </em>
+                                  </div>
+                                  <div className="compare-row">
+                                    <span>實戰生命</span>
+                                    <b>{curHp}</b>
+                                    <em className={nextHp > curHp ? 'delta-pos' : 'delta-zero'}>
+                                      {nextHp > curHp ? `+${nextHp - curHp}` : '±0'}
+                                    </em>
+                                  </div>
+                                  <div className="compare-row">
+                                    <span>實戰防禦</span>
+                                    <b>{curDef}</b>
+                                    <em className={nextDef > curDef ? 'delta-pos' : 'delta-zero'}>
+                                      {nextDef > curDef ? `+${nextDef - curDef}` : '±0'}
+                                    </em>
+                                  </div>
+                                </>
+                              )
+                            })()}
+                          </div>
+
+                          <div className="cost-strip">
+                            <span className={gold >= enhanceInfo.goldCost ? 'ok' : 'lack'}>
+                              🪙 {enhanceInfo.goldCost} 星幣
                             </span>
+                            <span className={crystals >= enhanceInfo.crystalCost ? 'ok' : 'lack'}>
+                              ◆ {enhanceInfo.crystalCost} 星晶
+                            </span>
+                            {enhanceInfo.coreCost > 0 && (
+                              <span className={cores >= enhanceInfo.coreCost ? 'ok core' : 'lack'}>
+                                ❖ {enhanceInfo.coreCost} 核心
+                              </span>
+                            )}
+                            <MaterialCostChips cost={enhanceInfo.materials} materials={materials} />
+                          </div>
+                          {enhanceInfo.materials && Object.keys(enhanceInfo.materials).length > 0 && (
+                            <p className="mat-cost-note">+11 以上的強化需要消耗頭目戰利品（討伐區域頭目取得）。</p>
                           )}
-                          <MaterialCostChips cost={enhanceInfo.materials} materials={materials} />
-                        </div>
-                        {enhanceInfo.materials && Object.keys(enhanceInfo.materials).length > 0 && (
-                          <p className="mat-cost-note">+11 以上的強化需要消耗頭目戰利品（討伐區域頭目取得）。</p>
-                        )}
 
-                        <button
-                          type="button"
-                          className="primary-cta"
-                          disabled={
-                            enhanceInfo.current >= (enhanceInfo.max || 15) ||
-                            gold < enhanceInfo.goldCost ||
-                            crystals < enhanceInfo.crystalCost ||
-                            cores < enhanceInfo.coreCost ||
-                            !enhanceMatsOk
-                          }
-                          onClick={() => {
-                            engine.enhanceSlot?.(selectedSlot)
-                            onSyncHud()
-                          }}
-                        >
-                          {enhanceInfo.current >= (enhanceInfo.max || 15)
-                            ? '已達最高強化 (+15)'
-                            : enhanceInfo.coreCost > 0
-                              ? `🔥 突破強化至 +${enhanceInfo.next}`
-                              : `⚒ 強化裝備至 +${enhanceInfo.next}`}
-                        </button>
-                      </>
-                    )}
-                  </aside>
+                          <button
+                            type="button"
+                            className="primary-cta"
+                            disabled={
+                              enhanceInfo.isMax ||
+                              enhanceInfo.current >= (enhanceInfo.max || 15) ||
+                              gold < enhanceInfo.goldCost ||
+                              crystals < enhanceInfo.crystalCost ||
+                              cores < enhanceInfo.coreCost ||
+                              !enhanceMatsOk
+                            }
+                            onClick={() => {
+                              engine.enhanceSlot?.(selectedSlot)
+                              onSyncHud()
+                            }}
+                          >
+                            {enhanceInfo.isMax || enhanceInfo.current >= (enhanceInfo.max || 15)
+                              ? '已達最高強化 (+15)'
+                              : enhanceInfo.coreCost > 0
+                                ? `🔥 突破部位至 +${enhanceInfo.next}`
+                                : `⚒ 強化部位至 +${enhanceInfo.next}`}
+                          </button>
+                        </>
+                      )}
+                    </aside>
+                  </div>
                 </div>
               )}
 
@@ -1622,9 +1880,9 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                         )}
                         <MaterialCostChips cost={standardCraftCost.materials} materials={materials} />
                       </div>
-                      {craftTargetSet && (
-                        <p className="mat-cost-note">指定套裝需要消耗產出該套裝的探索區稀有素材。</p>
-                      )}
+                      <p className="mat-cost-note">
+                        指定任一套裝需消耗任意探索區稀有素材 ×20（神話鍛造 ×40）。
+                      </p>
                       <button
                         type="button"
                         className="primary-cta"
@@ -1704,6 +1962,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   <div className="equipment-slots-grid">
                     {EQUIP_SLOTS.map((slot) => {
                       const item = equipment[slot.key]
+                      const slotEnh = getSlotEnh(slot.key)
                       const rarityInfo = item ? RARITIES[item.rarity] || RARITIES.rare : null
                       const aspectInfo = item?.aspect ? ITEM_ASPECTS[item.aspect] : null
                       const eligible = Boolean(item && REFORGEABLE_RARITIES.has(item.rarity))
@@ -1716,6 +1975,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           } ${!eligible ? 'dimmed' : ''}`}
                           onClick={() => setSelectedSlot(slot.key)}
                         >
+                          {slotEnh > 0 && <span className="enhance-badge">+{slotEnh}</span>}
                           <div
                             className="equip-slot-glyph"
                             style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}

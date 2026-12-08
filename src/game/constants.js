@@ -164,9 +164,11 @@ export const EXPLORE_ZONES = [
     name: '紫曜外圍荒野',
     recLevel: 'Lv.1 - 8',
     recCp: 1100,
-    targetSet: 'storm',
+    targetSet: null,
+    qualityLabel: '全套裝 · 普通～史詩（低傳說率）',
+    qualityColor: '#5ed8ff',
     color: '#9f75ff',
-    desc: '裂界邊緣地帶，出沒爬獸與獵犬，適合初期開荒與收集【星雷套裝】散件。',
+    desc: '裂界邊緣地帶，出沒爬獸與獵犬；全系列 8 大套裝皆可掉落，適合初期開荒與部位強化起步。',
     mobs: ['crawler', 'hound', 'archer'],
     bossId: 'forgelord',
     goldBonus: 1.0,
@@ -185,9 +187,11 @@ export const EXPLORE_ZONES = [
     name: '蒼穹斷層遺跡',
     recLevel: 'Lv.8 - 16',
     recCp: 2300,
-    targetSet: 'bastion',
+    targetSet: null,
+    qualityLabel: '全套裝 · T3 史詩為主（傳說 10% / 開放神話）',
+    qualityColor: '#c47dff',
     color: '#5bc7ff',
-    desc: '充斥殘響守衛與護盾菁英的高壓遺跡，盛產【聖域套裝】與大量星晶。',
+    desc: '充斥殘響守衛與護盾菁英的高壓遺跡，全套裝掉落品質躍升至 T3 並開放高機率傳說與神話。',
     mobs: ['hound', 'guardian', 'archer'],
     bossId: 'arbiter',
     goldBonus: 1.05,
@@ -206,9 +210,11 @@ export const EXPLORE_ZONES = [
     name: '緋紅星淵裂口',
     recLevel: 'Lv.16 - 26',
     recCp: 4000,
-    targetSet: 'blood',
+    targetSet: null,
+    qualityLabel: '全套裝 · T6 高機率傳說（18%）與神話（5%）',
+    qualityColor: '#ffc966',
     color: '#ff5d8e',
-    desc: '狂暴敵群盤踞的星淵前線，敵人攻勢兇猛，盛產【血蝕套裝】與高階威能武器。',
+    desc: '狂暴敵群盤踞的星淵前線，敵人攻勢兇猛，全系列套裝皆以 T6 高品質與高傳說／神話機率產出。',
     mobs: ['crawler', 'hound', 'guardian', 'warden'],
     bossId: 'devourer',
     goldBonus: 1.45,
@@ -227,9 +233,11 @@ export const EXPLORE_ZONES = [
     name: '翡翠古星艦骸',
     recLevel: 'Lv.26+',
     recCp: 6500,
-    targetSet: 'fleet',
+    targetSet: null,
+    qualityLabel: '全套裝 · T10 精良保底・高傳說（28%）＆神話（12%）',
+    qualityColor: '#ff5e95',
     color: '#56e8a6',
-    desc: '古代星艦核心廢墟，高機率出現雙詞綴菁英與秘寶箱，專產【星艦套裝】與神話散件！',
+    desc: '古代星艦核心廢墟，不再掉落普通白裝，全 8 大套裝以最高 T10 數值與極高傳說／神話機率爆發產出！',
     mobs: ['hound', 'guardian', 'archer', 'warden'],
     bossId: 'arbiter',
     goldBonus: 1.35,
@@ -284,8 +292,43 @@ export const STAGE_MODES = {
 }
 
 // ============================================================================
-// 4 BUILD ARCHETYPE GEAR SETS (Distinct Pros + Trade-off Cons!)
+// GEAR v7: 8 BUILD ARCHETYPE GEAR SETS + TOTAL SLOT ENHANCEMENT RESONANCE TIERS
 // ============================================================================
+export const SET_RESONANCE_TIERS = [
+  {
+    tier: 1,
+    minTotal: 12,
+    name: '共鳴 I',
+    short: 'I階',
+    color: '#72ebff',
+    desc: '6 部位總強化達 +12：強化 2 件套核心數值，並減半 2 件負面代價。',
+  },
+  {
+    tier: 2,
+    minTotal: 24,
+    name: '共鳴 II',
+    short: 'II階',
+    color: '#c47dff',
+    desc: '6 部位總強化達 +24：強化 4 件套核心機制與聯動觸發。',
+  },
+  {
+    tier: 3,
+    minTotal: 42,
+    name: '完全覺醒',
+    short: '覺醒',
+    color: '#ffd670',
+    desc: '6 部位總強化達 +42：移除 4 件負面代價，解鎖終極套裝覺醒特效！',
+  },
+]
+
+export function getSetResonanceTier(totalSlotEnhance = 0) {
+  let tier = 0
+  for (const def of SET_RESONANCE_TIERS) {
+    if ((totalSlotEnhance || 0) >= def.minTotal) tier = def.tier
+  }
+  return tier
+}
+
 export const GEAR_SETS = {
   storm: {
     id: 'storm',
@@ -295,6 +338,9 @@ export const GEAR_SETS = {
     color: '#6ceeff',
     twoPiece: '2件：「感電」放電傷害 +40%、技能傷害 +10%（代價：最大生命 -8%）',
     fourPiece: '4件：對「感電」目標暴擊時直接觸發「超載」（不需要灼燒）；移動速度 +15%（代價：防禦力 -15%）',
+    res1: '共鳴 I（總強化 +12）：2 件生命代價減半（-4%），感電放電傷害額外 +25%',
+    res2: '共鳴 II（總強化 +24）：4 件觸發「超載」額外回復 +6 共鳴，放電目標 +1',
+    res3: '覺醒 III（總強化 +42）：移除 4 件防禦代價；技能傷害再 +12%、對感電目標暴擊率 +12%',
   },
   blood: {
     id: 'blood',
@@ -304,6 +350,9 @@ export const GEAR_SETS = {
     color: '#ff5e8e',
     twoPiece: '2件：「灼燒」層數上限 +2、攻擊吸血 +5%（代價：護盾強度 -25%）',
     fourPiece: '4件：生命低於 55% 時，「引爆」與「融解」傷害 +60%（代價：受到傷害 +12%）',
+    res1: '共鳴 I（總強化 +12）：2 件護盾代價減半（-12.5%），灼燒傷害 +25%',
+    res2: '共鳴 II（總強化 +24）：4 件低血門檻放寬至 70%，攻擊吸血額外 +3%',
+    res3: '覺醒 III（總強化 +42）：移除 4 件承傷代價；「引爆」與「融解」傷害再 +30%，暴擊回復 2% 最大生命',
   },
   bastion: {
     id: 'bastion',
@@ -313,6 +362,9 @@ export const GEAR_SETS = {
     color: '#71e0a0',
     twoPiece: '2件：最大生命 +22%、護盾強度 +30%（代價：移動速度 -8%）',
     fourPiece: '4件：施放防禦技能時對周圍敵人施加 2 層「凍結」，破韌效率 +45%（代價：暴擊傷害 -18%）',
+    res1: '共鳴 I（總強化 +12）：2 件移速代價減半（-4%），護盾強度額外 +15%',
+    res2: '共鳴 II（總強化 +24）：4 件防禦技改施加 3 層「凍結」，持有護盾時承傷 -10%',
+    res3: '覺醒 III（總強化 +42）：移除 4 件暴傷代價；破韌效率再 +30%，擊破目標時回復 12% 護盾',
   },
   fleet: {
     id: 'fleet',
@@ -322,6 +374,57 @@ export const GEAR_SETS = {
     color: '#ffc966',
     twoPiece: '2件：召喚哨兵與光劍威力 +32%、冷卻縮減 +12%（代價：本體普攻傷害 -15%）',
     fourPiece: '4件：召喚物的攻擊會施加你最後施加的狀態；哨兵與光劍數量上限 +1（代價：斬擊技能威力 -15%）',
+    res1: '共鳴 I（總強化 +12）：2 件普攻代價減半（-7.5%），召喚物持續時間 +20%',
+    res2: '共鳴 II（總強化 +24）：4 件召喚物威力再 +22%，冷卻縮減額外 +6%',
+    res3: '覺醒 III（總強化 +42）：移除 4 件斬擊代價；召喚上限再 +1，召喚物暴擊率 +15%',
+  },
+  frost: {
+    id: 'frost',
+    name: '永霜套裝',
+    short: '永霜',
+    icon: '❄',
+    color: '#88f0ff',
+    twoPiece: '2件：「凍結」施加層數 +1、「碎裂」反應傷害 +35%（代價：本體普攻傷害 -10%）',
+    fourPiece: '4件：對「凍結」或「冰封」目標傷害 +22%，「冰封」持續時間 +35%（代價：防禦力 -10%）',
+    res1: '共鳴 I（總強化 +12）：2 件普攻代價減半（-5%），「碎裂」傷害額外 +20%',
+    res2: '共鳴 II（總強化 +24）：4 件「碎裂」額外破韌 +18，對「冰封」目標暴擊傷害 +25%',
+    res3: '覺醒 III（總強化 +42）：移除 4 件防禦代價；「凍結」4 層即可直接觸發「冰封」',
+  },
+  eclipse: {
+    id: 'eclipse',
+    name: '影蝕套裝',
+    short: '影蝕',
+    icon: '✦',
+    color: '#d49cff',
+    twoPiece: '2件：對帶「印記」目標暴擊率 +12%、暴擊傷害 +22%（代價：最大生命 -8%）',
+    fourPiece: '4件：連攜每層額外傷害 +4%（6% → 10%），對生命低於 35% 目標傷害 +25%（代價：受到傷害 +10%）',
+    res1: '共鳴 I（總強化 +12）：2 件生命代價減半（-4%），「印記」持續時間 +3 秒',
+    res2: '共鳴 II（總強化 +24）：4 件連攜上限 +1 層，技能暴擊時為目標施加「印記」',
+    res3: '覺醒 III（總強化 +42）：移除 4 件承傷代價；連攜滿層時全技能暴擊傷害 +30%',
+  },
+  titan: {
+    id: 'titan',
+    name: '星鑄套裝',
+    short: '星鑄',
+    icon: '⛨',
+    color: '#ffad5c',
+    twoPiece: '2件：破韌效率 +30%、蓄力時間 -20%（代價：移動速度 -6%）',
+    fourPiece: '4件：滿蓄力技能傷害 +28%、對倒地目標傷害 +25%（代價：技能冷卻 +8%）',
+    res1: '共鳴 I（總強化 +12）：2 件移速代價減半（-3%），防禦力 +15%',
+    res2: '共鳴 II（總強化 +24）：4 件滿蓄力額外破韌 +20，反擊架式反擊傷害 +35%',
+    res3: '覺醒 III（總強化 +42）：移除 4 件冷卻代價；滿蓄力必定暴擊並回復 10 共鳴',
+  },
+  chrono: {
+    id: 'chrono',
+    name: '時潮套裝',
+    short: '時潮',
+    icon: '⏱',
+    color: '#7ef2c8',
+    twoPiece: '2件：技能急速 +18、共鳴獲取 +20%（代價：技能基礎傷害 -6%）',
+    fourPiece: '4件：閃現取消成功時額外返還全技能 0.8 秒冷卻；法術與輔助冷卻 -12%（代價：護盾強度 -15%）',
+    res1: '共鳴 I（總強化 +12）：2 件傷害代價減半（-3%），技能急速再 +10',
+    res2: '共鳴 II（總強化 +24）：4 件施放主動技有 25% 機率立即返還 15% 該技能冷卻',
+    res3: '覺醒 III（總強化 +42）：移除 4 件護盾代價；終極技冷卻 -20%，施放終極技後 4 秒全傷害 +20%',
   },
 }
 
@@ -1568,9 +1671,10 @@ const ITEM_NOUNS = {
   core: ['異界核心', '黎明反應爐', '星脈心核', '奇點爐心'],
 }
 
-export function getItemPower(item) {
+export function getItemPower(item, slotEnhance = null) {
   if (!item) return 0
-  const enh = 1 + (item.enhance || 0) * 0.11
+  const enhLevel = slotEnhance != null ? Math.max(0, Number(slotEnhance) || 0) : item.enhance || 0
+  const enh = 1 + enhLevel * 0.11
   const atk = (item.atk || 0) * enh
   const hp = (item.hp || 0) * enh
   const def = (item.def || 0) * enh
@@ -1708,10 +1812,36 @@ export function generateItem(
   let rarity = forcedRarity
   if (!rarity) {
     const roll = rand()
-    const mythicChance = tier >= 5 ? Math.min(0.12, 0.015 + (tier - 4) * 0.006 + bonusHighRate * 0.5) : 0
-    const legChance = tier >= 2 ? Math.min(0.22, 0.04 + tier * 0.012 + bonusHighRate) : 0.02
-    const epicChance = Math.min(0.36, 0.16 + tier * 0.018 + bonusHighRate * 0.8)
-    const rareChance = 0.36
+    // v7 progressive quality curve: higher zones / tiers drop dramatically better rarities across ALL sets
+    let mythicChance = 0
+    let legChance = 0.03
+    let epicChance = 0.18
+    let rareChance = 0.38
+    if (tier >= 9) {
+      // Zone 4 (T10) & high tower: zero common white drops, high legendary & mythic
+      mythicChance = Math.min(0.22, 0.12 + bonusHighRate * 0.6)
+      legChance = Math.min(0.36, 0.28 + bonusHighRate * 0.8)
+      epicChance = 0.38
+      rareChance = 1.0 // floor: never drops common
+    } else if (tier >= 5) {
+      // Zone 3 (T6)
+      mythicChance = Math.min(0.14, 0.05 + bonusHighRate * 0.5)
+      legChance = Math.min(0.28, 0.18 + bonusHighRate * 0.9)
+      epicChance = 0.36 + bonusHighRate * 0.4
+      rareChance = 0.33
+    } else if (tier >= 2) {
+      // Zone 2 (T3)
+      mythicChance = Math.min(0.06, 0.015 + bonusHighRate * 0.3)
+      legChance = Math.min(0.2, 0.1 + bonusHighRate * 0.8)
+      epicChance = 0.3 + bonusHighRate * 0.6
+      rareChance = 0.4
+    } else {
+      // Zone 1 (T1)
+      mythicChance = 0
+      legChance = Math.min(0.12, 0.03 + bonusHighRate * 0.6)
+      epicChance = Math.min(0.32, 0.18 + bonusHighRate * 0.8)
+      rareChance = 0.38
+    }
     if (roll < mythicChance) rarity = 'mythic'
     else if (roll < mythicChance + legChance) rarity = 'legendary'
     else if (roll < mythicChance + legChance + epicChance) rarity = 'epic'
@@ -1726,9 +1856,9 @@ export function generateItem(
   const prefixes = ITEM_PREFIXES[rarity] || ITEM_PREFIXES.rare
   const nouns = ITEM_NOUNS[slotDef.key]
 
-  // Roll Gear Set (Rare 25%, Epic 60%, Legendary/Mythic 100%)
+  // Roll Gear Set (Rare 30%, Epic 75%, Legendary/Mythic 100%; uniform across all 8 sets unless explicitly preferred)
   let setId = null
-  const setRollChance = rarity === 'mythic' || rarity === 'legendary' ? 1.0 : rarity === 'epic' ? 0.65 : rarity === 'rare' ? 0.25 : 0
+  const setRollChance = rarity === 'mythic' || rarity === 'legendary' ? 1.0 : rarity === 'epic' ? 0.75 : rarity === 'rare' ? 0.3 : 0
   if (rand() < setRollChance) {
     if (preferredSetId && GEAR_SETS[preferredSetId] && rand() < 0.72) {
       setId = preferredSetId
@@ -2028,9 +2158,9 @@ export const MATERIAL_EXCHANGE = EXPLORE_ZONES.map((z) => ({
   zoneId: z.id,
 }))
 
-// Gear set → zone whose rare material is spent on targeted set crafting
+// Gear set → targeted set crafting rare material requirement (v7: any zone's rare material can craft any of the 8 sets)
 export const SET_CRAFT_MATERIAL = Object.fromEntries(
-  EXPLORE_ZONES.map((z) => [z.targetSet, { materialId: z.rareMaterial, qty: 20, zoneId: z.id }])
+  GEAR_SET_LIST.map((s) => [s.id, { materialId: 'core_storm', qty: 20, anyRare: true }])
 )
 
 // Zone Boss (討伐戰) tuning per zone. Calibrated with a headless sim (auto AI as a stand-in
