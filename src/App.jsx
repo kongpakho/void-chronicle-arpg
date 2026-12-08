@@ -507,6 +507,10 @@ export default function App() {
   const expPct = Math.max(0, Math.min(100, (hud.exp / Math.max(1, hud.expMax)) * 100))
   const dashCd = hud.cooldowns?.dash || 0
   const ultPct = Math.max(0, Math.min(100, hud.hero.resonance || 0))
+  // The 共鳴核心 core talent lowers the cost (50); the orb fills relative to the cost.
+  const ultCost = hud.ultCost || hud.hero?.ultCost || 100
+  const ultReady = ultPct >= ultCost
+  const ultFill = Math.min(100, (ultPct / ultCost) * 100)
   const ultLevel = hud.ultLevel ?? hud.skillLevels?.ult ?? 1
 
   // Combat end-state overlays
@@ -1708,6 +1712,40 @@ export default function App() {
                     ))}
                   </button>
                 )}
+                {Array.isArray(hud.presets) && hud.presets.length > 0 && (
+                  <div className="rail-preset" role="group" aria-label="配置預設快速切換">
+                    <small>
+                      配置：
+                      <b>{(hud.presets.find((p) => p.id === hud.activePresetId) || hud.presets[0])?.name}</b>
+                    </small>
+                    <div className="rail-preset-btns">
+                      {hud.presets.map((p) => {
+                        const on = p.id === (hud.activePresetId ?? hud.presets[0]?.id)
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={`rail-preset-btn ${on ? 'on' : ''}`}
+                            disabled={hud.canEditLoadout === false && !on}
+                            aria-pressed={on}
+                            title={
+                              p.autoApply
+                                ? `${p.name}（${p.autoApply === 'explore' ? '探索自動' : '討伐自動'}）`
+                                : p.name
+                            }
+                            onClick={() => {
+                              if (on) return
+                              engine.selectPreset?.(p.id)
+                              syncHud()
+                            }}
+                          >
+                            {p.name}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
                 {hud.canResumeAfk && hud.afkZoneId && (
                   <button
                     type="button"
@@ -1917,8 +1955,8 @@ export default function App() {
           {/* Resonance Ultimate Orb */}
           <button
             type="button"
-            className={`ult-orb-btn ${!isHub && ultPct >= 100 ? 'ready' : ''}`}
-            style={{ '--ult-pct': isHub ? 100 : ultPct }}
+            className={`ult-orb-btn ${!isHub && ultReady ? 'ready' : ''}`}
+            style={{ '--ult-pct': isHub ? 100 : ultFill }}
             onClick={() => {
               if (isHub) {
                 setActivePanel('技能')

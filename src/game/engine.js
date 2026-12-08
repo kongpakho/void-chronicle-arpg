@@ -39,6 +39,10 @@ import {
   BLESSINGS,
   BOSS_AFFINITIES,
   BOSS_ROSTER,
+  CORE_SLOT_RULE,
+  CORE_TALENTS,
+  CORE_TALENT_MAP,
+  CORE_TUNING,
   ECONOMY,
   EXPLORE_DROPS,
   ELITE_AFFIXES,
@@ -51,11 +55,18 @@ import {
   HUB_STATIONS,
   INITIAL_QUESTS,
   ITEM_ASPECTS,
+  LOADOUT_TEXT,
   MATERIALS,
   MATERIAL_EXCHANGE,
+  MAX_PRESETS,
   MOB_ATTACKS,
   MOB_TEMPLATES,
   OFFLINE_REWARD_RULES,
+  PASSIVE_LIBRARY,
+  PASSIVE_MAP,
+  PASSIVE_SLOT_COUNT,
+  PASSIVE_TUNING,
+  PRESET_NAME_MAX,
   RARITIES,
   REACTION_DEFS,
   RIFT_ANOMALIES,
@@ -95,13 +106,24 @@ import {
   normalizeItem,
 } from './items.js'
 import {
+  afkPassiveEffects,
   effectiveOfflineSeconds,
   estimateFarmRate,
   mergeRewardBundles,
   rollKillMaterials,
   simulateIdle,
 } from './idle.js'
-import { applySaveData, buildSavePayload, clearSave, defaultZoneProgress, readSave, writeSave } from './save.js'
+import {
+  applySaveData,
+  buildDefaultPresets,
+  buildSavePayload,
+  clearSave,
+  defaultZoneProgress,
+  hasSummonSkill,
+  makePreset,
+  readSave,
+  writeSave,
+} from './save.js'
 
 const NO_MODS = Object.freeze({})
 const REACTION_ORDER = ['shatter', 'detonate', 'overload', 'melt']
@@ -296,6 +318,13 @@ export class GameEngine {
     this.skillLevels = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, 1]))
     this.skillRunes = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, 'default']))
     this.unlockedRunes = Object.fromEntries(SKILL_LIBRARY.map((s) => [s.id, ['default']]))
+    // v6 phase B wave 2: passives (3 slots), one core talent, loadout presets (max 3)
+    this.unlockedPassives = {}
+    this.passives = Array(PASSIVE_SLOT_COUNT).fill(null)
+    this.unlockedCoreTalents = {}
+    this.coreTalent = null
+    this.presets = buildDefaultPresets({ loadout: this.loadout, skillRunes: this.skillRunes, passives: this.passives, coreTalent: null })
+    this.activePresetId = this.presets[0].id
     this.guildBuffLevels = { atkAura: 0, critArray: 0, lootMatrix: 0 }
     this.quests = deepClone(INITIAL_QUESTS)
 
@@ -331,6 +360,8 @@ export class GameEngine {
     this._furyShrineTimer = 0
     this._shadowVulnTimer = 0
     this._decoyHasteTimer = 0
+    this._perfectTimer = 0 // 完美主義: all cooldowns tick faster while > 0
+    this._undyingCd = 0 // 不屈 cooldown (s)
     this._whirlVfx = null
     this._parryVfx = null
     this._parryState = null
@@ -484,6 +515,27 @@ export class GameEngine {
   _slotKeyOf(skillId) {
     const i = this.loadout.indexOf(skillId)
     return i >= 0 ? String(i + 1) : null
+  }
+
+  // ---- passives / core talents (v6 phase B wave 2) ----
+
+  // Core talent slot: Lv.10 or the zone 2 boss cleared, whichever comes first.
+  get coreSlotOpen() {
+    return this.level >= CORE_SLOT_RULE.level || Boolean(this.zoneProgress[CORE_SLOT_RULE.zoneId] && this.zoneProgress[CORE_SLOT_RULE.zoneId].cleared)
+  }
+
+  // Equipped, ignoring afkOnly
+  _hasPassive(id) {
+    return this.passives.includes(id)
+  }
+
+  // Equipped and in effect right now (afkOnly passives need the auto-battle to be running)
+  _passiveOn(id) {
+    return this.passives.includes(id) && (!PASSIVE_MAP[id].afkOnly || this._autoActive())
+  }
+
+  _ultCost() {
+    return this.coreTalent === 'resonance_core' ? CORE_TUNING.resonanceCoreCost : 100
   }
 
   // +8% per level
@@ -662,7 +714,11 @@ export class GameEngine {
     const baseDef = 10 + (this.level - 1) * 2
 
     // Multipliers & Trade-off Cons
+    const core = this.coreTalent
+    const P = (id) => this._passiveOn(id)
     let atkMult = 1 + (this.guildBuffLevels.atkAura || 0) * 0.04
+    if (core === 'glass_cannon') atkMult *= CORE_TUNING.glassCannonDmg // 玻璃大砲: +35% damage ...
+    if (core === 'lone_wolf') atkMult *= CORE_TUNING.loneWolfDmg // 孤狼: +25% damage (no summon skills)
     atkMult *= 1 + this._getBlessingStacks('atk_surge') * 0.14
     if (this._hasCombatElixir('elixir_fury')) atkMult *= 1.22
 
@@ -673,6 +729,7 @@ export class GameEngine {
     const atk = Math.max(1, Math.round((baseAtk + eqAtk) * atkMult * combatAtkBonus))
 
     let hpMult = 1 + this._getBlessingStacks('vital_aegis') * 0.18
+    if (core === 'glass_cannon') hpMult *= CORE_TUNING.glassCannonHp // ... -30% max HP
     if (storm2) hpMult *= 0.92 // Storm 2pc Con: -8% maxHp
     if (bastion2) hpMult *= 1.22 // Bastion 2pc Pro: +22% maxHp
     if (this._hasCombatElixir('elixir_bastion')) hpMult *= 1.25
@@ -694,7 +751,9 @@ export class GameEngine {
       75
     )
     const tempCrit = (this._critBuffTimer > 0 ? 35 : 0) + (this._dashCritTimer > 0 ? 25 : 0)
-    const critChance = clamp(staticCrit + tempCrit, 5, 100)
+    const noCrit = core === 'night_watch' // 守夜人: cannot crit
+    const naturalCrit = clamp(staticCrit + tempCrit, 5, 100)
+    const critChance = noCrit ? 0 : naturalCrit
 
     const anomalyCritMult = this.anomalyId === 'crit_festival' ? 0.25 : 0
     const rawCritMult =
@@ -735,17 +794,17 @@ export class GameEngine {
     if (this._hasAspect('lifesteal')) lifestealPct += 0.05
     if (this._bloodFuryTimer > 0) lifestealPct += SKILL_TUNING.bloodFuryLifesteal
 
-    const skillDmgMult = 1 + (storm2 ? 0.1 : 0)
+    const skillDmgMult = (1 + (storm2 ? 0.1 : 0)) * (P('commander') ? PASSIVE_TUNING.commanderSkillDmg : 1)
     const basicDmgMult = fleet2 ? 0.85 : 1.0 // Fleet 2pc Con: -15% basic attack dmg
     const skill1DmgMult = fleet4 ? 0.85 : 1.0 // Fleet 4pc Con: -15% skill 1 dmg
     const summonDmgMult = (fleet2 ? 1.32 : 1.0) * (1 + this._getBlessingStacks('sentinel_fleet') * 0.22)
-    const summonCapBonus = (fleet4 ? 1 : 0) + this._getBlessingStacks('sentinel_fleet')
+    const summonCapBonus = (fleet4 ? 1 : 0) + this._getBlessingStacks('sentinel_fleet') + (P('commander') ? PASSIVE_TUNING.commanderSummonBonus : 0)
     const summonDurMult = 1.0
     const lowHpDmgMult = 1.0
-    const staggerMult = 1 + this._getBlessingStacks('shatter_breaker') * 0.35 + (bastion4 ? 0.45 : 0)
+    const staggerMult = (1 + this._getBlessingStacks('shatter_breaker') * 0.35 + (bastion4 ? 0.45 : 0)) * (core === 'night_watch' ? CORE_TUNING.nightWatchStagger : 1)
     const bastionThornsActive = false // v6: Bastion 4pc no longer has a thorns pulse
     // v6 status / reaction modifiers
-    const burnCapBonus = (blood2 ? 2 : 0) + this._getBlessingStacks('ember_core') * 2
+    const burnCapBonus = (blood2 ? 2 : 0) + this._getBlessingStacks('ember_core') * 2 + (P('ember') ? PASSIVE_TUNING.emberBurnCap : 0)
     const dischargeDmgMult = storm2 ? 1.4 : 1.0 // Storm 2pc: discharge +40%
     const dischargeCrit = this._getBlessingStacks('storm_conduit') > 0
     const chillStackBonus = this._getBlessingStacks('deep_freeze')
@@ -754,8 +813,21 @@ export class GameEngine {
     const stormOverloadOnCrit = storm4
     const bastionChillOnDefense = bastion4
     const fleetStatusShare = fleet4
+    // v6 wave 2 passives / core talents (CP deliberately ignores the AFK-only damage bonus: idle.js models it)
+    const markDuration = P('brand') ? PASSIVE_TUNING.brandMarkDuration : STATUS_DEFS.mark.duration
+    const chillFreezeAt = P('permafrost') ? PASSIVE_TUNING.permafrostFreezeAt : STATUS_DEFS.chill.maxStacks
+    const chillFreezeMult = P('permafrost') ? PASSIVE_TUNING.permafrostFreezeMult : 1
+    const conductorExtra = P('conductor') ? PASSIVE_TUNING.conductorExtraTargets : 0
+    const afkDmgMult = P('automation') ? PASSIVE_TUNING.automationDmg : 1
+    const plainDmgMult = core === 'elemental_affinity' ? CORE_TUNING.affinityPlainDmg : 1
+    const extraStatusStacks = core === 'elemental_affinity' ? CORE_TUNING.affinityExtraStacks : 0
+    const downTimeMult = core === 'night_watch' ? CORE_TUNING.nightWatchDownTime : 1
+    const downedDmgMult = core === 'night_watch' ? CORE_TUNING.nightWatchDownedDmg : 1
+    // phase D hooks: no chain / charge mechanic exists yet, so these two only expose the numbers
+    const chainMaxStacks = 4 + (P('chain_master') ? PASSIVE_TUNING.chainMasterCap - 4 : 0) // phase D
+    const chargeTimeMult = P('focus') ? PASSIVE_TUNING.focusChargeTime : 1 // phase D
 
-    const cp = Math.round(atk * 3.4 + maxHp * 0.42 + def * 3.0 + critChance * 14 + haste * 10 + (critMult - 1) * 120)
+    const cp = Math.round(atk * 3.4 + maxHp * 0.42 + def * 3.0 + (noCrit ? naturalCrit : critChance) * 14 + haste * 10 + (critMult - 1) * 120)
 
     const cutoff = this.time - 5.0
     this._dpsSamples = this._dpsSamples.filter((s) => s.t >= cutoff)
@@ -796,6 +868,26 @@ export class GameEngine {
       stormOverloadOnCrit,
       bastionChillOnDefense,
       fleetStatusShare,
+      markDuration,
+      chillFreezeAt,
+      chillFreezeMult,
+      conductorExtra,
+      afkDmgMult,
+      plainDmgMult,
+      extraStatusStacks,
+      downTimeMult,
+      downedDmgMult,
+      noCrit,
+      chainMaxStacks,
+      chargeTimeMult,
+      executioner: P('executioner'),
+      ember: P('ember'),
+      brand: P('brand'),
+      rejuvenate: P('rejuvenate'),
+      shieldConvert: P('shield_convert'),
+      undying: P('undying'),
+      perfectionist: P('perfectionist'),
+      conductor: P('conductor'),
       totalKills: this.statsTotals.totalKills,
       bossesSlain: this.statsTotals.bossesSlain,
       maxCombo: this.statsTotals.maxCombo,
@@ -883,6 +975,8 @@ export class GameEngine {
     this._furyShrineTimer = 0
     this._shadowVulnTimer = 0
     this._decoyHasteTimer = 0
+    this._perfectTimer = 0
+    this._undyingCd = 0
     this.hero.whirlTimer = 0
     this.hero.parryTimer = 0
     this._whirlVfx = null
@@ -986,6 +1080,7 @@ export class GameEngine {
       this._notify(`【${zone.name}】尚未開放：需先擊破「${prev ? prev.name : '前一區域'}」的區域頭目`, '#ff7a95')
       return false
     }
+    this._autoApplyPreset('explore') // the preset marked 探索區自動套用
     this.scene = 'combat'
     this.stageModeId = 'explore'
     this.activeZoneId = zone.id
@@ -1022,6 +1117,7 @@ export class GameEngine {
     const maxAllowed = this.highestTowerFloor + 1
     const targetFloor = clamp(Math.floor(floor || 1), 1, maxAllowed)
 
+    if (!keepRunProgress) this._autoApplyPreset('combat') // climbing within a run keeps the loadout
     this.scene = 'combat'
     this.stageModeId = 'tower'
     this.farmSession = null
@@ -1095,6 +1191,7 @@ export class GameEngine {
 
     this.gold -= trial.entryGold
     soundEngine.playCoin()
+    this._autoApplyPreset('combat')
 
     const trialTier = Math.max(1, this.highestTowerFloor + 1)
     this.scene = 'combat'
@@ -1397,6 +1494,7 @@ export class GameEngine {
     }
     this._spendMaterials(cost)
 
+    this._autoApplyPreset('combat') // the preset marked 討伐戰 / 高塔自動套用
     this.scene = 'combat'
     this.stageModeId = 'zone_boss'
     this.activeZoneId = zone.id
@@ -1581,9 +1679,11 @@ export class GameEngine {
     if (!zone || !(seconds > 0)) return null
     const stats = this._computeStats()
     const lootLevel = this.guildBuffLevels.lootMatrix || 0
-    const rate = estimateFarmRate({ cp: stats.cp, level: this.level, zone, lootMult: 1, lootLevel })
-    const capped = Math.min(seconds, OFFLINE_REWARD_RULES.capSeconds)
-    const effective = effectiveOfflineSeconds(capped, { applyReduction })
+    // AFK passives (自動化協議 / 拾荒者 / 節能模式) count toward offline and background income
+    const afk = afkPassiveEffects(this.passives, this.coreTalent)
+    const rate = estimateFarmRate({ cp: stats.cp, level: this.level, zone, lootMult: 1, lootLevel, killMult: afk.killMult, matMult: afk.matMult })
+    const capped = Math.min(seconds, afk.capSeconds)
+    const effective = effectiveOfflineSeconds(capped, { applyReduction, capSeconds: afk.capSeconds })
     const pendingItems = this.pendingOfflineReward?.items?.length || 0
     const bundle = simulateIdle(rate, effective, this._rng, {
       maxItems: Math.max(0, this.maxInventory - this.inventory.length - pendingItems),
@@ -2558,9 +2658,15 @@ export class GameEngine {
     if (isSkill && !isSummon) sourceMult *= stats.skillDmgMult
     if (isBasic) sourceMult *= stats.basicDmgMult
     if (isSkill1) sourceMult *= stats.skill1DmgMult
+    if (stats.afkDmgMult !== 1) sourceMult *= stats.afkDmgMult // 自動化協議 (auto-battle only)
+    if (downed && stats.downedDmgMult !== 1) sourceMult *= stats.downedDmgMult // 守夜人: downed targets take +10%
+    // 元素親和: hits that carry no status are weaker (reaction / discharge blasts and the ultimate are exempt)
+    if (stats.plainDmgMult !== 1 && !applyMark && !applyStatuses && !isReaction && !isDischarge && !isUlt) sourceMult *= stats.plainDmgMult
 
     const effectiveCritChance = clamp(stats.critChance + bonusCritChance, 0, 100)
-    const isCrit = guaranteedCrit || isCounter || downed || Math.random() * 100 < effectiveCritChance
+    // 處刑者: execute rule also covers targets under 20% HP. 守夜人 loses every other crit source (only 處刑 still crits).
+    const lowHpExecute = stats.executioner && mob.maxHp > 0 && mob.hp < mob.maxHp * PASSIVE_TUNING.executionerHpPct
+    const isCrit = downed || lowHpExecute || (!stats.noCrit && (guaranteedCrit || isCounter || Math.random() * 100 < effectiveCritChance))
     const critFactor = isCrit ? stats.critMult : 1.0
     const variance = 0.94 + Math.random() * 0.12
 
@@ -2716,14 +2822,16 @@ export class GameEngine {
       if (mob.stagger <= 0) {
         if (mob.kind === 'boss') {
           // Boss break window: stunned, takes extra damage; an ultimate now hits even harder
-          mob.stunTimer = BA.brokenDuration
-          mob.brokenTimer = BA.brokenDuration
+          const downMult = this._computeStats().downTimeMult // 守夜人: +50% down time
+          mob.stunTimer = BA.brokenDuration * downMult
+          mob.brokenTimer = BA.brokenDuration * downMult
+          mob.brokenDuration = BA.brokenDuration * downMult
           mob.windupTimer = 0
           this.telegraphs = this.telegraphs.filter((t) => t.ownerId !== mob.id)
           this._spawnFloatingText('⚡ 破韌！頭目倒地', mob.x, mob.y - mob.radius - 3.5, '#72ebff', 18, true, true, 'status')
           this._notify('頭目破韌！4 秒內承受傷害 +50%，此時施放終極技威力 +50%！', '#72ebff')
         } else {
-          mob.stunTimer = 2.1
+          mob.stunTimer = 2.1 * this._computeStats().downTimeMult
           this._spawnFloatingText('⚡ 護韌擊破！', mob.x, mob.y - mob.radius - 3.5, '#72ebff', 17, true, true, 'status')
         }
         this._spawnParticles(mob.x, mob.y, 18, '#72ebff', 'diamond', 24)
@@ -2741,8 +2849,9 @@ export class GameEngine {
     const stats = this._computeStats()
     const mods = this._getAffinityMods(mob)
     const SR = STATUS_RULES
+    if (id !== 'mark') stacks += stats.extraStatusStacks // 元素親和: +1 stack per application
     if (id === 'mark') {
-      mob.markTimer = Math.max(mob.markTimer, STATUS_DEFS.mark.duration)
+      mob.markTimer = Math.max(mob.markTimer, stats.markDuration)
     } else if (id === 'burn') {
       const cap = STATUS_DEFS.burn.maxStacks + stats.burnCapBonus
       const cur = mob.statuses.burn
@@ -2767,7 +2876,7 @@ export class GameEngine {
     }
     if (record) this._lastStatusId = id
     if (!noReact) this._checkReactions(mob, id)
-    if (id === 'chill' && mob.alive && mob.statuses.chill && mob.statuses.chill.stacks >= STATUS_DEFS.chill.maxStacks) {
+    if (id === 'chill' && mob.alive && mob.statuses.chill && mob.statuses.chill.stacks >= stats.chillFreezeAt) {
       this._applyFreeze(mob)
     }
     return true
@@ -2852,6 +2961,9 @@ export class GameEngine {
       if (mob.alive) mob.meltTimer = R.melt.duration
     }
 
+    if (stats.rejuvenate && !this.hero.isDead) {
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.round(this.hero.maxHp * PASSIVE_TUNING.rejuvenateHealPct))
+    }
     soundEngine.playNova()
     this._addShake(0.3)
     this._spawnVfx({ type: 'reaction', reaction: rid, x, y, radius, color: def.color, duration: 0.55 })
@@ -2869,7 +2981,7 @@ export class GameEngine {
       this._applyStaggerDamage(mob, STATUS_RULES.chill.bossStagger * (mods.chillSlow ?? 1) * stats.staggerMult)
       this._spawnFloatingText('❄ 寒潮衝擊！', mob.x, mob.y - mob.radius - 4, '#88f0ff', 15, true, false, 'status')
     } else {
-      mob.frozenTimer = mob.affix ? STATUS_RULES.chill.freezeElite : STATUS_RULES.chill.freezeNormal
+      mob.frozenTimer = (mob.affix ? STATUS_RULES.chill.freezeElite : STATUS_RULES.chill.freezeNormal) * this._computeStats().chillFreezeMult
       mob.windupTimer = 0
       this.telegraphs = this.telegraphs.filter((t) => t.ownerId !== mob.id)
       mob.vx = 0
@@ -2890,7 +3002,7 @@ export class GameEngine {
     const targets = this.mobs
       .filter((m) => m.alive && m.id !== source.id && dist(source.x, source.y, m.x, m.y) <= R.shock.range)
       .sort((a, b) => dist(source.x, source.y, a.x, a.y) - dist(source.x, source.y, b.x, b.y))
-      .slice(0, sh.stacks + extra)
+      .slice(0, sh.stacks + extra + stats.conductorExtra)
     if (targets.length === 0) return
     source._shockCd = R.shock.interval
     soundEngine.playLightning()
@@ -2914,6 +3026,10 @@ export class GameEngine {
         color: '#6ceeff',
         guaranteedCrit: stats.dischargeCrit,
       })
+      // 導體: a discharge that lands on a burning / deeply chilled enemy completes the reaction
+      if (stats.conductor && t.alive && t.statuses && (t.statuses.burn || (t.statuses.chill && t.statuses.chill.stacks >= STATUS_RULES.shatter.minChill))) {
+        this._applyStatus(t, 'shock', 1, { record: false })
+      }
     }
   }
 
@@ -2930,7 +3046,7 @@ export class GameEngine {
       ? BA.brokenDmgTaken + shatterStacks * 0.25
       : mob.stunTimer > 0 ? 1.45 + shatterStacks * 0.25 : 1.0
     const staggeredMult = mob.staggeredTimer > 0 ? MOB_ATTACKS.hound.staggerDmgTaken : 1.0
-    let dmg = Math.max(1, Math.round(stats.atk * mult * markMult * meltMult * stunMult * staggeredMult))
+    let dmg = Math.max(1, Math.round(stats.atk * mult * stats.afkDmgMult * markMult * meltMult * stunMult * staggeredMult))
     if (mob.wardShield > 0) {
       const soak = Math.min(mob.wardShield, dmg)
       mob.wardShield -= soak
@@ -2997,6 +3113,7 @@ export class GameEngine {
     this.statsTotals.totalKills += 1
     this.stageKills += 1
     this._incrementQuest('slay_mobs', 1)
+    this._onDeathPassives(mob)
 
     // Execute Aspect: refund 0.9s off all skill CDs
     if (this._hasAspect('execute')) this._reduceSkillCooldowns(0.9)
@@ -3074,7 +3191,8 @@ export class GameEngine {
     // v4: zone materials go straight into the stash (explore only)
     if (this.stageModeId === 'explore') {
       const zone = this._getZone(this.activeZoneId)
-      const mats = rollKillMaterials(zone, mob.kind, Boolean(mob.affix), Math.random)
+      let mats = rollKillMaterials(zone, mob.kind, Boolean(mob.affix), Math.random)
+      if (this._passiveOn('scavenger')) mats = this._scaleMaterials(mats, PASSIVE_TUNING.scavengerMats)
       this._addMaterials(mats, { track: true, x: mob.x, y: mob.y })
       if (this.farmSession) {
         this.farmSession.kills += 1
@@ -3191,6 +3309,35 @@ export class GameEngine {
     }
   }
 
+  // 餘燼 (burn spreads on death) and 烙印 (mark jumps to the nearest enemy). Statuses are still on the corpse.
+  _onDeathPassives(mob) {
+    if (!mob.statuses || this.passives.every((p) => !p)) return
+    const stats = this._computeStats()
+    const burn = mob.statuses.burn
+    if (stats.ember && burn) {
+      for (const o of this.mobs) {
+        if (o.alive && o.id !== mob.id && dist(mob.x, mob.y, o.x, o.y) <= PASSIVE_TUNING.emberSpreadRadius + o.radius) {
+          this._applyStatus(o, 'burn', burn.stacks, { noReact: true, record: false })
+        }
+      }
+    }
+    if (stats.brand && mob.markTimer > 0) {
+      const next = this._findNearestMob(mob.x, mob.y, 60)
+      if (next && next.id !== mob.id) this._applyStatus(next, 'mark', 1, { record: false })
+    }
+  }
+
+  // Scales material counts by a multiplier with stochastic rounding (expected value = qty * mult).
+  _scaleMaterials(mats, mult) {
+    const out = {}
+    for (const [id, qty] of Object.entries(mats || {})) {
+      const v = qty * mult
+      const n = Math.floor(v) + (Math.random() < v - Math.floor(v) ? 1 : 0)
+      if (n > 0) out[id] = n
+    }
+    return out
+  }
+
   _dropRegularItem(mob) {
     const item = generateItem(this._getCurrentDropTier(), null, null, this._getBonusHighRarityRate(), this._getCurrentPreferredSetId())
     this.lootDrops.push({
@@ -3256,6 +3403,19 @@ export class GameEngine {
           _life: 1.5,
         })
       }
+    }
+
+    // 護盾轉化: absorbed damage becomes resonance (0.5 per 1% of max HP)
+    if (absorbed > 0 && stats.shieldConvert && this.hero.maxHp > 0) {
+      this._gainResonance((absorbed / this.hero.maxHp) * 100 * PASSIVE_TUNING.shieldConvertPerMaxHpPct)
+    }
+    // 不屈: a lethal hit leaves 1 HP and 1 s of invulnerability (60 s cooldown)
+    if (hpDmg > 0 && stats.undying && this._undyingCd <= 0 && this.hero.hp - hpDmg <= 0) {
+      hpDmg = Math.max(0, this.hero.hp - 1)
+      this._undyingCd = PASSIVE_TUNING.undyingCd
+      this.hero.iFrames = Math.max(this.hero.iFrames, PASSIVE_TUNING.undyingInvuln)
+      this._flashScreen('#ffd670', 0.3)
+      this._spawnFloatingText('♥ 不屈！', this.hero.x, this.hero.y - 6, '#ffd670', 17, true, true, 'status')
     }
 
     soundEngine.playPlayerHit(hpDmg === 0)
@@ -3516,6 +3676,7 @@ export class GameEngine {
     if (u.kind === 'level') return this.level >= u.value
     if (u.kind === 'boss') return Boolean(this.zoneProgress[u.value] && this.zoneProgress[u.value].cleared)
     if (u.kind === 'tower') return this.highestTowerFloor >= u.value
+    if (u.kind === 'slot') return this.coreSlotOpen
     return false
   }
 
@@ -3585,6 +3746,10 @@ export class GameEngine {
       this._notify('戰鬥中無法更換技能，請在據點或戰鬥間隔調整', '#ff7a95')
       return false
     }
+    if (this.coreTalent === 'lone_wolf' && SKILL_MAP[skillId].type === 'summon') {
+      this._notify(LOADOUT_TEXT.loneWolfBlocksSummon, '#ff7a95')
+      return false
+    }
     if (this.loadout[slot] === skillId) return true
     this._syncSkillCooldowns()
     const from = this.loadout.indexOf(skillId)
@@ -3598,6 +3763,7 @@ export class GameEngine {
       this.cooldowns[String(slot + 1)] = this.skillCooldowns[skillId] || 0
     }
     this._syncSkillCooldowns()
+    this._syncActivePreset()
     soundEngine.playEquip()
     this._notify(`${SKILL_MAP[skillId].name} 已裝備到技能 ${slot + 1}`, SKILL_MAP[skillId].color)
     this._saveState()
@@ -3641,6 +3807,7 @@ export class GameEngine {
     unlocked.push(runeId)
     this.unlockedRunes[k] = unlocked
     this.skillRunes[k] = runeId
+    this._syncActivePreset()
 
     const sk = SKILL_MAP[k]
     soundEngine.playBlessing()
@@ -3664,6 +3831,7 @@ export class GameEngine {
     }
 
     this.skillRunes[k] = runeId
+    this._syncActivePreset()
     const sk = SKILL_MAP[k]
     soundEngine.playEquip()
     this._notify(`${sk ? sk.name : '技能'}符文切換：【${runeDef.name}】`, runeDef.color)
@@ -3709,6 +3877,264 @@ export class GameEngine {
     this.skillPoints += spent
     soundEngine.playBlessing()
     this._notify(`技能洗點完成！已返還 ${spent} 點技能點`, '#c47dff')
+    this._saveState()
+    return true
+  }
+
+  // ==================== PASSIVES, CORE TALENTS & PRESETS (v6 phase B wave 2) ====================
+
+  _refuse(text) {
+    this._notify(text, '#ff7a95')
+    return false
+  }
+
+  // { unlocked, canUnlock, lockReason (string or null), equippedSlot (0..2 or -1) }
+  getPassiveState(id) {
+    const def = PASSIVE_MAP[id]
+    if (!def) return null
+    const unlocked = Boolean(this.unlockedPassives[id])
+    const met = this._skillUnlockMet(def)
+    const cost = def.unlockCost
+    const affordable = this.skillPoints >= cost.sp && this.gold >= cost.gold
+    let lockReason = null
+    if (!unlocked) {
+      if (!met) lockReason = `解鎖條件：${def.unlock.label}`
+      else if (!affordable) lockReason = `需要 ${cost.sp} 技能點與 ${cost.gold} 星幣`
+    }
+    return { unlocked, canUnlock: !unlocked && met && affordable, lockReason, equippedSlot: this.passives.indexOf(id) }
+  }
+
+  // { unlocked, canUnlock, lockReason, equipped }
+  getCoreState(id) {
+    const def = CORE_TALENT_MAP[id]
+    if (!def) return null
+    const unlocked = Boolean(this.unlockedCoreTalents[id])
+    const met = this._skillUnlockMet(def)
+    const cost = def.unlockCost
+    const affordable = this.skillPoints >= cost.sp && this.gold >= cost.gold
+    let lockReason = null
+    if (!unlocked) {
+      if (!met) lockReason = `解鎖條件：${def.unlock.label}`
+      else if (!affordable) lockReason = `需要 ${cost.sp} 技能點與 ${cost.gold} 星幣`
+    }
+    return { unlocked, canUnlock: !unlocked && met && affordable, lockReason, equipped: this.coreTalent === id }
+  }
+
+  _unlockWithCost(def, label, onDone) {
+    if (!this._skillUnlockMet(def)) return this._refuse(`尚未達成解鎖條件：${def.unlock.label}`)
+    const cost = def.unlockCost
+    if (this.skillPoints < cost.sp) return this._refuse(`技能點數不足（需要 ${cost.sp} 點）`)
+    if (this.gold < cost.gold) return this._refuse(`星幣不足（需要 ${cost.gold} 星幣）`)
+    this.skillPoints -= cost.sp
+    this.gold -= cost.gold
+    onDone()
+    soundEngine.playBlessing()
+    this._notify(`已解鎖${label}【${def.name}】！`, '#ffd870')
+    this._saveState()
+    return true
+  }
+
+  // 2 SP + gold once the condition (level / zone boss first clear / tower floor) is met. False when refused.
+  unlockPassive(id) {
+    soundEngine.unlock()
+    const def = PASSIVE_MAP[id]
+    if (!def || this.unlockedPassives[id]) return false
+    return this._unlockWithCost(def, '被動', () => {
+      this.unlockedPassives[id] = true
+    })
+  }
+
+  unlockCoreTalent(id) {
+    soundEngine.unlock()
+    const def = CORE_TALENT_MAP[id]
+    if (!def || this.unlockedCoreTalents[id]) return false
+    return this._unlockWithCost(def, '核心天賦', () => {
+      this.unlockedCoreTalents[id] = true
+    })
+  }
+
+  // Common tail of every loadout edit: mirror into the active preset, refresh max HP (core talents), save.
+  _afterLoadoutEdit() {
+    this._syncActivePreset()
+    this._recomputeMaxHp(false)
+    this._saveState()
+  }
+
+  // Puts a passive into slot 0..2, or empties the slot with id = null. A passive already in another slot
+  // swaps places. Refused during combat waves. Returns false (with a notification) on refusal.
+  equipPassive(slotIndex, id) {
+    soundEngine.unlock()
+    const slot = Number(slotIndex)
+    if (!Number.isInteger(slot) || slot < 0 || slot >= PASSIVE_SLOT_COUNT) return false
+    const clearing = id === null || id === undefined || id === ''
+    if (!clearing) {
+      if (!PASSIVE_MAP[id]) return false
+      if (!this.unlockedPassives[id]) return this._refuse(LOADOUT_TEXT.passiveLocked)
+    }
+    if (!this._canEditLoadout()) return this._refuse(LOADOUT_TEXT.inCombat)
+    if (clearing) {
+      if (!this.passives[slot]) return true
+      this.passives[slot] = null
+    } else {
+      if (this.passives[slot] === id) return true
+      const from = this.passives.indexOf(id)
+      if (from >= 0) [this.passives[slot], this.passives[from]] = [this.passives[from], this.passives[slot]]
+      else this.passives[slot] = id
+      this._notify(`${PASSIVE_MAP[id].name} 已裝備到被動 ${slot + 1}`, '#8cf5c8')
+    }
+    soundEngine.playEquip()
+    this._afterLoadoutEdit()
+    return true
+  }
+
+  // Equips the core talent (null = unequip). Needs the slot to be open; 孤狼 refuses while a summon-type
+  // skill is in the loadout.
+  equipCoreTalent(id) {
+    soundEngine.unlock()
+    const clearing = id === null || id === undefined || id === ''
+    if (!clearing) {
+      if (!CORE_TALENT_MAP[id]) return false
+      if (!this.unlockedCoreTalents[id]) return this._refuse(LOADOUT_TEXT.coreLocked)
+      if (!this.coreSlotOpen) return this._refuse(LOADOUT_TEXT.coreSlotClosed)
+    }
+    if (!this._canEditLoadout()) return this._refuse(LOADOUT_TEXT.inCombat)
+    if (clearing) {
+      if (!this.coreTalent) return true
+      this.coreTalent = null
+    } else {
+      if (this.coreTalent === id) return true
+      if (id === 'lone_wolf' && hasSummonSkill(this.loadout)) return this._refuse(LOADOUT_TEXT.loneWolfNeedsNoSummon)
+      this.coreTalent = id
+      this._notify(`核心天賦：【${CORE_TALENT_MAP[id].name}】`, '#ffd870')
+    }
+    soundEngine.playEquip()
+    this._afterLoadoutEdit()
+    return true
+  }
+
+  // ---- presets: up to 3 full configurations (loadout, runes, passives, core talent) ----
+
+  // The live config is the source of truth; the active preset just mirrors it.
+  _syncActivePreset() {
+    const p = this.presets.find((x) => x.id === this.activePresetId)
+    if (!p) return
+    p.loadout = [...this.loadout]
+    p.skillRunes = { ...this.skillRunes }
+    p.passives = [...this.passives]
+    p.coreTalent = this.coreTalent
+  }
+
+  // Loads a preset into the live config (ignores the combat rule: callers check it). Anything no longer
+  // valid (locked, duplicate, lone_wolf + summon) falls back instead of corrupting the loadout.
+  _applyPresetConfig(preset) {
+    this._syncSkillCooldowns()
+    const ids = Array.isArray(preset.loadout) ? preset.loadout.slice(0, 5) : []
+    const ok = ids.length === 5 && new Set(ids).size === 5 && ids.every((id) => SKILL_MAP[id] && this.unlockedSkills[id])
+    if (ok) {
+      this.loadout = [...ids]
+      for (let i = 0; i < 5; i++) this.cooldowns[String(i + 1)] = this.skillCooldowns[this.loadout[i]] || 0
+      this._syncSkillCooldowns()
+    }
+    for (const def of SKILL_LIBRARY) {
+      const r = preset.skillRunes && preset.skillRunes[def.id]
+      this.skillRunes[def.id] = (this.unlockedRunes[def.id] || ['default']).includes(r) ? r : 'default'
+    }
+    const seen = new Set()
+    this.passives = Array.from({ length: PASSIVE_SLOT_COUNT }, (_, i) => {
+      const pid = Array.isArray(preset.passives) ? preset.passives[i] : null
+      if (!PASSIVE_MAP[pid] || !this.unlockedPassives[pid] || seen.has(pid)) return null
+      seen.add(pid)
+      return pid
+    })
+    let core = CORE_TALENT_MAP[preset.coreTalent] && this.unlockedCoreTalents[preset.coreTalent] ? preset.coreTalent : null
+    if (core === 'lone_wolf' && hasSummonSkill(this.loadout)) core = null
+    this.coreTalent = core
+    this._recomputeMaxHp(false)
+    this._syncActivePreset()
+  }
+
+  // Entering an explore zone ('explore') or a zone boss / tower / trial ('combat') switches to the preset
+  // carrying that mark. Silent no-op when none does or it is already active.
+  _autoApplyPreset(mode) {
+    const p = this.presets.find((x) => x.autoApply === mode)
+    if (!p || p.id === this.activePresetId) return false
+    this._syncActivePreset()
+    this.activePresetId = p.id
+    this._applyPresetConfig(p)
+    this._notify(`已自動套用配置「${p.name}」`, '#8cf5c8')
+    return true
+  }
+
+  selectPreset(id) {
+    soundEngine.unlock()
+    const p = this.presets.find((x) => x.id === id)
+    if (!p) return this._refuse(LOADOUT_TEXT.presetMissing)
+    if (!this._canEditLoadout()) return this._refuse(LOADOUT_TEXT.inCombat)
+    if (id === this.activePresetId) return true
+    this._syncActivePreset()
+    this.activePresetId = id
+    this._applyPresetConfig(p)
+    soundEngine.playEquip()
+    this._notify(`已切換配置：${p.name}`, '#8cf5c8')
+    this._saveState()
+    return true
+  }
+
+  // Allowed during combat (does not touch the live config). Names are trimmed to PRESET_NAME_MAX characters.
+  renamePreset(id, name) {
+    const p = this.presets.find((x) => x.id === id)
+    if (!p) return this._refuse(LOADOUT_TEXT.presetMissing)
+    const clean = Array.from(String(name ?? '').trim()).slice(0, PRESET_NAME_MAX).join('')
+    if (!clean) return this._refuse(LOADOUT_TEXT.presetBadName)
+    p.name = clean
+    this._saveState()
+    return true
+  }
+
+  // mode: 'explore' | 'combat' | null. A mode lives on one preset only: setting it clears it elsewhere.
+  // Allowed during combat.
+  setPresetAutoApply(id, mode) {
+    const p = this.presets.find((x) => x.id === id)
+    if (!p) return this._refuse(LOADOUT_TEXT.presetMissing)
+    const m = mode === 'explore' || mode === 'combat' ? mode : null
+    if (m) for (const other of this.presets) if (other.autoApply === m) other.autoApply = null
+    p.autoApply = m
+    this._saveState()
+    return true
+  }
+
+  // New preset = copy of the active one (no auto-apply mark); it becomes the active preset.
+  createPreset(name) {
+    soundEngine.unlock()
+    if (this.presets.length >= MAX_PRESETS) return this._refuse(LOADOUT_TEXT.presetMax)
+    if (!this._canEditLoadout()) return this._refuse(LOADOUT_TEXT.inCombat)
+    this._syncActivePreset()
+    let n = 1
+    while (this.presets.some((x) => x.id === `p${n}`)) n += 1
+    const clean = Array.from(String(name ?? '').trim()).slice(0, PRESET_NAME_MAX).join('') || `配置 ${this.presets.length + 1}`
+    const preset = makePreset(`p${n}`, clean, null, { loadout: this.loadout, skillRunes: this.skillRunes, passives: this.passives, coreTalent: this.coreTalent })
+    this.presets.push(preset)
+    this.activePresetId = preset.id
+    soundEngine.playEquip()
+    this._notify(`已建立配置「${clean}」`, '#8cf5c8')
+    this._saveState()
+    return true
+  }
+
+  // Never the last one. Deleting the active preset switches to the first remaining one.
+  deletePreset(id) {
+    soundEngine.unlock()
+    const idx = this.presets.findIndex((x) => x.id === id)
+    if (idx < 0) return this._refuse(LOADOUT_TEXT.presetMissing)
+    if (this.presets.length <= 1) return this._refuse(LOADOUT_TEXT.presetLast)
+    if (!this._canEditLoadout()) return this._refuse(LOADOUT_TEXT.inCombat)
+    this._syncActivePreset()
+    const [removed] = this.presets.splice(idx, 1)
+    if (removed.id === this.activePresetId) {
+      this.activePresetId = this.presets[0].id
+      this._applyPresetConfig(this.presets[0])
+    }
+    this._notify(`已刪除配置「${removed.name}」`, '#c4bddb')
     this._saveState()
     return true
   }
@@ -4407,6 +4833,7 @@ export class GameEngine {
       this._critBuffTimer = 4.0
       this._reduceSkillCooldowns(1.4)
       this.statsTotals.perfectDodges += 1
+      if (this._hasPassive('perfectionist')) this._perfectTimer = PASSIVE_TUNING.perfectionistDuration
       this._incrementQuest('perfect_dodge', 1)
 
       soundEngine.playPerfectDodge()
@@ -5244,6 +5671,7 @@ export class GameEngine {
     const st = this._parryState
     if (st && !st.success) {
       st.success = true
+      if (this._hasPassive('perfectionist')) this._perfectTimer = PASSIVE_TUNING.perfectionistDuration
       let victim = attackerId ? this.mobs.find((m) => m.id === attackerId && m.alive) : null
       if (!victim) victim = this._findNearestMob(this.hero.x, this.hero.y, 60)
       this._gainResonance(15)
@@ -5335,9 +5763,11 @@ export class GameEngine {
       this._notify('據點為安全區，請先出擊戰鬥！', '#ffd670')
       return false
     }
-    if (this.hero.isDead || this.resonance < 100 || this.cooldowns.ult > 0) return false
+    const ultCost = this._ultCost()
+    const coreUlt = this.coreTalent === 'resonance_core' // 共鳴核心: 60% power for every 50 resonance
+    if (this.hero.isDead || this.resonance < ultCost || this.cooldowns.ult > 0) return false
 
-    this.resonance = 0
+    this.resonance = coreUlt ? Math.max(0, this.resonance - ultCost) : 0
     this.cooldowns.ult = EXTRA_SKILLS.ult.cd
     this.hero.iFrames = Math.max(this.hero.iFrames, 1.0)
     this.hero.action = 'ult'
@@ -5371,6 +5801,7 @@ export class GameEngine {
         delay: i * 0.11,
         x: clamp(px, WORLD_BOUNDS.minX + 3, WORLD_BOUNDS.maxX - 3),
         y: clamp(py, WORLD_BOUNDS.minY + 3, WORLD_BOUNDS.maxY - 3),
+        power: coreUlt ? CORE_TUNING.resonanceCorePower : 1,
       })
     }
 
@@ -5567,7 +5998,12 @@ export class GameEngine {
     }
 
     // Chrono Haste ticks skill CDs at 1.75x!
-    const cdTickRate = this._chronoTimer > 0 ? 1.75 : 1.0
+    let cdTickRate = this._chronoTimer > 0 ? 1.75 : 1.0
+    if (this._perfectTimer > 0) {
+      cdTickRate += PASSIVE_TUNING.perfectionistCdRate - 1 // 完美主義: cooldowns run at 2x (stacks additively with chrono haste)
+      this._perfectTimer = Math.max(0, this._perfectTimer - dt)
+    }
+    if (this._undyingCd > 0) this._undyingCd = Math.max(0, this._undyingCd - dt)
     for (const key of Object.keys(this.cooldowns)) {
       if (this.cooldowns[key] > 0) {
         this.cooldowns[key] = Math.max(0, this.cooldowns[key] - dt * cdTickRate)
@@ -5765,7 +6201,7 @@ export class GameEngine {
         this._addShake(0.35)
         for (const mob of this.mobs) {
           if (mob.alive && dist(s.x, s.y, mob.x, mob.y) <= 10.5 + mob.radius) {
-            this._damageMob(mob, 0.72 * ultBonus, { isSkill: true, staggerDmg: 18, color: '#ffd670', isUlt: true, srcX: s.x, srcY: s.y })
+            this._damageMob(mob, 0.72 * ultBonus * (s.power ?? 1), { isSkill: true, staggerDmg: 18, color: '#ffd670', isUlt: true, srcX: s.x, srcY: s.y })
           }
         }
       }
@@ -6104,7 +6540,7 @@ export class GameEngine {
     const countWithin = (r) => alive.filter((m) => dist(hero.x, hero.y, m.x, m.y) <= r + m.radius).length
     const strong = target.kind === 'boss' || Boolean(target.affix) || target.kind === 'guardian' || target.kind === 'warden'
 
-    if (this.resonance >= 100 && this.cooldowns.ult <= 0) {
+    if (this.resonance >= this._ultCost() && this.cooldowns.ult <= 0) {
       this.castUltimate()
       return
     }
@@ -7288,7 +7724,7 @@ export class GameEngine {
       if (this.stageModeId === 'explore') {
         if (aliveCount === 0) {
           this.waveState = 'transition'
-          this._waveTimer = 1.8
+          this._waveTimer = 1.8 * (this._passiveOn('automation') ? PASSIVE_TUNING.automationWaveDelay : 1)
           const nextW = this.wave + 1
           this._setBanner(
             `第 ${this.wave} 波肅清！`,
@@ -7540,6 +7976,9 @@ export class GameEngine {
     if (this._furyShrineTimer > 0) {
       activeBuffs.push({ id: 'fury_shrine', label: '狂暴星柱', timer: Number(this._furyShrineTimer.toFixed(1)), color: '#ff945e' })
     }
+    if (this._perfectTimer > 0) {
+      activeBuffs.push({ id: 'perfectionist', label: '完美主義 (冷卻 2x)', timer: Number(this._perfectTimer.toFixed(1)), color: '#ffe08a' })
+    }
     if (this._isHeroInSanctuary()) {
       activeBuffs.push({ id: 'sanctuary', label: `星靈聖域 +${Math.round(SKILL_TUNING.sanctuaryAtk * 100)}%攻`, timer: 1.0, color: '#8cf5c8' })
     }
@@ -7624,6 +8063,8 @@ export class GameEngine {
         shield: this.hero.shield,
         maxShield: this.hero.maxShield,
         resonance: Math.round(this.resonance),
+        ultCost: this._ultCost(),
+        undyingCd: Number((this._undyingCd || 0).toFixed(1)),
         whirlTimer: Number((this.hero.whirlTimer || 0).toFixed(2)),
         parryTimer: Number((this.hero.parryTimer || 0).toFixed(2)),
         isDead: this.hero.isDead,
@@ -7640,6 +8081,17 @@ export class GameEngine {
       loadout: [...this.loadout],
       skills: skillsState,
       canEditLoadout: this._canEditLoadout(),
+      // v6 phase B wave 2
+      passives: [...this.passives],
+      coreTalent: this.coreTalent,
+      coreSlotOpen: this.coreSlotOpen,
+      coreSlotRule: CORE_SLOT_RULE.label,
+      passiveState: Object.fromEntries(PASSIVE_LIBRARY.map((d) => [d.id, this.getPassiveState(d.id)])),
+      coreState: Object.fromEntries(CORE_TALENTS.map((d) => [d.id, this.getCoreState(d.id)])),
+      presets: this.presets.map((pr) => ({ ...pr, loadout: [...pr.loadout], skillRunes: { ...pr.skillRunes }, passives: [...pr.passives] })),
+      activePresetId: this.activePresetId,
+      maxPresets: MAX_PRESETS,
+      ultCost: this._ultCost(),
       skillLevels: { ...this.skillLevels },
       skillRunes: { ...this.skillRunes },
       unlockedRunes: unlockedRunesCopy,

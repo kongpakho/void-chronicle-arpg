@@ -1,6 +1,9 @@
 import React, { useState } from 'react'
 import { ECONOMY, EXTRA_SKILLS } from '../game/constants.js'
 import { StatusGlossary, StatusTag } from './StatusUI.jsx'
+import PresetBar from './PresetBar.jsx'
+import PassivesSection from './PassivesSection.jsx'
+import { LONE_WOLF_ID, useActionNote } from './passiveData.js'
 import {
   SKILL_BY_ID,
   SKILL_LIST,
@@ -44,7 +47,7 @@ function MouseTag({ skill }) {
 }
 
 /** Detail block shown inside the selected library card. */
-function SkillDetail({ skill, st, hud, engine, onSyncHud, loadout, canEdit, gold, cores }) {
+function SkillDetail({ skill, st, hud, engine, onSyncHud, loadout, canEdit, gold, cores, loneBlocked }) {
   const sp = hud.skillPoints ?? 0
   const level = st.level
   const runes = getSkillRunes(skill.id)
@@ -96,13 +99,13 @@ function SkillDetail({ skill, st, hud, engine, onSyncHud, loadout, canEdit, gold
               {maxed ? '已滿級' : `升級技能 Lv.${level} → ${level + 1}（-1 技能點）`}
             </button>
             <div className="skill-equip-row" role="group" aria-label="裝備到配置格">
-              <small>裝備到</small>
+              <small>{loneBlocked ? '🐺 孤狼：無法裝備召喚技能' : '裝備到'}</small>
               {SLOT_KEYS.map((key, i) => (
                 <button
                   key={key}
                   type="button"
                   className={`skill-equip-btn ${loadout[i] === skill.id ? 'on' : ''}`}
-                  disabled={!canEdit || loadout[i] === skill.id}
+                  disabled={!canEdit || loneBlocked || loadout[i] === skill.id}
                   title={loadout[i] === skill.id ? `已在格 ${key}` : `裝備到格 ${key}`}
                   onClick={() => {
                     engine.equipSkill?.(i, skill.id)
@@ -197,10 +200,13 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
   const gold = hud.gold ?? 0
   const cores = hud.cores ?? 0
 
+  const [equipNote, runEquip] = useActionNote(engine, onSyncHud)
+  const loneWolf = hud.coreTalent === LONE_WOLF_ID
+  const isLoneBlocked = (skill) => loneWolf && skill.type === 'summon'
+
   const equip = (slotIndex, id) => {
-    engine.equipSkill?.(slotIndex, id)
     setPending(null)
-    onSyncHud()
+    runEquip(() => engine.equipSkill?.(slotIndex, id), '無法裝備技能')
   }
 
   const onSlotClick = (i) => {
@@ -229,7 +235,8 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
   }
 
   const onCardClick = (skill, st) => {
-    if (canEdit && st.unlocked && pending?.kind === 'slot') {
+    const blocked = isLoneBlocked(skill)
+    if (canEdit && st.unlocked && !blocked && pending?.kind === 'slot') {
       equip(pending.index, skill.id)
       setSelectedId(skill.id)
       return
@@ -240,7 +247,7 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
       return
     }
     setSelectedId(skill.id)
-    setPending(canEdit && st.unlocked ? { kind: 'skill', id: skill.id } : null)
+    setPending(canEdit && st.unlocked && !blocked ? { kind: 'skill', id: skill.id } : null)
   }
 
   let hint = '點選配置格，再點選技能即可裝備（反之亦可）；已在其他格的技能會與該格互換。'
@@ -258,6 +265,7 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
 
   return (
     <div className="skills-sheet-list skills-panel">
+      <PresetBar hud={hud} engine={engine} onSyncHud={onSyncHud} />
       <div className="trainer-header-bar">
         <div className="trainer-resources">
           <span>
@@ -315,7 +323,11 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
           })}
         </div>
         <p className={`loadout-hint ${canEdit ? '' : 'warn'}`}>{hint}</p>
+        {equipNote && <p className="passive-note warn">{equipNote}</p>}
       </section>
+
+      {/* ---------------- Passives + core talent ---------------- */}
+      <PassivesSection hud={hud} engine={engine} onSyncHud={onSyncHud} />
 
       {/* ---------------- Library ---------------- */}
       <section className="skill-library" aria-label="技能庫">
@@ -335,12 +347,13 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
                   const selected = selectedId === skill.id
                   const armed = pending?.kind === 'skill' && pending.id === skill.id
                   const equipped = st.equippedSlot != null && st.equippedSlot >= 0
+                  const loneBlocked = isLoneBlocked(skill)
                   return (
                     <div
                       key={skill.id}
                       className={`skill-lib-card ${st.unlocked ? '' : 'locked'} ${selected ? 'selected' : ''} ${
                         armed ? 'armed' : ''
-                      } ${equipped ? 'equipped' : ''}`}
+                      } ${equipped ? 'equipped' : ''} ${loneBlocked ? 'lone-blocked' : ''}`}
                       style={{ '--skill': skill.color }}
                     >
                       <button
@@ -362,6 +375,7 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
                             <MouseTag skill={skill} />
                           </span>
                           <SkillStatusTags skill={skill} />
+                          {loneBlocked && <span className="lone-blocked-hint">🐺 孤狼生效中：無法裝備召喚技能</span>}
                         </span>
                       </button>
 
@@ -395,6 +409,7 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
                           canEdit={canEdit}
                           gold={gold}
                           cores={cores}
+                          loneBlocked={loneBlocked}
                         />
                       )}
                     </div>

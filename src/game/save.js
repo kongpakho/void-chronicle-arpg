@@ -1,13 +1,20 @@
 // Save / load / migration. v4 adds materials, zone progression and AFK state;
-// v5 (skills v6 phase B) moves skills / runes to skill ids and adds the 5-slot loadout.
+// v5 (skills v6 phase B) moves skills / runes to skill ids and adds the 5-slot loadout, passives, core talent
+// and loadout presets (all optional fields: v5 saves written before wave 2 get them built on load).
 import {
+  CORE_TALENT_MAP,
   DEFAULT_LOADOUT,
+  DEFAULT_PRESETS,
   EQUIP_SLOTS,
   EXPLORE_ZONES,
   GUILD_BUFFS,
   INITIAL_QUESTS,
   LEGACY_SKILL_KEYS,
   MATERIALS,
+  MAX_PRESETS,
+  PASSIVE_MAP,
+  PASSIVE_SLOT_COUNT,
+  PRESET_NAME_MAX,
   PROMOTED_RUNES,
   SHOP_ITEMS,
   SKILL_LIBRARY,
@@ -47,6 +54,72 @@ export function defaultZoneProgress() {
   return out
 }
 
+// ---------------------------------------------------------------------------
+// Loadout presets (pure helpers; the engine owns the live copy)
+// preset = { id, name, autoApply: 'explore' | 'combat' | null, loadout[5], skillRunes{}, passives[3], coreTalent }
+// ---------------------------------------------------------------------------
+
+export function makePreset(id, name, autoApply, cfg) {
+  return {
+    id,
+    name,
+    autoApply: autoApply === 'explore' || autoApply === 'combat' ? autoApply : null,
+    loadout: [...cfg.loadout],
+    skillRunes: { ...cfg.skillRunes },
+    passives: Array.from({ length: PASSIVE_SLOT_COUNT }, (_, i) => (cfg.passives && cfg.passives[i]) || null),
+    coreTalent: cfg.coreTalent || null,
+  }
+}
+
+// The two starting presets (掛機 = explore, 討伐 = combat), both copies of cfg.
+export function buildDefaultPresets(cfg) {
+  return DEFAULT_PRESETS.map((d, i) => makePreset(`p${i + 1}`, d.name, d.autoApply, cfg))
+}
+
+export function hasSummonSkill(loadout) {
+  return loadout.some((id) => SKILL_MAP[id] && SKILL_MAP[id].type === 'summon')
+}
+
+/**
+ * Validates presets read from a save. Returns the cleaned list, or null when nothing usable was saved.
+ * ctx: { unlockedSkills, unlockedRunes, unlockedPassives, unlockedCore, fallback: { loadout, skillRunes } }
+ */
+export function normalizePresets(raw, ctx) {
+  if (!Array.isArray(raw)) return null
+  const out = []
+  const usedIds = new Set()
+  const usedMarks = new Set()
+  for (const r of raw) {
+    if (out.length >= MAX_PRESETS) break
+    if (!r || typeof r !== 'object') continue
+    let id = typeof r.id === 'string' && r.id && !usedIds.has(r.id) ? r.id : null
+    for (let n = 1; !id; n++) if (!usedIds.has(`p${n}`)) id = `p${n}`
+    usedIds.add(id)
+    const name = (typeof r.name === 'string' ? r.name.trim() : '').slice(0, PRESET_NAME_MAX) || `配置 ${out.length + 1}`
+    const mark = (r.autoApply === 'explore' || r.autoApply === 'combat') && !usedMarks.has(r.autoApply) ? r.autoApply : null
+    if (mark) usedMarks.add(mark)
+    const ids = Array.isArray(r.loadout) ? r.loadout.slice(0, 5) : []
+    const loadoutOk = ids.length === 5 && ids.every((x) => SKILL_MAP[x] && ctx.unlockedSkills[x]) && new Set(ids).size === 5
+    const loadout = loadoutOk ? ids : [...ctx.fallback.loadout]
+    const skillRunes = {}
+    for (const def of SKILL_LIBRARY) {
+      const cand = r.skillRunes && r.skillRunes[def.id]
+      skillRunes[def.id] = (ctx.unlockedRunes[def.id] || ['default']).includes(cand) ? cand : 'default'
+    }
+    const seen = new Set()
+    const passives = Array.from({ length: PASSIVE_SLOT_COUNT }, (_, i) => {
+      const pid = Array.isArray(r.passives) ? r.passives[i] : null
+      if (!PASSIVE_MAP[pid] || !ctx.unlockedPassives[pid] || seen.has(pid)) return null
+      seen.add(pid)
+      return pid
+    })
+    let coreTalent = CORE_TALENT_MAP[r.coreTalent] && ctx.unlockedCore[r.coreTalent] ? r.coreTalent : null
+    if (coreTalent === 'lone_wolf' && hasSummonSkill(loadout)) coreTalent = null
+    out.push({ id, name, autoApply: mark, loadout: [...loadout], skillRunes, passives, coreTalent })
+  }
+  return out.length > 0 ? out : null
+}
+
 export function migrateV3toV4(data) {
   return {
     ...data,
@@ -63,8 +136,8 @@ export function migrateV3toV4(data) {
 
 // v4 -> v5 (skills v6 phase B, SKILLS_V6.md §8 / §14 B6). Keys '1'..'5' become skill ids, the old runes
 // that were promoted to skills unlock those skills, and the loadout is the 5 original skills in their
-// original keys. SP, gold, cores and every unlock are kept. Loadout presets are created by the engine
-// (wave 2) from the migrated config when the save has none.
+// original keys. SP, gold, cores and every unlock are kept. The two starting presets are built from the
+// migrated config (the engine also builds them on load for v5 saves that predate presets).
 export function migrateV4toV5(data) {
   const oldLevels = data.skillLevels && typeof data.skillLevels === 'object' ? data.skillLevels : {}
   const oldRunes = data.skillRunes && typeof data.skillRunes === 'object' ? data.skillRunes : {}
@@ -91,14 +164,21 @@ export function migrateV4toV5(data) {
     else if (unlockedRunes[sid].includes(equipped)) skillRunes[sid] = equipped
   }
 
+  const loadout = [...DEFAULT_LOADOUT]
   return {
     ...data,
     version: 5,
-    loadout: [...DEFAULT_LOADOUT],
+    loadout,
     unlockedSkills,
     skillLevels,
     skillRunes,
     unlockedRunes,
+    // wave 2: no passives yet; the two starting presets are built from the migrated config
+    unlockedPassives: {},
+    passives: Array(PASSIVE_SLOT_COUNT).fill(null),
+    coreTalent: null,
+    presets: buildDefaultPresets({ loadout, skillRunes, passives: [], coreTalent: null }),
+    activePresetId: 'p1',
     _migratedFromV4: true,
   }
 }
@@ -165,6 +245,7 @@ export function clearSave(storage = getStorage()) {
 }
 
 export function buildSavePayload(engine) {
+  if (typeof engine._syncActivePreset === 'function') engine._syncActivePreset()
   return {
     level: engine.level,
     exp: engine.exp,
@@ -188,6 +269,13 @@ export function buildSavePayload(engine) {
     skillLevels: engine.skillLevels,
     skillRunes: engine.skillRunes,
     unlockedRunes: engine.unlockedRunes,
+    // skills v6 wave 2
+    unlockedPassives: engine.unlockedPassives,
+    unlockedCoreTalents: engine.unlockedCoreTalents,
+    passives: engine.passives,
+    coreTalent: engine.coreTalent,
+    presets: engine.presets,
+    activePresetId: engine.activePresetId,
     guildBuffLevels: engine.guildBuffLevels,
     quests: engine.quests,
     statsTotals: engine.statsTotals,
@@ -293,6 +381,45 @@ export function applySaveData(engine, data) {
       engine.skillRunes[k] = (engine.unlockedRunes[k] || ['default']).includes(candidate) ? candidate : 'default'
     }
   }
+
+  // ---- skills v6 wave 2: passives, core talent, presets ----
+  if (data.unlockedPassives && typeof data.unlockedPassives === 'object') {
+    for (const id of Object.keys(PASSIVE_MAP)) {
+      if (data.unlockedPassives[id]) engine.unlockedPassives[id] = true
+    }
+  }
+  if (Array.isArray(data.passives)) {
+    const seen = new Set()
+    engine.passives = Array.from({ length: PASSIVE_SLOT_COUNT }, (_, i) => {
+      const id = data.passives[i]
+      if (!PASSIVE_MAP[id] || !engine.unlockedPassives[id] || seen.has(id)) return null
+      seen.add(id)
+      return id
+    })
+  }
+  if (data.unlockedCoreTalents && typeof data.unlockedCoreTalents === 'object') {
+    for (const id of Object.keys(CORE_TALENT_MAP)) {
+      if (data.unlockedCoreTalents[id]) engine.unlockedCoreTalents[id] = true
+    }
+  }
+  if (CORE_TALENT_MAP[data.coreTalent] && engine.unlockedCoreTalents[data.coreTalent]) {
+    engine.coreTalent = data.coreTalent
+  }
+  // lone_wolf never coexists with a summon-type skill: drop the talent (it stays unlocked)
+  if (engine.coreTalent === 'lone_wolf' && hasSummonSkill(engine.loadout)) engine.coreTalent = null
+
+  const cfg = { loadout: engine.loadout, skillRunes: engine.skillRunes, passives: engine.passives, coreTalent: engine.coreTalent }
+  const presets = normalizePresets(data.presets, {
+    unlockedSkills: engine.unlockedSkills,
+    unlockedRunes: engine.unlockedRunes,
+    unlockedPassives: engine.unlockedPassives,
+    unlockedCore: engine.unlockedCoreTalents,
+    fallback: cfg,
+  })
+  engine.presets = presets || buildDefaultPresets(cfg)
+  engine.activePresetId = engine.presets.some((pr) => pr.id === data.activePresetId) ? data.activePresetId : engine.presets[0].id
+  // the live config is the source of truth: the active preset mirrors it
+  engine._syncActivePreset()
 
   if (data.guildBuffLevels && typeof data.guildBuffLevels === 'object') {
     for (const def of GUILD_BUFFS) {

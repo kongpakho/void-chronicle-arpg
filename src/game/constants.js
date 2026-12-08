@@ -732,6 +732,190 @@ export const SKILL_RUNES = {
   blood_fury: [DEFAULT_RUNE('blood_fury', '狂戰獻祭', '血怒超載', '攻擊 +24%、暴擊傷害 +35%、吸血 9%。', '獻祭 18% 當前生命且防禦 -25%。')],
 }
 
+// ============================================================================
+// SKILLS v6 (phase B wave 2): passives, core talents, loadout presets (SKILLS_V6.md §5.5)
+// ============================================================================
+export const PASSIVE_SLOT_COUNT = 3
+export const MAX_PRESETS = 3
+export const PRESET_NAME_MAX = 8
+// The core talent slot opens at this character level or after clearing this zone's boss (whichever comes first).
+export const CORE_SLOT_RULE = { level: 10, zoneId: 'frontier_azure', label: 'Lv.10 或第 2 區頭目首殺' }
+// New saves start with these two presets (identical contents); autoApply: 'explore' | 'combat'
+export const DEFAULT_PRESETS = [
+  { name: '掛機', autoApply: 'explore' },
+  { name: '討伐', autoApply: 'combat' },
+]
+export const PRESET_AUTO_LABELS = { explore: '探索區自動套用', combat: '討伐戰 / 高塔 / 試煉自動套用' }
+
+// Numbers behind the passives and core talents (the engine and idle.js read these; tests may tweak them).
+export const PASSIVE_TUNING = {
+  emberBurnCap: 2,
+  emberSpreadRadius: 8,
+  permafrostFreezeAt: 4,
+  permafrostFreezeMult: 1.3,
+  conductorExtraTargets: 1,
+  brandMarkDuration: 10,
+  chainMasterCap: 6, // phase D: chain cap 4 -> 6 (no chain mechanic exists yet)
+  perfectionistDuration: 3,
+  perfectionistCdRate: 2,
+  executionerHpPct: 0.2,
+  focusChargeTime: 0.6, // phase D: charge time x0.6, full charge +30 stagger (no charge mechanic yet)
+  focusStagger: 30,
+  undyingInvuln: 1,
+  undyingCd: 60,
+  shieldConvertPerMaxHpPct: 0.5, // resonance per 1% of max HP absorbed by the shield
+  rejuvenateHealPct: 0.02,
+  commanderSummonBonus: 1,
+  commanderSkillDmg: 0.9,
+  // 自動化協議 live effect (AFK only, not part of CP): a bit more damage plus a shorter pause between explore waves
+  automationDmg: 1.08,
+  automationWaveDelay: 0.5, // x the 1.8 s pause between explore waves
+  automationKills: 1.12, // idle.js kill-rate multiplier
+  scavengerMats: 1.15,
+  powerSavingCapSeconds: 16 * 3600,
+}
+export const CORE_TUNING = {
+  glassCannonDmg: 1.35,
+  glassCannonHp: 0.7,
+  affinityExtraStacks: 1,
+  affinityPlainDmg: 0.85,
+  loneWolfDmg: 1.25,
+  nightWatchStagger: 1.8,
+  nightWatchDownTime: 1.5,
+  nightWatchDownedDmg: 1.1, // extra damage on downed targets (the 處刑 crit is the only crit it keeps)
+  // idle.js residual kill-rate multiplier per core talent (fitted to live auto-battle after CP is accounted for)
+  idleKillMult: { glass_cannon: 1.08, night_watch: 1.05, resonance_core: 1.15 },
+  resonanceCoreCost: 50,
+  resonanceCorePower: 0.85, // sim (default AFK loadout): 0.6 = +14% boss / +3% packs, 0.85 = ~+19% / +19%, 1.0 = ~+33% / +23%
+}
+
+// category: 'status' | 'combat' | 'survival' | 'summon' | 'afk'. afkOnly = only active while auto-battle is running.
+// unlock.kind: 'start' | 'level' | 'boss' (value = zone id) | 'tower' (value = floor). Unlock cost: 2 SP + gold.
+const PASSIVE_COST = (gold) => ({ sp: 2, gold })
+export const PASSIVE_LIBRARY = [
+  {
+    id: 'ember', name: '餘燼', icon: '🔥', category: 'status', afkOnly: false,
+    desc: '「灼燒」層數上限 +2；帶「灼燒」的敵人死亡時，把灼燒層數擴散給 8 單位內的敵人。',
+    unlock: { kind: 'level', value: 6, label: '角色 Lv.6' }, unlockCost: PASSIVE_COST(2400),
+  },
+  {
+    id: 'permafrost', name: '永凍', icon: '❄', category: 'status', afkOnly: false,
+    desc: '4 層「凍結」即冰封，冰封時間 +30%。',
+    unlock: { kind: 'boss', value: 'frontier_obsidian', label: '第 1 區頭目首殺' }, unlockCost: PASSIVE_COST(3000),
+  },
+  {
+    id: 'conductor', name: '導體', icon: '⚡', category: 'status', afkOnly: false,
+    desc: '「感電」放電多 1 個目標；放電命中帶「灼燒」或 3 層以上「凍結」的敵人時，也能觸發連鎖反應。',
+    unlock: { kind: 'level', value: 12, label: '角色 Lv.12' }, unlockCost: PASSIVE_COST(4200),
+  },
+  {
+    id: 'brand', name: '烙印', icon: '✦', category: 'status', afkOnly: false,
+    desc: '「印記」持續 10 秒；帶「印記」的敵人死亡時，印記轉移到最近的敵人。',
+    unlock: { kind: 'start', value: null, label: '初始被動' }, unlockCost: PASSIVE_COST(1200),
+  },
+  {
+    id: 'chain_master', name: '連攜大師', icon: '⛓', category: 'combat', afkOnly: false,
+    desc: '連攜上限從 4 層變 6 層。（D 期啟用）',
+    unlock: { kind: 'boss', value: 'frontier_azure', label: '第 2 區頭目首殺' }, unlockCost: PASSIVE_COST(4800),
+  },
+  {
+    id: 'perfectionist', name: '完美主義', icon: '✧', category: 'combat', afkOnly: false,
+    desc: '完美閃避或格擋成功後 3 秒，所有冷卻以 2 倍速運轉。',
+    unlock: { kind: 'tower', value: 5, label: '高塔第 5 層' }, unlockCost: PASSIVE_COST(3600),
+  },
+  {
+    id: 'executioner', name: '處刑者', icon: '☠', category: 'combat', afkOnly: false,
+    desc: '「處刑」必暴規則也適用於生命低於 20% 的目標。',
+    unlock: { kind: 'boss', value: 'frontier_crimson', label: '第 3 區頭目首殺' }, unlockCost: PASSIVE_COST(6200),
+  },
+  {
+    id: 'focus', name: '蓄能', icon: '◎', category: 'combat', afkOnly: false,
+    desc: '蓄力時間 -40%，滿蓄力額外破韌 +30。（D 期啟用）',
+    unlock: { kind: 'tower', value: 15, label: '高塔第 15 層' }, unlockCost: PASSIVE_COST(5400),
+  },
+  {
+    id: 'undying', name: '不屈', icon: '♥', category: 'survival', afkOnly: false,
+    desc: '受到致命傷時保留 1 點生命並獲得 1 秒無敵，冷卻 60 秒。',
+    unlock: { kind: 'level', value: 8, label: '角色 Lv.8' }, unlockCost: PASSIVE_COST(3200),
+  },
+  {
+    id: 'shield_convert', name: '護盾轉化', icon: '⛨', category: 'survival', afkOnly: false,
+    desc: '護盾吸收的傷害轉為共鳴：每吸收 10% 最大生命，獲得 5 共鳴。',
+    unlock: { kind: 'start', value: null, label: '初始被動' }, unlockCost: PASSIVE_COST(1200),
+  },
+  {
+    id: 'rejuvenate', name: '回春', icon: '✚', category: 'survival', afkOnly: false,
+    desc: '每次觸發連鎖反應，回復 2% 最大生命。',
+    unlock: { kind: 'level', value: 16, label: '角色 Lv.16' }, unlockCost: PASSIVE_COST(5000),
+  },
+  {
+    id: 'commander', name: '指揮官', icon: '⚑', category: 'summon', afkOnly: false,
+    desc: '召喚物數量 +1，自身技能傷害 -10%。',
+    unlock: { kind: 'boss', value: 'frontier_emerald', label: '第 4 區頭目首殺' }, unlockCost: PASSIVE_COST(7200),
+  },
+  {
+    id: 'automation', name: '自動化協議', icon: '⚙', category: 'afk', afkOnly: true,
+    desc: '只在自動戰鬥時有效：擊殺效率 +12%（離線收益同樣計入）。',
+    unlock: { kind: 'start', value: null, label: '初始被動' }, unlockCost: PASSIVE_COST(1500),
+  },
+  {
+    id: 'scavenger', name: '拾荒者', icon: '♻', category: 'afk', afkOnly: true,
+    desc: '只在自動戰鬥時有效：素材掉落 +15%（離線收益同樣計入）。',
+    unlock: { kind: 'level', value: 10, label: '角色 Lv.10' }, unlockCost: PASSIVE_COST(3000),
+  },
+  {
+    id: 'power_saving', name: '節能模式', icon: '☾', category: 'afk', afkOnly: false,
+    desc: '離線收益上限 +4 小時（12 小時 → 16 小時）。',
+    unlock: { kind: 'tower', value: 10, label: '高塔第 10 層' }, unlockCost: PASSIVE_COST(4000),
+  },
+]
+export const PASSIVE_MAP = Object.fromEntries(PASSIVE_LIBRARY.map((p) => [p.id, p]))
+export const PASSIVE_CATEGORIES = { status: '狀態', combat: '戰技', survival: '生存', summon: '召喚', afk: '掛機' }
+
+// unlock.kind 'slot' = available as soon as the core talent slot opens (CORE_SLOT_RULE).
+export const CORE_TALENTS = [
+  {
+    id: 'glass_cannon', name: '玻璃大砲', icon: '💥',
+    desc: '傷害 +35%。', cost: '最大生命 -30%。',
+    unlock: { kind: 'slot', value: null, label: '核心天賦槽開放時' }, unlockCost: { sp: 2, gold: 4000 },
+  },
+  {
+    id: 'elemental_affinity', name: '元素親和', icon: '❂',
+    desc: '每次施加「灼燒」「感電」「凍結」多 1 層。', cost: '不帶狀態的傷害 -15%。',
+    unlock: { kind: 'boss', value: 'frontier_azure', label: '第 2 區頭目首殺' }, unlockCost: { sp: 2, gold: 6000 },
+  },
+  {
+    id: 'lone_wolf', name: '孤狼', icon: '🐺',
+    desc: '自身傷害 +25%。', cost: '不能帶召喚類技能（星光哨兵、星刃陣、重力井）。',
+    unlock: { kind: 'tower', value: 20, label: '高塔第 20 層' }, unlockCost: { sp: 2, gold: 7500 },
+  },
+  {
+    id: 'night_watch', name: '守夜人', icon: '☾',
+    desc: '破韌效果 +80%，倒地時間 +50%，倒地的敵人額外承受 10% 傷害。', cost: '無法暴擊（只有對倒地或冰封目標的「處刑」仍會暴擊）。',
+    unlock: { kind: 'boss', value: 'frontier_crimson', label: '第 3 區頭目首殺' }, unlockCost: { sp: 2, gold: 8000 },
+  },
+  {
+    id: 'resonance_core', name: '共鳴核心', icon: '◉',
+    desc: '每 50 共鳴就能放一次 85% 威力的終極技。', cost: '無法放出完整的終極技。',
+    unlock: { kind: 'boss', value: 'frontier_emerald', label: '第 4 區頭目首殺' }, unlockCost: { sp: 2, gold: 9000 },
+  },
+]
+export const CORE_TALENT_MAP = Object.fromEntries(CORE_TALENTS.map((t) => [t.id, t]))
+
+// Notification texts for the loadout / passive / preset actions (engine pushes these via _notify).
+export const LOADOUT_TEXT = {
+  inCombat: '戰鬥中無法更換配置，請在據點或戰鬥間隔調整',
+  passiveLocked: '被動尚未解鎖',
+  coreLocked: '核心天賦尚未解鎖',
+  coreSlotClosed: `核心天賦槽尚未開放（${CORE_SLOT_RULE.label}）`,
+  loneWolfBlocksSummon: '孤狼天賦下不能帶召喚類技能',
+  loneWolfNeedsNoSummon: '裝備孤狼前請先卸下召喚類技能',
+  presetMax: `最多只能保存 ${MAX_PRESETS} 組配置`,
+  presetLast: '至少要保留一組配置',
+  presetBadName: '請輸入配置名稱',
+  presetMissing: '找不到該配置',
+}
+
 export const EXTRA_SKILLS = {
   dash: {
     key: 'Space',
@@ -1533,7 +1717,7 @@ export const ZONE_BOSS_CONFIG = {
 export const OFFLINE_REWARD_RULES = {
   minOfflineSeconds: 60,
   minBackgroundSeconds: 15,
-  capSeconds: 12 * 3600,
+  capSeconds: 12 * 3600, // 節能模式 (power_saving) raises this to PASSIVE_TUNING.powerSavingCapSeconds
   fullRateSeconds: 2 * 3600,
   reducedRate: 0.7,
 }

@@ -11,6 +11,8 @@ import {
   MATERIALS,
   MOB_TEMPLATES,
   OFFLINE_REWARD_RULES,
+  CORE_TUNING,
+  PASSIVE_TUNING,
   RARITIES,
   clamp,
   generateItem,
@@ -155,6 +157,26 @@ export function expectedPerKill(zone, { lootLevel = 0 } = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// AFK passives (skills v6 wave 2): automation / scavenger / power_saving feed the idle model
+// ---------------------------------------------------------------------------
+
+/**
+ * Multipliers the equipped passives give the AFK / offline estimate.
+ * @param {string[]} passiveIds equipped passive ids (null / unknown entries are ignored)
+ * @param {string|null} coreTalent equipped core talent id
+ * @returns {{ killMult: number, matMult: number, capSeconds: number }}
+ */
+export function afkPassiveEffects(passiveIds = [], coreTalent = null) {
+  const has = (id) => Array.isArray(passiveIds) && passiveIds.includes(id)
+  return {
+    // core talents: CP already covers most of their effect; idleKillMult is the residual fitted to live auto-battle
+    killMult: (has('automation') ? PASSIVE_TUNING.automationKills : 1) * ((CORE_TUNING.idleKillMult && CORE_TUNING.idleKillMult[coreTalent]) || 1),
+    matMult: has('scavenger') ? PASSIVE_TUNING.scavengerMats : 1,
+    capSeconds: has('power_saving') ? PASSIVE_TUNING.powerSavingCapSeconds : OFFLINE_REWARD_RULES.capSeconds,
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Farm rate
 // ---------------------------------------------------------------------------
 
@@ -170,12 +192,12 @@ export function paceFromEfficiency(efficiency, tier = 1) {
  * Per-minute farming rate for a zone.
  * @returns {{ kills, exp, gold, crystals, materials: Object<string, number>, itemRolls, chestItemRolls, efficiency, pace, zoneId }}
  */
-export function estimateFarmRate({ cp = 0, level = 1, zone, lootMult = 1, lootLevel = 0 } = {}) {
+export function estimateFarmRate({ cp = 0, level = 1, zone, lootMult = 1, lootLevel = 0, killMult = 1, matMult = 1 } = {}) {
   const z = typeof zone === 'string' ? EXPLORE_ZONES.find((x) => x.id === zone) : zone
   if (!z) return null
   const efficiency = clamp((cp || 0) / Math.max(1, z.recCp), 0.15, 1.35)
   const pace = paceFromEfficiency(efficiency, z.tier)
-  const kills = KILLS_PER_MIN_BY_TIER[clamp(z.tier, 1, KILLS_PER_MIN_BY_TIER.length) - 1] * pace
+  const kills = KILLS_PER_MIN_BY_TIER[clamp(z.tier, 1, KILLS_PER_MIN_BY_TIER.length) - 1] * pace * killMult
   const per = expectedPerKill(z, { lootLevel })
   const cal = CALIBRATION_BY_TIER[clamp(z.tier, 1, CALIBRATION_BY_TIER.length) - 1]
   // Under-geared players also lose time to deaths/revives: income scales with pace already.
@@ -191,15 +213,15 @@ export function estimateFarmRate({ cp = 0, level = 1, zone, lootMult = 1, lootLe
     itemRolls: per.items * kills * cal.items,
     chestItemRolls: per.chestItems * kills * cal.items,
     materials: {
-      [z.commonMaterial]: per.common * kills,
-      [z.rareMaterial]: per.rare * kills,
+      [z.commonMaterial]: per.common * kills * matMult,
+      [z.rareMaterial]: per.rare * kills * matMult,
     },
   }
 }
 
 // Seconds of farming that actually pay out for an offline gap (cap + reduced rate after the full-rate window).
-export function effectiveOfflineSeconds(seconds, { applyReduction = true } = {}) {
-  const s = clamp(seconds, 0, OFFLINE_REWARD_RULES.capSeconds)
+export function effectiveOfflineSeconds(seconds, { applyReduction = true, capSeconds = OFFLINE_REWARD_RULES.capSeconds } = {}) {
+  const s = clamp(seconds, 0, capSeconds)
   if (!applyReduction) return s
   const full = Math.min(s, OFFLINE_REWARD_RULES.fullRateSeconds)
   return full + Math.max(0, s - OFFLINE_REWARD_RULES.fullRateSeconds) * OFFLINE_REWARD_RULES.reducedRate
