@@ -195,10 +195,11 @@ function StatDelta({ label, nextVal, curVal, suffix = '' }) {
 }
 
 export default function SystemModal({ activePanel, setActivePanel, hud, engine, onSyncHud }) {
-  // Portal sub-tab & tower floor selector
+  // Portal sub-tab & tower floor selector (defaults to highest reached floor: highestTowerFloor + 1)
   const [portalTab, setPortalTab] = useState('explore')
-  const highestTowerFloor = hud.highestTowerFloor ?? Math.max(1, hud.towerFloor ?? hud.riftDepth ?? 1)
-  const [selectedTowerFloor, setSelectedTowerFloor] = useState(highestTowerFloor)
+  const highestTowerFloor = Math.max(0, hud.highestTowerFloor ?? 0)
+  const resumeTowerFloor = Math.max(1, highestTowerFloor + 1)
+  const [selectedTowerFloor, setSelectedTowerFloor] = useState(resumeTowerFloor)
 
   // Inventory filters, sort & bulk cleanup
   const [slotFilter, setSlotFilter] = useState('all')
@@ -221,9 +222,9 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   useEffect(() => {
     setConfirmReset(false)
     if (activePanel === '傳送門') {
-      setSelectedTowerFloor(highestTowerFloor)
+      setSelectedTowerFloor(resumeTowerFloor)
     }
-  }, [activePanel, highestTowerFloor])
+  }, [activePanel, portalTab, resumeTowerFloor])
 
   const gold = hud.gold ?? 0
   const crystals = hud.crystals ?? 0
@@ -234,13 +235,14 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   const equipment = hud.equipment || {}
   const materials = hud.materials || {}
 
-  // Tower checkpoint milestones: 1F, 5F, 10F, ... up to highestTowerFloor
+  // Tower checkpoint milestones (optional lower floors: 1F, 5F, 10F, ... up to highestTowerFloor)
   const towerCheckpoints = useMemo(() => {
+    if (highestTowerFloor < 1) return []
     const list = [1]
     for (let f = 5; f <= highestTowerFloor; f += 5) {
       list.push(f)
     }
-    if (!list.includes(highestTowerFloor)) {
+    if (highestTowerFloor > 1 && !list.includes(highestTowerFloor)) {
       list.push(highestTowerFloor)
     }
     return list
@@ -739,10 +741,20 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
 
                   <div className="tower-checkpoint-box">
                     <div className="tower-cp-head">
-                      <b>選擇出發樓層（檢查點）</b>
-                      <small>可從已解鎖的 5F 檢查點出發，或直接挑戰最高新層</small>
+                      <b>選擇出發樓層（預設從最高進度續打）</b>
+                      <small>每次進入預設直接從最高進度第 {resumeTowerFloor} 層開始，亦可自選已突破的舊檢查點重打</small>
                     </div>
                     <div className="checkpoint-pills">
+                      <button
+                        type="button"
+                        className={`checkpoint-pill new-max ${
+                          selectedTowerFloor === resumeTowerFloor ? 'active' : ''
+                        }`}
+                        onClick={() => setSelectedTowerFloor(resumeTowerFloor)}
+                      >
+                        <span>🚀 最高進度 ({resumeTowerFloor}F)</span>
+                        {resumeTowerFloor % 5 === 0 && <em>BOSS</em>}
+                      </button>
                       {towerCheckpoints.map((fl) => (
                         <button
                           key={fl}
@@ -756,15 +768,6 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           {fl % 5 === 0 && <em>BOSS</em>}
                         </button>
                       ))}
-                      <button
-                        type="button"
-                        className={`checkpoint-pill new-max ${
-                          selectedTowerFloor === highestTowerFloor + 1 ? 'active' : ''
-                        }`}
-                        onClick={() => setSelectedTowerFloor(highestTowerFloor + 1)}
-                      >
-                        <span>🚀 挑戰新層 ({highestTowerFloor + 1}F)</span>
-                      </button>
                     </div>
                   </div>
 

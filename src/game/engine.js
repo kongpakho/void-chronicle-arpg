@@ -1613,10 +1613,11 @@ export class GameEngine {
     return true
   }
 
-  enterTower(floor = 1, keepRunProgress = false) {
+  enterTower(floor = null, keepRunProgress = false) {
     soundEngine.unlock()
     const maxAllowed = this.highestTowerFloor + 1
-    const targetFloor = clamp(Math.floor(floor || 1), 1, maxAllowed)
+    const requested = floor == null ? maxAllowed : Math.floor(Number(floor) || maxAllowed)
+    const targetFloor = clamp(requested, 1, maxAllowed)
 
     if (!keepRunProgress) this._autoApplyPreset('combat') // climbing within a run keeps the loadout
     this.scene = 'combat'

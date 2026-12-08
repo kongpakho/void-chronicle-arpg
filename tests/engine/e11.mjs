@@ -954,5 +954,21 @@ function mob(e, kind, x, y, opts = {}) {
   }
 }
 
+// ============================================================================
+// 6. Tower default resume from highest reached floor (highestTowerFloor + 1)
+// ============================================================================
+{
+  const eTower = hub()
+  eTower.enterTower()
+  assert(eTower.towerFloor === 1, 'enterTower() on fresh save starts at floor 1')
+  eTower.returnToHub()
+  eTower.highestTowerFloor = 8
+  eTower.enterTower()
+  assert(eTower.towerFloor === 9, 'enterTower() without args resumes from highestTowerFloor + 1 (floor 9)')
+  eTower.returnToHub()
+  eTower.enterTower(5)
+  assert(eTower.towerFloor === 5, 'enterTower(5) still allows explicitly selecting an earlier checkpoint')
+}
+
 console.log(failed ? `\n${failed} FAILED (${passed} passed)` : `\nall ${passed} passed`)
 process.exitCode = failed ? 1 : 0
