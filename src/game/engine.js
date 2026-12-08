@@ -1589,7 +1589,10 @@ export class GameEngine {
     this.zoneThemeIndex = zone.themeIndex
     this.riftDepth = zone.dropTier
     this.anomalyId = 'none'
-    this.wave = 1
+    const prog = this.zoneProgress[zone.id] || { unlocked: true, cleared: false, clears: 0, wave: 1 }
+    const resumeWave = Math.max(1, Math.floor(Number(prog.wave) || 1))
+    this.zoneProgress[zone.id] = { ...prog, unlocked: true, wave: resumeWave }
+    this.wave = resumeWave
     this.maxWave = 0 // endless frontier waves
     this.waveState = 'combat'
     this.stageTimer = 0
@@ -1604,7 +1607,7 @@ export class GameEngine {
     this._clearTempCombatTimers()
     this._resetHeroForScene(true)
     this._spawnStageShrines()
-    this._spawnExploreWave(1)
+    this._spawnExploreWave(resumeWave)
     this._startFarmSession(zone.id)
     this.afkZoneId = zone.id
 
@@ -2511,6 +2514,11 @@ export class GameEngine {
   _spawnExploreWave(waveNum) {
     const zone = EXPLORE_ZONES.find((z) => z.id === this.activeZoneId) || EXPLORE_ZONES[0]
     this.wave = Math.max(1, waveNum)
+    const prog = this.zoneProgress[zone.id] || { unlocked: true, cleared: false, clears: 0, wave: 1 }
+    if (this.wave > (prog.wave || 1)) {
+      prog.wave = this.wave
+      this.zoneProgress[zone.id] = prog
+    }
     this.waveState = 'combat'
     this.telegraphs = []
     this.projectiles = this.projectiles.filter((p) => p.friendly)
@@ -9697,7 +9705,15 @@ export class GameEngine {
       zoneProgress: Object.fromEntries(
         EXPLORE_ZONES.map((z) => {
           const p = this.zoneProgress[z.id] || {}
-          return [z.id, { unlocked: this._isZoneUnlocked(z.id), cleared: Boolean(p.cleared), clears: p.clears || 0 }]
+          return [
+            z.id,
+            {
+              unlocked: this._isZoneUnlocked(z.id),
+              cleared: Boolean(p.cleared),
+              clears: p.clears || 0,
+              wave: Math.max(1, Math.floor(Number(p.wave) || 1)),
+            },
+          ]
         })
       ),
       zoneBossInfo: Object.fromEntries(EXPLORE_ZONES.map((z) => [z.id, this.getZoneBossInfo(z.id)])),

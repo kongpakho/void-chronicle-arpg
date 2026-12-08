@@ -968,6 +968,23 @@ function mob(e, kind, x, y, opts = {}) {
   eTower.returnToHub()
   eTower.enterTower(5)
   assert(eTower.towerFloor === 5, 'enterTower(5) still allows explicitly selecting an earlier checkpoint')
+
+  // Explore zone wave persistence & resume across hub returns and save/reload
+  const eExp = hub()
+  eExp.enterExplore('frontier_obsidian')
+  assert(eExp.wave === 1, 'fresh explore zone starts at wave 1')
+  eExp._spawnExploreWave(7)
+  assert(
+    eExp.zoneProgress.frontier_obsidian.wave === 7 && eExp.getHudSnapshot().zoneProgress.frontier_obsidian.wave === 7,
+    'reaching wave 7 records zoneProgress.wave === 7'
+  )
+  eExp.returnToHub()
+  eExp.enterExplore('frontier_obsidian')
+  assert(eExp.wave === 7, 're-entering explore zone resumes from saved wave 7')
+  eExp._saveState()
+  const eExpReloaded = new GameEngine()
+  eExpReloaded.enterExplore('frontier_obsidian')
+  assert(eExpReloaded.wave === 7, 'explore wave progress persists across save/reload')
 }
 
 console.log(failed ? `\n${failed} FAILED (${passed} passed)` : `\nall ${passed} passed`)

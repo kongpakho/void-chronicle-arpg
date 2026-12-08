@@ -674,7 +674,9 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                                 setActivePanel(null)
                               }}
                             >
-                              🗺 出擊掛機・{zone.name}
+                              {(prog?.wave || 1) > 1
+                                ? `🗺 繼續探索・${zone.name}（第 ${prog.wave} 波）`
+                                : `🗺 出擊掛機・${zone.name}`}
                             </button>
                             <small className="zone-afk-hint">
                               {isAfkZone ? '⟳ 上次在此掛機 · ' : ''}進入後按 T 開啟自動戰鬥即可掛機刷素材
