@@ -1,5 +1,6 @@
 import React from 'react'
 import * as C from '../game/constants.js'
+import { StatusIcon } from './GameIcon.jsx'
 
 // ============================================================================
 // Status / reaction / boss affinity UI (skills v6 phase A).
@@ -121,12 +122,14 @@ export function StatusChips({ mob, align = 'start', className = '' }) {
           aria-label={`${e.meta.name}${e.showStacks ? ` ${e.stacks} 層` : ''} 剩餘 ${fmtTime(e.timer)}`}
         >
           <span className="status-chip-ring" aria-hidden="true">
-            <span className="status-chip-icon">{e.meta.icon}</span>
+            <span className="status-chip-icon">
+              <StatusIcon statusId={e.id} fallback={e.meta.icon} />
+            </span>
           </span>
           {e.showStacks && <b className="status-chip-stacks">{e.stacks}</b>}
           <span className="status-tip" role="tooltip">
             <strong style={{ color: e.meta.color }}>
-              {e.meta.icon} {e.meta.name}
+              <StatusIcon statusId={e.id} fallback={e.meta.icon} /> {e.meta.name}
               {e.showStacks ? ` ×${e.stacks}${e.meta.maxStacks > 1 ? `/${e.meta.maxStacks}` : ''}` : ''}
             </strong>
             <em>剩餘 {fmtTime(e.timer)}</em>
@@ -154,7 +157,7 @@ export function StatusTag({ id }) {
   const m = getStatusMeta(id)
   return (
     <span className="glossary-tag" style={{ '--st-color': m.color }}>
-      {m.icon} {m.name}
+      <StatusIcon statusId={id} fallback={m.icon} /> {m.name}
     </span>
   )
 }
@@ -177,7 +180,9 @@ export function StatusGlossaryBody() {
             const m = getStatusMeta(id)
             return (
               <li key={id} style={{ '--st-color': m.color }}>
-                <span className="glossary-ico">{m.icon}</span>
+                <span className="glossary-ico">
+                  <StatusIcon statusId={id} fallback={m.icon} />
+                </span>
                 <div>
                   <b>{m.name}</b>
                   {statusFootnote(m) && <em>{statusFootnote(m)}</em>}

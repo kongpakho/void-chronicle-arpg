@@ -10,6 +10,7 @@ import {
   isZoneUnlocked,
 } from './AfkUI.jsx'
 import { BossAffinityChips, getBossAffinity } from './StatusUI.jsx'
+import { MatIcon, SetIcon, SlotIcon } from './GameIcon.jsx'
 import SkillsPanel from './SkillsPanel.jsx'
 import SaveManager from './SaveManager.jsx'
 import {
@@ -676,7 +677,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                                 style={{ '--mat-color': m.color }}
                                 title={m.kind === 'trophy' ? `${m.name}（僅頭目掉落）` : m.name}
                               >
-                                {m.icon} {m.name} <b>{(materials[m.id] || 0).toLocaleString()}</b>
+                                <MatIcon matId={m.id} fallback={m.icon} /> {m.name} <b>{(materials[m.id] || 0).toLocaleString()}</b>
                               </em>
                             ))}
                           </div>
@@ -995,7 +996,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           className="equip-slot-glyph"
                           style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
                         >
-                          {slot.icon}
+                          <SlotIcon slotKey={slot.key} fallback={slot.icon} />
                         </div>
                         <div className="equip-slot-info">
                           <small>
@@ -1007,7 +1008,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           </b>
                           {setInfo && (
                             <span className="equip-slot-aspect" style={{ color: setInfo.color }}>
-                              {setInfo.icon} {setInfo.name}
+                              <SetIcon setId={setInfo.id} fallback={setInfo.icon} /> {setInfo.name}
                             </span>
                           )}
                         </div>
@@ -1444,11 +1445,11 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                             style={{ color: setInfo.color }}
                             title={setInfo.name}
                           >
-                            {setInfo.icon}
+                            <SetIcon setId={setInfo.id} fallback={setInfo.icon} />
                           </span>
                         )}
                         <span className="inv-item-icon" style={{ color: rarityInfo.color }}>
-                          {slotInfo?.icon || '◆'}
+                          <SlotIcon slotKey={item.slot} fallback={slotInfo?.icon || '◆'} />
                         </span>
                         <span className="inv-item-name" style={{ color: rarityInfo.color }}>
                           {item.name}
@@ -1485,7 +1486,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                               className="inspector-set-pill"
                               style={{ color: selectedBagSet.color, borderColor: `${selectedBagSet.color}66` }}
                             >
-                              {selectedBagSet.icon} {selectedBagSet.name}
+                              <SetIcon setId={selectedBagSet.id} fallback={selectedBagSet.icon} /> {selectedBagSet.name}
                             </span>
                           )}
                         </div>
@@ -1596,7 +1597,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                       {selectedBagSet && (
                         <div className="inspector-set-desc" style={{ borderColor: `${selectedBagSet.color}55` }}>
                           <b style={{ color: selectedBagSet.color }}>
-                            {selectedBagSet.icon} {selectedBagSet.name} ({setCounts[selectedBagSet.id] || 0}/4)
+                            <SetIcon setId={selectedBagSet.id} fallback={selectedBagSet.icon} /> {selectedBagSet.name} ({setCounts[selectedBagSet.id] || 0}/4)
                           </b>
                           <small>{selectedBagSet.twoPiece}</small>
                           <small>{selectedBagSet.fourPiece}</small>
@@ -1749,7 +1750,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                               className="equip-slot-glyph"
                               style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
                             >
-                              {slot.icon}
+                              <SlotIcon slotKey={slot.key} fallback={slot.icon} />
                             </div>
                             <div className="equip-slot-info">
                               <small>
@@ -1763,7 +1764,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                               </b>
                               {setInfo && (
                                 <span className="equip-slot-aspect" style={{ color: setInfo.color }}>
-                                  {setInfo.icon} {setInfo.name}
+                                  <SetIcon setId={setInfo.id} fallback={setInfo.icon} /> {setInfo.name}
                                 </span>
                               )}
                             </div>
@@ -1937,7 +1938,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                             className={craftSlot === slot.key ? 'active' : ''}
                             onClick={() => setCraftSlot(slot.key)}
                           >
-                            {slot.icon} {slot.label}
+                            <SlotIcon slotKey={slot.key} fallback={slot.icon} /> {slot.label}
                           </button>
                         ))}
                       </div>
@@ -1961,7 +1962,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                             style={{ '--pill-color': setDef.color }}
                             onClick={() => setCraftSetId(setDef.id)}
                           >
-                            {setDef.icon} {setDef.name}
+                            <SetIcon setId={setDef.id} fallback={setDef.icon} /> {setDef.name}
                           </button>
                         ))}
                       </div>
@@ -2091,7 +2092,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                             className="equip-slot-glyph"
                             style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
                           >
-                            {slot.icon}
+                            <SlotIcon slotKey={slot.key} fallback={slot.icon} />
                           </div>
                           <div className="equip-slot-info">
                             <small>

@@ -1,0 +1,152 @@
+{
+  "slash": {
+    "path": "tktk01/Sword1.efk",
+    "pack": "tktk01",
+    "name": "Sword1",
+    "ver": 1710
+  },
+  "nova": {
+    "path": "tktk02/Dark2.efk",
+    "pack": "tktk02",
+    "name": "Dark2",
+    "ver": 1710
+  },
+  "shield": {
+    "path": "NextSoft01/MagicShield.efk",
+    "pack": "NextSoft01",
+    "name": "MagicShield",
+    "ver": 1710
+  },
+  "heal": {
+    "path": "NextSoft01/MagicHeal2.efk",
+    "pack": "NextSoft01",
+    "name": "MagicHeal2",
+    "ver": 1710
+  },
+  "summon": {
+    "path": "Pierre02/Benediction.efk",
+    "pack": "Pierre02",
+    "name": "Benediction",
+    "ver": 1710
+  },
+  "rift_pierce": {
+    "path": "tktk02/Spear4.efk",
+    "pack": "tktk02",
+    "name": "Spear4",
+    "ver": 1710
+  },
+  "whirl": {
+    "path": "Pierre02/Sword_Storm.efk",
+    "pack": "Pierre02",
+    "name": "Sword_Storm",
+    "ver": 1710
+  },
+  "meteor": {
+    "path": "tktk02/Fire7.efk",
+    "pack": "tktk02",
+    "name": "Fire7",
+    "ver": 1710
+  },
+  "arc_chain": {
+    "path": "MAGICALxSPIRAL/Thunder2.efk",
+    "pack": "MAGICALxSPIRAL",
+    "name": "Thunder2",
+    "ver": 1710
+  },
+  "thunder_field": {
+    "path": "NextSoft01/MagicThunder.efk",
+    "pack": "NextSoft01",
+    "name": "MagicThunder",
+    "ver": 1710
+  },
+  "parry_success": {
+    "path": "tktk02/Light3.efk",
+    "pack": "tktk02",
+    "name": "Light3",
+    "ver": 1710
+  },
+  "decoy": {
+    "path": "NextSoft01/MagicCold.efk",
+    "pack": "NextSoft01",
+    "name": "MagicCold",
+    "ver": 1710
+  },
+  "blade_orbit": {
+    "path": "Pierre02/Sword_Sacredlight.efk",
+    "pack": "Pierre02",
+    "name": "Sword_Sacredlight",
+    "ver": 1710
+  },
+  "gravity_well": {
+    "path": "NextSoft01/MagicDark.efk",
+    "pack": "NextSoft01",
+    "name": "MagicDark",
+    "ver": 1710
+  },
+  "sanctuary": {
+    "path": "MAGICALxSPIRAL/MagicArea.efk",
+    "pack": "MAGICALxSPIRAL",
+    "name": "MagicArea",
+    "ver": 1710
+  },
+  "blood_fury": {
+    "path": "Pierre02/LossOfBlood.efk",
+    "pack": "Pierre02",
+    "name": "LossOfBlood",
+    "ver": 1710
+  },
+  "dash": {
+    "path": "AndrewFM01/actionLines_shockwave.efk",
+    "pack": "AndrewFM01",
+    "name": "actionLines_shockwave",
+    "ver": 1710
+  },
+  "ult": {
+    "path": "tktk02/Light4.efk",
+    "pack": "tktk02",
+    "name": "Light4",
+    "ver": 1710
+  },
+  "claw": {
+    "path": "tktk02/Claw2.efk",
+    "pack": "tktk02",
+    "name": "Claw2",
+    "ver": 1710
+  },
+  "impact": {
+    "path": "AndrewFM01/hit_eff.efk",
+    "pack": "AndrewFM01",
+    "name": "hit_eff",
+    "ver": 1710
+  },
+  "beam": {
+    "path": "AndrewFM01/blue_laser.efk",
+    "pack": "AndrewFM01",
+    "name": "blue_laser",
+    "ver": 1710
+  },
+  "reaction_shatter": {
+    "path": "MAGICALxSPIRAL/IcicleBroken.efk",
+    "pack": "MAGICALxSPIRAL",
+    "name": "IcicleBroken",
+    "ver": 1710
+  },
+  "reaction_detonate": {
+    "path": "tktk02/Fire6.efk",
+    "pack": "tktk02",
+    "name": "Fire6",
+    "ver": 1710
+  },
+  "reaction_overload": {
+    "path": "MAGICALxSPIRAL/Thunder3.efk",
+    "pack": "MAGICALxSPIRAL",
+    "name": "Thunder3",
+    "ver": 1710
+  },
+  "reaction_melt": {
+    "path": "Pierre02/Sword_Ember.efk",
+    "pack": "Pierre02",
+    "name": "Sword_Ember",
+    "ver": 1710
+  }
+}

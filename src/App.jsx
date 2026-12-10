@@ -29,6 +29,7 @@ import {
 import { CollapsedLeftRail, LootFeed, NextGoalBar } from './components/CombatUI.jsx'
 import { claimTabLock, releaseTabLock } from './game/save.js'
 import { BossAffinityChips, StatusChips, StatusGlossary, StatusTag, getBossAffinity } from './components/StatusUI.jsx'
+import { MatIcon, MenuPanelIcon, SetIcon, SkillIcon } from './components/GameIcon.jsx'
 import {
   SKILL_BY_ID,
   SKILL_TYPE_LABELS,
@@ -1033,7 +1034,7 @@ export default function App() {
                         >
                           <div className="mini-set-main">
                             <span>
-                              {setInfo.icon} {setInfo.name}
+                              <SetIcon setId={setInfo.id} fallback={setInfo.icon} /> {setInfo.name}
                             </span>
                             <b>
                               {setInfo.count}/4 {setInfo.fourActive ? '【4件】' : setInfo.twoActive ? '【2件】' : ''}
@@ -1800,7 +1801,9 @@ export default function App() {
                   onClick={() => setActivePanel((prev) => (prev === item.id ? null : item.id))}
                 >
                   {badge !== null && <span className={`nav-badge ${badgeClass}`}>{badge}</span>}
-                  <span className="menu-icon-glyph">{item.icon}</span>
+                  <span className="menu-icon-glyph">
+                    <MenuPanelIcon panelId={item.id} fallback={item.icon} />
+                  </span>
                   <small>{item.id}</small>
                 </button>
               )
@@ -1851,7 +1854,7 @@ export default function App() {
                     >
                       <div className="rail-set-top">
                         <b>
-                          {s.icon} {s.name}
+                          <SetIcon setId={s.id} fallback={s.icon} /> {s.name}
                         </b>
                         <div className="rail-set-top-right">
                           {s.twoActive && (
@@ -1986,7 +1989,7 @@ export default function App() {
                   <button type="button" className="rail-mat-list" onClick={() => setActivePanel('素材')} title="開啟素材庫">
                     {hubMaterialRows.map((m) => (
                       <span key={m.id} className={`rail-mat-chip kind-${m.kind}`} style={{ '--mat-color': m.color }}>
-                        {m.icon} {m.name} <b>{m.qty.toLocaleString()}</b>
+                        <MatIcon matId={m.id} fallback={m.icon} /> {m.name} <b>{m.qty.toLocaleString()}</b>
                       </span>
                     ))}
                   </button>
@@ -2140,7 +2143,9 @@ export default function App() {
             >
               <span className="skill-key">SPACE</span>
               {hud.canCancel && <span className="skill-cancel-badge">取消</span>}
-              <span className="skill-glyph">{EXTRA_SKILLS.dash.icon}</span>
+              <span className="skill-glyph">
+                <SkillIcon skill={{ id: 'dash', icon: EXTRA_SKILLS.dash.icon }} />
+              </span>
               <span className="skill-lv">閃現</span>
               {dashCd > 0 && <span className="skill-cd-overlay">{dashCd.toFixed(1)}</span>}
               <div className="skill-tooltip">
@@ -2280,7 +2285,9 @@ export default function App() {
                     />
                   </svg>
                 )}
-                <span className="skill-glyph">{skill.icon}</span>
+                <span className="skill-glyph">
+                  <SkillIcon skill={skill} />
+                </span>
                 <span className="skill-lv">Lv.{lv}</span>
                 {cd > 0 && <span className="skill-cd-overlay">{cd.toFixed(1)}</span>}
                 <div className="skill-tooltip">
@@ -2348,7 +2355,9 @@ export default function App() {
           >
             <span className="ult-hotkey">R</span>
             <div className="ult-orb-inner">
-              <span>{EXTRA_SKILLS.ult.icon}</span>
+              <span>
+                <SkillIcon skill={{ id: 'ult', icon: EXTRA_SKILLS.ult.icon }} />
+              </span>
               <small>{isHub ? `Lv.${ultLevel}` : `${ultPct}%`}</small>
             </div>
             <div className="skill-tooltip">

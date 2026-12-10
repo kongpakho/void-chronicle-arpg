@@ -1,0 +1,46 @@
+# 素材授權與致謝（Asset Credits & Licenses）
+
+本專案使用以下免費開源遊戲美術素材，依各來源授權條款標註如下：
+
+## 1. 介面、技能、裝備、素材與狀態向量圖示
+
+- **來源**：[Game-icons.net](https://game-icons.net/)（GitHub：`game-icons/icons`）
+- **授權**：[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)（可商用，需標註原作者）
+- **放置位置**：`src/assets/icons/*.svg`（共 59 個圖示，經由 `src/components/GameIcon.jsx` 載入並以 CSS `currentColor` 著色）
+- **使用之原作者**：
+  - **Lorc**（https://lorcblog.blogspot.com/）：`sword-clash`, `implosion`, `energy-shield`, `satellite`, `piercing-sword`, `whirlwind`, `meteor-impact`, `thunder-struck`, `shield-echoes`, `mirror-mirror`, `black-hole-bolas`, `magic-portal`, `sprint`, `orbital-rays`, `broadsword`, `visored-helm`, `breastplate`, `crystal-shine`, `lightning-trio`, `drop`, `snowflake-2`, `eclipse`, `anvil-impact`, `hourglass`, `crystal-growth`, `tesla-coil`, `volcano`, `emerald`, `scales`, `angel-wings`, `crystal-cluster`, `heart-organ`, `microchip`, `snowflake-1`, `cracked-shield`, `ice-cube`, `portal`, `knapsack`, `anvil`, `scroll-unfurled`, `crystal-ball`
+  - **Delapouite**（https://delapouite.com/）：`heart-beats`, `enrage`, `bracer`, `ring`, `castle`, `starfighter`, `metal-plate`, `star-gate`, `crosshair`, `knight-banner`, `coins`, `spell-book`
+  - **Skoll**：`orbit`, `fangs`
+  - **Willdabeast**（https://willdabeast.deviantart.com/）：`chain-lightning`
+  - **Carl Olsen**（https://twitter.com/unstoppableCarl）：`flame`
+  - **sbed**（http://opengameart.org/content/95-game-icons）：`electric`
+  - **Faithtoken**：`minerals`
+
+## 2. 四區戰鬥地圖無縫地面材質
+
+- **來源**：[ambientCG](https://ambientcg.com/)
+- **授權**：[CC0 1.0 Universal (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/)
+- **放置位置**：`public/textures/floor_*.webp`（經縮放為 512×512 WebP 並進行區域色調調整）
+- **對應材質編號**：
+  - 紫曜裂谷（`obsidian-rift`）：[Rock031](https://ambientcg.com/view?id=Rock031)
+  - 蒼穹斷層（`azure-fault`）：[Tiles141](https://ambientcg.com/view?id=Tiles141)
+  - 緋紅星淵（`crimson-abyss`）：[Lava004](https://ambientcg.com/view?id=Lava004)
+  - 翡翠星遺（`emerald-ruins`）：[MetalPlates006](https://ambientcg.com/view?id=MetalPlates006)
+
+## 3. 戰場環境與技能特效粒子精靈
+
+- **來源**：[Kenney — Particle Pack](https://kenney.nl/assets/particle-pack)
+- **授權**：[CC0 1.0 Universal (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/)
+- **放置位置**：`public/textures/particles/*.png`（經最佳化為 128×128 透明 PNG：`flare`, `star`, `spark`, `smoke`, `ring`, `magic`, `twirl`, `scorch`, `flame`, `trace`）
+
+## 4. 技能 3D 即時粒子特效（Effekseer · MIT 引擎 + 100% CC0 官方範例包）
+
+- **引擎執行期**：[EffekseerForWebGL 1.70e](https://github.com/effekseer/EffekseerForWebGL)（**MIT License**，放置於 `public/effekseer/`，由 `src/game/render/effekseerOverlay.js` 載入）
+- **特效素材授權**：全部皆為 [CC0 1.0 Universal (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/)（免費可商用、免署名），來源為 [Effekseer 官方貢獻特效庫](https://effekseer.github.io/en/contribute.html)
+- **放置位置**：`public/vfx/` 與 `public/vfx/manifest.json`（25 組技能與元素反應對應特效）：
+  - **tktk01（CC0）**：`Sword1`（星蝕斬）
+  - **tktk02（CC0）**：`Dark2`（裂界爆）、`Spear4`（斷空突刺）、`Fire7`（星隕術）、`Fire6`（引爆反應）、`Light3`（反擊成功）、`Light4`（星穹審判）、`Claw2`（敵人利爪）
+  - **Pierre02（CC0）**：`Sword_Sacredlight`（星刃陣）、`Sword_Storm`（旋刃風暴）、`Sword_Ember`（融解反應）、`Benediction`（星光哨兵召喚）、`LossOfBlood`（血怒超載）
+  - **MAGICALxSPIRAL（CC0）**：`Thunder2`（雷鏈）、`Thunder3`（超載反應）、`MagicArea`（星靈聖域）、`IcicleBroken`（碎裂反應）
+  - **NextSoft01（CC0）**：`MagicShield`（虛空盾）、`MagicHeal2`（靈能脈衝）、`MagicThunder`（雷暴場）、`MagicCold`（相位分身冰爆）、`MagicDark`（重力井）
+  - **AndrewFM01（CC0）**：`actionLines_shockwave`（虛空閃現）、`hit_eff`（命中打擊）、`blue_laser`（貫穿光束）

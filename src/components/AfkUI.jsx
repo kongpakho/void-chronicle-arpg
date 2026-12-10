@@ -1,5 +1,6 @@
 import React from 'react'
 import * as C from '../game/constants.js'
+import { MatIcon } from './GameIcon.jsx'
 
 // ============================================================================
 // Material helpers (tolerant of constants that are not defined yet)
@@ -134,7 +135,7 @@ export function MaterialCostChips({ cost, materials }) {
           style={{ '--mat-color': def.color }}
           title={`${def.name}：持有 ${have} / 需要 ${need}`}
         >
-          {def.icon} {def.name} {have}/{need}
+          <MatIcon matId={def.id} fallback={def.icon} /> {def.name} {have}/{need}
         </span>
       )
     })
@@ -213,7 +214,9 @@ export function OfflineRewardModal({ reward, canResume, onClaim, onClaimResume }
               <div className="offline-mat-grid">
                 {mats.map(({ def, qty }) => (
                   <div key={def.id} className={`offline-mat-chip kind-${def.kind}`} style={{ '--mat-color': def.color }}>
-                    <span className="mat-icon">{def.icon}</span>
+                    <span className="mat-icon">
+                      <MatIcon matId={def.id} fallback={def.icon} />
+                    </span>
                     <span className="mat-name">{def.name}</span>
                     <b>×{fmtNum(qty)}</b>
                   </div>
@@ -316,7 +319,7 @@ export function FarmSessionWidget({ session, auto }) {
             const rate = perHour.materials?.[def.id] || 0
             return (
               <span key={def.id} style={{ '--mat-color': def.color }} title={`${def.name}：本次 ${s.materials?.[def.id] || 0}，約 ${fmtNum(rate)}/小時`}>
-                {def.icon} {fmtNum(s.materials?.[def.id] || 0)}
+                <MatIcon matId={def.id} fallback={def.icon} /> {fmtNum(s.materials?.[def.id] || 0)}
                 {rate > 0 && <em>({fmtNum(rate)}/h)</em>}
               </span>
             )
@@ -370,7 +373,9 @@ export function MaterialsStash({ hud, onOpenPortal }) {
                 const qty = materials[m.id] || 0
                 return (
                   <div key={m.id} className={`stash-mat-card kind-${m.kind} ${qty > 0 ? '' : 'empty'}`} style={{ '--mat-color': m.color }} title={m.desc}>
-                    <span className="mat-icon">{m.icon}</span>
+                    <span className="mat-icon">
+                      <MatIcon matId={m.id} fallback={m.icon} />
+                    </span>
                     <div className="stash-mat-text">
                       <b>{m.name}</b>
                       <small>{materialKindLabel(m.kind)}</small>
@@ -391,7 +396,9 @@ export function MaterialsStash({ hud, onOpenPortal }) {
           <div className="stash-mat-grid">
             {orphans.map((m) => (
               <div key={m.id} className={`stash-mat-card kind-${m.kind}`} style={{ '--mat-color': m.color }} title={m.desc}>
-                <span className="mat-icon">{m.icon}</span>
+                <span className="mat-icon">
+                  <MatIcon matId={m.id} fallback={m.icon} />
+                </span>
                 <div className="stash-mat-text">
                   <b>{m.name}</b>
                   <small>{materialKindLabel(m.kind)}</small>
@@ -429,12 +436,12 @@ export function MaterialExchange({ hud, engine, onSyncHud }) {
           return (
             <div key={`${opt.from}-${opt.to}`} className="mat-exchange-row">
               <span className="mat-ex-from" style={{ '--mat-color': from.color }}>
-                {from.icon} {from.name} ×{opt.cost}
+                <MatIcon matId={from.id} fallback={from.icon} /> {from.name} ×{opt.cost}
                 <small className={ok ? 'ok' : 'lack'}>持有 {fmtNum(have)}</small>
               </span>
               <span className="mat-ex-arrow">→</span>
               <span className="mat-ex-to" style={{ '--mat-color': to.color }}>
-                {to.icon} {to.name} ×{opt.gain}
+                <MatIcon matId={to.id} fallback={to.icon} /> {to.name} ×{opt.gain}
               </span>
               <button
                 type="button"

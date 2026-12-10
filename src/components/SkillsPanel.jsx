@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ECONOMY, EXTRA_SKILLS } from '../game/constants.js'
 import { StatusGlossary, StatusTag } from './StatusUI.jsx'
+import { SkillIcon } from './GameIcon.jsx'
 import PresetBar from './PresetBar.jsx'
 import PassivesSection from './PassivesSection.jsx'
 import AiStrategySection from './AiStrategySection.jsx'
@@ -362,7 +363,9 @@ function LoadoutRow({ slotKey, index, skillId, hud, armed, selected, canEdit, sp
         onClick={() => onClick(index)}
       >
         <span className="loadout-row-key">{slotKey}</span>
-        <span className="loadout-row-icon">{skill.icon}</span>
+        <span className="loadout-row-icon">
+          <SkillIcon skill={skill} />
+        </span>
         <span className="loadout-row-body">
           <strong>
             {skill.name}
@@ -601,7 +604,9 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
             {selectedSkill && selectedState && (
               <div ref={detailRef} className="skill-detail-card" style={{ '--skill': selectedSkill.color }}>
                 <div className="skill-detail-card-head">
-                  <span className="skill-lib-icon">{selectedSkill.icon}</span>
+                  <span className="skill-lib-icon">
+                    <SkillIcon skill={selectedSkill} />
+                  </span>
                   <strong>
                     {selectedSkill.name}
                     {selectedState.unlocked && <span className="lv-tag">Lv.{selectedState.level}</span>}
@@ -672,7 +677,9 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
                               aria-pressed={selected}
                               onClick={() => onCardClick(skill, st)}
                             >
-                              <span className="skill-lib-icon">{skill.icon}</span>
+                              <span className="skill-lib-icon">
+                                <SkillIcon skill={skill} />
+                              </span>
                               <span className="skill-lib-body">
                                 <strong>
                                   {skill.name}

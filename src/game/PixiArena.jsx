@@ -1,7 +1,14 @@
 import React, { useEffect, useRef } from 'react'
 import { Application, Assets, Container, Graphics, Sprite, Text } from 'pixi.js'
 import { HUB_STATIONS, WORLD_BOUNDS, clamp, getZoneTheme, RARITIES, screenToWorld, worldToScreen } from './constants'
-import { drawHazards, drawZoneAmbient, drawZoneScenery } from './render/zoneScenery'
+import {
+  drawFaultTelegraphAccent,
+  drawHazards,
+  drawZoneAmbient,
+  drawZoneArenaFloor,
+  drawZoneScenery,
+  drawZoneSceneryGlows,
+} from './render/zoneScenery'
 import { ActorAnimator, easeOutBack, isMobRenderable, spawnProgress } from './render/actorAnim'
 import {
   drawAdditiveGlow,
@@ -15,6 +22,8 @@ import {
   parseColor,
 } from './render/draw'
 import { renderArenaOverlay, renderDeathFx, renderShadows, renderSpawnPortals, renderZoneBossFloor } from './render/arenaFx'
+import { ParticleFxLayer, ZoneFloorLayer, loadArenaTextures } from './render/arenaTextures'
+import { EffekseerOverlay } from './render/effekseerOverlay'
 import { getHeroPose, getMobPose, loadSpriteTextures, resolveKindTexture, selectPoseTexture } from './render/poses'
 import {
   mixTint,
@@ -309,7 +318,7 @@ function getProgressFromTimed(obj) {
 // ============================================================================
 // LAYER 1: BACKGROUND
 // ============================================================================
-function renderBackground(g, w, h, engine, time) {
+function renderBackground(g, w, h, engine, time, sceneryG = g) {
   const camera = engine.camera || { x: 50, y: 50 }
   const theme = getZoneTheme(engine.zoneThemeIndex || engine.riftDepth || 1)
   const pxShift = (50 - camera.x) * (w / 100) * 0.2
@@ -339,172 +348,178 @@ function renderBackground(g, w, h, engine, time) {
     }
   }
 
-  // World-space isometric glowing rune diamond floor grid
-  const step = 12
-  for (let row = -2; row <= 12; row += 1) {
-    for (let col = -2; col <= 12; col += 1) {
-      const wx = col * step + (row % 2) * (step * 0.5) - 10
-      const wy = row * (step * 0.72) - 5
-      const pTop = worldToScreen(wx, wy - step * 0.36, w, h, camera)
-      const pRight = worldToScreen(wx + step * 0.5, wy, w, h, camera)
-      const pBot = worldToScreen(wx, wy + step * 0.36, w, h, camera)
-      const pLeft = worldToScreen(wx - step * 0.5, wy, w, h, camera)
-      if (pRight.x < -40 || pLeft.x > w + 40 || pBot.y < -40 || pTop.y > h + 40) continue
-      const isEven = (row + col) % 2 === 0
-      const distCenter = Math.hypot(wx - 50, wy - 50)
-      const pulse = clamp(1 - distCenter / 75) * (0.09 + Math.sin(time * 1.1 + row * 0.6 + col * 0.4) * 0.04)
-      drawPolyline(
-        g,
-        [[pTop.x, pTop.y], [pRight.x, pRight.y], [pBot.x, pBot.y], [pLeft.x, pLeft.y], [pTop.x, pTop.y]],
-        isEven ? theme.gridA : theme.gridB,
-        1,
-        0.09 + pulse
-      )
-      if (isEven && distCenter < 42) {
-        g.circle(pTop.x, pTop.y, 1.8).fill({ color: parseColor(theme.gridB), alpha: 0.25 + pulse })
+  const scaleFactor = clamp(Math.min(w, h) / 760, 0.65, 1.3)
+  const hasZoneFloor = engine.scene === 'combat' && drawZoneArenaFloor(g, theme, w, h, camera, time, scaleFactor)
+
+  if (!hasZoneFloor) {
+    // Legacy fallback: world-space isometric glowing rune diamond floor grid
+    const step = 12
+    for (let row = -2; row <= 12; row += 1) {
+      for (let col = -2; col <= 12; col += 1) {
+        const wx = col * step + (row % 2) * (step * 0.5) - 10
+        const wy = row * (step * 0.72) - 5
+        const pTop = worldToScreen(wx, wy - step * 0.36, w, h, camera)
+        const pRight = worldToScreen(wx + step * 0.5, wy, w, h, camera)
+        const pBot = worldToScreen(wx, wy + step * 0.36, w, h, camera)
+        const pLeft = worldToScreen(wx - step * 0.5, wy, w, h, camera)
+        if (pRight.x < -40 || pLeft.x > w + 40 || pBot.y < -40 || pTop.y > h + 40) continue
+        const isEven = (row + col) % 2 === 0
+        const distCenter = Math.hypot(wx - 50, wy - 50)
+        const pulse = clamp(1 - distCenter / 75) * (0.09 + Math.sin(time * 1.1 + row * 0.6 + col * 0.4) * 0.04)
+        drawPolyline(
+          g,
+          [[pTop.x, pTop.y], [pRight.x, pRight.y], [pBot.x, pBot.y], [pLeft.x, pLeft.y], [pTop.x, pTop.y]],
+          isEven ? theme.gridA : theme.gridB,
+          1,
+          0.09 + pulse
+        )
+        if (isEven && distCenter < 42) {
+          g.circle(pTop.x, pTop.y, 1.8).fill({ color: parseColor(theme.gridB), alpha: 0.25 + pulse })
+        }
       }
     }
-  }
 
-  // Playable arena boundary perimeter
-  const bTL = worldToScreen(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, w, h, camera)
-  const bTR = worldToScreen(WORLD_BOUNDS.maxX, WORLD_BOUNDS.minY, w, h, camera)
-  const bBR = worldToScreen(WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY, w, h, camera)
-  const bBL = worldToScreen(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxY, w, h, camera)
-  drawPolyline(
-    g,
-    [[bTL.x, bTL.y], [bTR.x, bTR.y], [bBR.x, bBR.y], [bBL.x, bBL.y], [bTL.x, bTL.y]],
-    theme.gridA,
-    1.5,
-    0.26
-  )
-
-  // Central rotating multi-ring Astral Dais at world (50, 50)
-  const dais = worldToScreen(50, 50, w, h, camera)
-  const daisRx = (19 / 100) * w
-  const daisRy = (19 / 100) * h * 0.68
-  g.ellipse(dais.x, dais.y, daisRx, daisRy).fill({ color: 0x090d22, alpha: 0.56 })
-  drawSegmentedArc(g, dais.x, dais.y, daisRx * 0.94, daisRy * 0.94, time * 0.14, Math.PI * 2 + time * 0.14, theme.gridA, 2.2, 0.55, 32)
-  drawSegmentedArc(g, dais.x, dais.y, daisRx * 0.72, daisRy * 0.72, -time * 0.28, Math.PI * 2 - time * 0.28, theme.gridB, 1.5, 0.68, 24)
-  drawEllipseOutline(g, dais.x, dais.y, daisRx * 0.45, daisRy * 0.45, theme.riftA, 1, 0.35)
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i * Math.PI) / 4 + time * 0.1
+    // Playable arena boundary perimeter
+    const bTL = worldToScreen(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, w, h, camera)
+    const bTR = worldToScreen(WORLD_BOUNDS.maxX, WORLD_BOUNDS.minY, w, h, camera)
+    const bBR = worldToScreen(WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY, w, h, camera)
+    const bBL = worldToScreen(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxY, w, h, camera)
     drawPolyline(
       g,
-      [
-        [dais.x + Math.cos(a) * daisRx * 0.24, dais.y + Math.sin(a) * daisRy * 0.24],
-        [dais.x + Math.cos(a) * daisRx * 0.88, dais.y + Math.sin(a) * daisRy * 0.88],
-      ],
+      [[bTL.x, bTL.y], [bTR.x, bTR.y], [bBR.x, bBR.y], [bBL.x, bBL.y], [bTL.x, bTL.y]],
       theme.gridA,
-      1.1,
-      0.32
+      1.5,
+      0.26
     )
-  }
 
-  // Crackling energy rifts
-  for (let i = 0; i < RIFT_WORLD_SEEDS.length; i += 1) {
-    const r = RIFT_WORLD_SEEDS[i]
-    const p = worldToScreen(r.wx, r.wy, w, h, camera)
-    const color = r.kind === 'A' ? theme.riftA : r.kind === 'B' ? theme.riftB : theme.riftC
-    const screenLen = (r.len / 100) * Math.min(w, h)
-    const dx = Math.cos(r.angle) * screenLen * 0.5
-    const dy = Math.sin(r.angle) * screenLen * 0.5
-    const jag = Math.sin(time * 4.5 + i * 2.1) * 6
-    const pts = [
-      [p.x - dx, p.y - dy],
-      [p.x - dx * 0.4, p.y - dy * 0.4 - jag],
-      [p.x + dx * 0.1, p.y + dy * 0.1 + jag * 0.85],
-      [p.x + dx * 0.55, p.y + dy * 0.55 - jag * 0.5],
-      [p.x + dx, p.y + dy],
-    ]
-    drawPolyline(g, pts, color, 4.5, 0.22)
-    drawPolyline(g, pts, '#f2fbff', 1.2, 0.65)
-  }
-
-  // Floating rune monoliths
-  const scaleFactor = clamp(Math.min(w, h) / 760, 0.65, 1.3)
-  for (let i = 0; i < MONOLITH_WORLD_SEEDS.length; i += 1) {
-    const m = MONOLITH_WORLD_SEEDS[i]
-    const p = worldToScreen(m.wx, m.wy, w, h, camera)
-    const floatY = Math.sin(time * 1.4 + i * 1.7) * 4.5 * scaleFactor
-    const mw = m.w * scaleFactor
-    const mh = m.h * scaleFactor
-    const color = i % 2 === 0 ? theme.gridA : theme.gridB
-    const pulse = 0.45 + Math.sin(time * 2.0 + i) * 0.18
-    g.ellipse(p.x, p.y + 4, mw * 0.85, mw * 0.26).fill({ color: 0x050714, alpha: 0.6 })
-    const skew = (lx, ly) => [p.x + lx + ly * m.lean, p.y + ly + floatY]
-    drawPolygon(
-      g,
-      [skew(-mw * 0.52, 0), skew(-mw * 0.36, -mh), skew(mw * 0.28, -mh - 6), skew(mw * 0.52, 0)],
-      '#101730',
-      0.92,
-      color,
-      1.3
-    )
-    drawPolygon(
-      g,
-      [skew(-mw * 0.22, -mh * 0.9), skew(mw * 0.08, -mh * 0.93), skew(mw * 0.25, -mh * 0.08), skew(-mw * 0.08, -mh * 0.12)],
-      color,
-      0.16
-    )
-    for (let band = 0; band < 3; band += 1) {
-      const yy = -mh * (0.24 + band * 0.21)
-      drawPolyline(g, [skew(-mw * 0.22, yy), skew(mw * 0.22, yy - 3)], color, 1.3, pulse)
+    // Central rotating multi-ring Astral Dais at world (50, 50)
+    const dais = worldToScreen(50, 50, w, h, camera)
+    const daisRx = (19 / 100) * w
+    const daisRy = (19 / 100) * h * 0.68
+    g.ellipse(dais.x, dais.y, daisRx, daisRy).fill({ color: 0x090d22, alpha: 0.56 })
+    drawSegmentedArc(g, dais.x, dais.y, daisRx * 0.94, daisRy * 0.94, time * 0.14, Math.PI * 2 + time * 0.14, theme.gridA, 2.2, 0.55, 32)
+    drawSegmentedArc(g, dais.x, dais.y, daisRx * 0.72, daisRy * 0.72, -time * 0.28, Math.PI * 2 - time * 0.28, theme.gridB, 1.5, 0.68, 24)
+    drawEllipseOutline(g, dais.x, dais.y, daisRx * 0.45, daisRy * 0.45, theme.riftA, 1, 0.35)
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i * Math.PI) / 4 + time * 0.1
+      drawPolyline(
+        g,
+        [
+          [dais.x + Math.cos(a) * daisRx * 0.24, dais.y + Math.sin(a) * daisRy * 0.24],
+          [dais.x + Math.cos(a) * daisRx * 0.88, dais.y + Math.sin(a) * daisRy * 0.88],
+        ],
+        theme.gridA,
+        1.1,
+        0.32
+      )
     }
-    const cap = skew(0, -mh - 12 * scaleFactor)
-    drawFourPointStar(g, cap[0], cap[1], 4 + pulse * 2.5, 1.5, time * 0.7 + i, '#e4fbff', 0.5 + pulse * 0.4)
+
+    // Crackling energy rifts
+    for (let i = 0; i < RIFT_WORLD_SEEDS.length; i += 1) {
+      const r = RIFT_WORLD_SEEDS[i]
+      const p = worldToScreen(r.wx, r.wy, w, h, camera)
+      const color = r.kind === 'A' ? theme.riftA : r.kind === 'B' ? theme.riftB : theme.riftC
+      const screenLen = (r.len / 100) * Math.min(w, h)
+      const dx = Math.cos(r.angle) * screenLen * 0.5
+      const dy = Math.sin(r.angle) * screenLen * 0.5
+      const jag = Math.sin(time * 4.5 + i * 2.1) * 6
+      const pts = [
+        [p.x - dx, p.y - dy],
+        [p.x - dx * 0.4, p.y - dy * 0.4 - jag],
+        [p.x + dx * 0.1, p.y + dy * 0.1 + jag * 0.85],
+        [p.x + dx * 0.55, p.y + dy * 0.55 - jag * 0.5],
+        [p.x + dx, p.y + dy],
+      ]
+      drawPolyline(g, pts, color, 4.5, 0.22)
+      drawPolyline(g, pts, '#f2fbff', 1.2, 0.65)
+    }
+
+    // Floating rune monoliths
+    for (let i = 0; i < MONOLITH_WORLD_SEEDS.length; i += 1) {
+      const m = MONOLITH_WORLD_SEEDS[i]
+      const p = worldToScreen(m.wx, m.wy, w, h, camera)
+      const floatY = Math.sin(time * 1.4 + i * 1.7) * 4.5 * scaleFactor
+      const mw = m.w * scaleFactor
+      const mh = m.h * scaleFactor
+      const color = i % 2 === 0 ? theme.gridA : theme.gridB
+      const pulse = 0.45 + Math.sin(time * 2.0 + i) * 0.18
+      g.ellipse(p.x, p.y + 4, mw * 0.85, mw * 0.26).fill({ color: 0x050714, alpha: 0.6 })
+      const skew = (lx, ly) => [p.x + lx + ly * m.lean, p.y + ly + floatY]
+      drawPolygon(
+        g,
+        [skew(-mw * 0.52, 0), skew(-mw * 0.36, -mh), skew(mw * 0.28, -mh - 6), skew(mw * 0.52, 0)],
+        '#101730',
+        0.92,
+        color,
+        1.3
+      )
+      drawPolygon(
+        g,
+        [skew(-mw * 0.22, -mh * 0.9), skew(mw * 0.08, -mh * 0.93), skew(mw * 0.25, -mh * 0.08), skew(-mw * 0.08, -mh * 0.12)],
+        color,
+        0.16
+      )
+      for (let band = 0; band < 3; band += 1) {
+        const yy = -mh * (0.24 + band * 0.21)
+        drawPolyline(g, [skew(-mw * 0.22, yy), skew(mw * 0.22, yy - 3)], color, 1.3, pulse)
+      }
+      const cap = skew(0, -mh - 12 * scaleFactor)
+      drawFourPointStar(g, cap[0], cap[1], 4 + pulse * 2.5, 1.5, time * 0.7 + i, '#e4fbff', 0.5 + pulse * 0.4)
+    }
+
+    // Multi-faceted glowing crystals with specular highlights
+    const palette = theme.crystalPalette || ['#9f75ff', '#74e1ff']
+    for (let i = 0; i < CRYSTAL_WORLD_SEEDS.length; i += 1) {
+      const c = CRYSTAL_WORLD_SEEDS[i]
+      const p = worldToScreen(c.wx, c.wy, w, h, camera)
+      const color = palette[c.ci % palette.length]
+      const ch = c.size * scaleFactor
+      const pulse = 0.7 + Math.sin(time * 1.8 + i * 1.3) * 0.18
+      g.ellipse(p.x, p.y + 2, ch * 0.34, ch * 0.12).fill({ color: 0x050816, alpha: 0.55 })
+      drawPolygon(
+        g,
+        [
+          [p.x, p.y - ch],
+          [p.x + ch * 0.34, p.y - ch * 0.56],
+          [p.x + ch * 0.2, p.y],
+          [p.x - ch * 0.18, p.y],
+          [p.x - ch * 0.36, p.y - ch * 0.58],
+        ],
+        color,
+        pulse,
+        '#e9fbff',
+        0.9,
+        0.55
+      )
+      drawPolygon(
+        g,
+        [
+          [p.x, p.y - ch + 3],
+          [p.x + ch * 0.12, p.y - ch * 0.54],
+          [p.x, p.y - ch * 0.18],
+          [p.x - ch * 0.09, p.y - ch * 0.55],
+        ],
+        '#f2fdff',
+        pulse * 0.52
+      )
+    }
+
+    // Ambient drifting motes (fallback when per-zone ambient is inactive)
+    for (let i = 0; i < MOTE_SEEDS.length; i += 1) {
+      const m = MOTE_SEEDS[i]
+      const mx = (m.x * w + Math.sin(time * m.speed + m.phase) * 16 + w) % w
+      const my = (m.y * h - time * m.speed * 18 + h * 3) % h
+      const alpha = 0.08 + (Math.sin(time * 1.8 + m.phase) + 1) * 0.11
+      const c = i % 3 === 0 ? theme.riftC : theme.riftB
+      g.circle(mx, my, m.size).fill({ color: parseColor(c), alpha })
+    }
   }
 
-  // Multi-faceted glowing crystals with specular highlights
-  const palette = theme.crystalPalette || ['#9f75ff', '#74e1ff']
-  for (let i = 0; i < CRYSTAL_WORLD_SEEDS.length; i += 1) {
-    const c = CRYSTAL_WORLD_SEEDS[i]
-    const p = worldToScreen(c.wx, c.wy, w, h, camera)
-    const color = palette[c.ci % palette.length]
-    const ch = c.size * scaleFactor
-    const pulse = 0.7 + Math.sin(time * 1.8 + i * 1.3) * 0.18
-    g.ellipse(p.x, p.y + 2, ch * 0.34, ch * 0.12).fill({ color: 0x050816, alpha: 0.55 })
-    drawPolygon(
-      g,
-      [
-        [p.x, p.y - ch],
-        [p.x + ch * 0.34, p.y - ch * 0.56],
-        [p.x + ch * 0.2, p.y],
-        [p.x - ch * 0.18, p.y],
-        [p.x - ch * 0.36, p.y - ch * 0.58],
-      ],
-      color,
-      pulse,
-      '#e9fbff',
-      0.9,
-      0.55
-    )
-    drawPolygon(
-      g,
-      [
-        [p.x, p.y - ch + 3],
-        [p.x + ch * 0.12, p.y - ch * 0.54],
-        [p.x, p.y - ch * 0.18],
-        [p.x - ch * 0.09, p.y - ch * 0.55],
-      ],
-      '#f2fdff',
-      pulse * 0.52
-    )
+  // Per-zone scenery props & bespoke ambient atmosphere (combat only)
+  if (engine.scene === 'combat') {
+    drawZoneScenery(sceneryG, theme, w, h, camera, time, scaleFactor)
+    drawZoneAmbient(sceneryG, theme, w, h, time)
   }
-
-  // Per-zone scenery props (fungus / broken pillars / lava fissures / hull wrecks), combat only
-  if (engine.scene === 'combat') drawZoneScenery(g, theme, w, h, camera, time, scaleFactor)
-
-  // Ambient drifting motes
-  for (let i = 0; i < MOTE_SEEDS.length; i += 1) {
-    const m = MOTE_SEEDS[i]
-    const mx = (m.x * w + Math.sin(time * m.speed + m.phase) * 16 + w) % w
-    const my = (m.y * h - time * m.speed * 18 + h * 3) % h
-    const alpha = 0.08 + (Math.sin(time * 1.8 + m.phase) + 1) * 0.11
-    const c = i % 3 === 0 ? theme.riftC : theme.riftB
-    g.circle(mx, my, m.size).fill({ color: parseColor(c), alpha })
-  }
-  if (engine.scene === 'combat') drawZoneAmbient(g, theme, w, h, time)
 }
 
 // ============================================================================
@@ -831,6 +846,9 @@ function renderTelegraphs(g, w, h, engine, time) {
         const right = worldToScreen(backX - nx * 0.65, backY - ny * 0.65, w, h, camera)
         drawPolyline(g, [[left.x, left.y], [tip.x, tip.y], [right.x, right.y]], '#ffd6df', 1.6, 0.68)
       }
+      if (t._kind === 'faultEruption') {
+        drawFaultTelegraphAccent(g, t, w, h, camera, progress, time, scaleFactor)
+      }
     }
   }
 
@@ -900,9 +918,12 @@ function renderGlows(g, w, h, engine, time) {
   const scaleFactor = clamp(Math.min(w, h) / 760, 0.72, 1.35)
   const theme = getZoneTheme(engine.zoneThemeIndex || engine.riftDepth || 1)
 
-  // Central dais soft ambient bloom
+  // Central dais soft ambient bloom + per-zone scenery/hazard additive glows
   const dais = worldToScreen(50, 50, w, h, camera)
   drawAdditiveGlow(g, dais.x, dais.y, 90 * scaleFactor, theme.gridB, 0.12)
+  if (engine.scene === 'combat') {
+    drawZoneSceneryGlows(g, theme, engine, w, h, camera, time, scaleFactor)
+  }
 
   // Safe Zone emerald-cyan additive edge glow
   const telegraphs = engine.telegraphs || []
@@ -4436,6 +4457,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
     let disposed = false
     let isReady = false
     let app = null
+    let effekseerOverlay = null
 
     const initPixi = async () => {
       const pixiApp = new Application()
@@ -4465,6 +4487,8 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
 
       const root = new Container()
       const bgGraphics = new Graphics()
+      const floorTexLayer = new ZoneFloorLayer()
+      const sceneryGraphics = new Graphics()
       const telegraphGraphics = new Graphics()
       const glowGraphics = new Graphics()
       glowGraphics.blendMode = 'add'
@@ -4478,10 +4502,13 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       const overlayGraphics = new Graphics()
 
       loadSpriteTextures(textures, Assets, () => disposed)
+      loadArenaTextures(textures, Assets, () => disposed)
 
       const actorGraphics = new Graphics()
       const vfxGraphics = new Graphics()
       vfxGraphics.blendMode = 'add'
+      const particleFxLayer = new ParticleFxLayer(180)
+      effekseerOverlay = new EffekseerOverlay(host)
 
       const worldUiContainer = new Container()
       const hpBarGraphics = new Graphics()
@@ -4494,12 +4521,15 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
 
       root.addChild(
         bgGraphics,
+        floorTexLayer.container,
+        sceneryGraphics,
         telegraphGraphics,
         shadowGraphics,
         glowGraphics,
         spriteLayer,
         actorGraphics,
         vfxGraphics,
+        particleFxLayer.container,
         overlayGraphics,
         worldUiContainer
       )
@@ -4519,6 +4549,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         if (sceneKey !== lastSceneKey) {
           lastSceneKey = sceneKey
           anim.reset()
+          effekseerOverlay.clearAll()
         }
         if (eng.scene !== 'hub') {
           anim.update(eng, dt, getFacingSign)
@@ -4536,6 +4567,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         root.scale.set(1 + punch * 0.014)
 
         bgGraphics.clear()
+        sceneryGraphics.clear()
         telegraphGraphics.clear()
         glowGraphics.clear()
         actorGraphics.clear()
@@ -4545,6 +4577,9 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         hpBarGraphics.clear()
 
         if (eng.scene === 'hub') {
+          floorTexLayer.hide()
+          particleFxLayer.hideAll()
+          effekseerOverlay.render(eng, width, height, dt)
           floatPool.beginFrame()
           labelPool.beginFrame()
           renderHubScene(
@@ -4574,9 +4609,13 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           floatPool.endFrame()
           labelPool.endFrame()
         } else {
-          renderBackground(bgGraphics, width, height, eng, time)
+          const theme = getZoneTheme(eng.zoneThemeIndex || eng.riftDepth || 1)
+          const sf = clamp(Math.min(width, height) / 760, 0.65, 1.3)
+          const cam = eng.camera || { x: 50, y: 50 }
+          renderBackground(bgGraphics, width, height, eng, time, sceneryGraphics)
+          floorTexLayer.update(textures, theme, width, height, cam, sf)
           if (eng.stageModeId === 'zone_boss') {
-            renderZoneBossFloor(bgGraphics, width, height, eng, time)
+            renderZoneBossFloor(sceneryGraphics, width, height, eng, time)
           }
           renderTelegraphs(telegraphGraphics, width, height, eng, time)
           renderGlows(glowGraphics, width, height, eng, time)
@@ -4588,6 +4627,8 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           renderVfx(vfxGraphics, width, height, eng, time)
           renderSpawnPortals(vfxGraphics, width, height, eng, anim, time)
           renderDeathFx(vfxGraphics, width, height, eng, anim)
+          particleFxLayer.render(textures, eng, theme, width, height, cam, time, sf)
+          effekseerOverlay.render(eng, width, height, dt)
           renderArenaOverlay(overlayGraphics, width, height, eng, time, anim)
           renderWorldUi(hpBarGraphics, floatPool, labelPool, width, height, eng, time)
         }
@@ -4611,6 +4652,10 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
     return () => {
       disposed = true
       resizeObserver?.disconnect()
+      if (effekseerOverlay) {
+        effekseerOverlay.destroy()
+        effekseerOverlay = null
+      }
       if (isReady && app) {
         app.destroy(true, true)
         app = null
