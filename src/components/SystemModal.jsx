@@ -14,6 +14,7 @@ import { ItemIcon, MatIcon, MobIcon, SetIcon, SlotIcon } from './GameIcon.jsx'
 import ZoneArt, { ZoneRouteMap } from './ZoneArt.jsx'
 import HeroPaperdoll, { HeroFigure } from './HeroPaperdoll.jsx'
 import CpAnalysis from './CpAnalysis.jsx'
+import LoadoutPicker from './LoadoutPicker.jsx'
 import { getHeroLook } from '../game/items.js'
 import SkillsPanel from './SkillsPanel.jsx'
 import SaveManager from './SaveManager.jsx'
@@ -1406,6 +1407,9 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                     ) : null
                   })()}
                   <span className="bulk-lock-note">🔒 上鎖裝備自動略過</span>
+                </div>
+                <div className="bag-loadout-strip">
+                  <LoadoutPicker engine={engine} hud={hud} onSync={onSyncHud} compact />
                 </div>
 
                 <div className="bulk-presets-row">

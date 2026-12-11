@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react'
 import { SlotIcon } from './GameIcon.jsx'
+import LoadoutPicker from './LoadoutPicker.jsx'
 
 // CP system v2 panel (character page): where CP comes from, and what to do next for more.
 // Data from engine.getCpReport(); every advice row has a one-click action.
@@ -39,6 +40,8 @@ export default function CpAnalysis({ engine, hud, onSync, onGoForge }) {
           </button>
         )}
       </div>
+
+      <LoadoutPicker engine={engine} hud={hud} onSync={onSync} />
 
       <div className="cp-bar" role="img" aria-label="戰力來源比例">
         {report.parts.map((p) => (

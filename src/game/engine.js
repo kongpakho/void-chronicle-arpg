@@ -1315,6 +1315,152 @@ export class GameEngine {
     }
   }
 
+  // ---- set loadouts: one-click "wear this set" builds -------------------------------------
+  // For each set, searches equipped + bag items for the highest whole-build CP that wears 4
+  // pieces of it (or as many as owned, at least 2), filling the other slots with the best loose
+  // pieces or a 2-piece of another set (4+2). "loose" ignores sets and takes the best stats.
+  // ~1k CP evaluations at most (8 sets x 15 slot picks x 8 fillers); call on demand, not per frame.
+
+  _loadoutCandidates() {
+    const bySlot = {}
+    for (const slotDef of EQUIP_SLOTS) {
+      const list = []
+      if (this.equipment[slotDef.key]) list.push(this.equipment[slotDef.key])
+      for (const it of this.inventory) if (it && it.slot === slotDef.key) list.push(it)
+      bySlot[slotDef.key] = list
+    }
+    return bySlot
+  }
+
+  _evalLoadoutCp(map) {
+    const saved = this.equipment
+    this.equipment = { ...saved, ...map }
+    try {
+      return this._computeStats().cp
+    } finally {
+      this.equipment = saved
+    }
+  }
+
+  getSetLoadouts() {
+    const cand = this._loadoutCandidates()
+    const slots = EQUIP_SLOTS.map((d) => d.key)
+    const power = (it) => getItemPower(it)
+    const best = (slot, pred = () => true) => {
+      let pick = null
+      for (const it of cand[slot]) if (pred(it) && (!pick || power(it) > power(pick))) pick = it
+      return pick
+    }
+    const current = this._computeStats().cp
+    const describe = (map) => {
+      const counts = {}
+      for (const it of Object.values(map)) if (it?.setId) counts[it.setId] = (counts[it.setId] || 0) + 1
+      return counts
+    }
+    const pack = (id, kind, map, cp) => {
+      const counts = describe(map)
+      const sets = Object.entries(counts)
+        .filter(([, c]) => c >= 2)
+        // the set this build is for comes first, then by piece count
+        .sort((a, b) => (a[0] === id ? -1 : b[0] === id ? 1 : b[1] - a[1]))
+        .map(([setId, c]) => ({ setId, count: c, short: GEAR_SETS[setId]?.short, color: GEAR_SETS[setId]?.color }))
+      const swaps = slots.filter((k) => map[k] && map[k] !== this.equipment[k]).length
+      return {
+        id,
+        kind,
+        setId: kind === 'set' ? id : null,
+        label: kind === 'loose' ? '散裝' : sets.map((x) => `${x.short} ${x.count}`).join(' + '),
+        sets,
+        cp,
+        delta: cp - current,
+        swaps,
+        items: Object.fromEntries(slots.map((k) => [k, map[k]?.id || null])),
+      }
+    }
+
+    const options = []
+    // loose: best stats per slot, sets ignored
+    const loose = {}
+    for (const k of slots) {
+      const it = best(k)
+      if (it) loose[k] = it
+    }
+    options.push(pack('loose', 'loose', loose, this._evalLoadoutCp(loose)))
+
+    const combos = (arr, n) => {
+      if (n === 0) return [[]]
+      if (arr.length < n) return []
+      const [head, ...rest] = arr
+      return [...combos(rest, n - 1).map((c) => [head, ...c]), ...combos(rest, n)]
+    }
+    for (const def of GEAR_SET_LIST) {
+      const A = def.id
+      const slotsA = slots.filter((k) => cand[k].some((it) => it.setId === A))
+      if (slotsA.length < 2) continue
+      const k = Math.min(4, slotsA.length)
+      let top = null
+      for (const pick of combos(slotsA, k)) {
+        const base = {}
+        for (const sk of pick) base[sk] = best(sk, (it) => it.setId === A)
+        const rest = slots.filter((sk) => !pick.includes(sk))
+        const fillers = [null, ...GEAR_SET_LIST.map((d) => d.id).filter((id) => id !== A)]
+        for (const B of fillers) {
+          const map = { ...base }
+          let ok = true
+          if (B) {
+            const bSlots = rest.filter((sk) => cand[sk].some((it) => it.setId === B))
+            if (bSlots.length < 2) continue
+            // best two B slots by power, the rest loose
+            const ranked = bSlots
+              .map((sk) => ({ sk, it: best(sk, (it) => it.setId === B) }))
+              .sort((x, y) => power(y.it) - power(x.it))
+              .slice(0, 2)
+            for (const r of ranked) map[r.sk] = r.it
+          }
+          for (const sk of rest) {
+            if (map[sk]) continue
+            // loose filler: prefer not to add stray pieces of A (that would change the count we asked for)
+            map[sk] = best(sk, (it) => it.setId !== A) || best(sk)
+            if (!map[sk]) ok = false
+          }
+          if (!ok && Object.keys(map).length === 0) continue
+          const cp = this._evalLoadoutCp(map)
+          if (!top || cp > top.cp) top = { map, cp }
+        }
+      }
+      if (top) options.push(pack(A, 'set', top.map, top.cp))
+    }
+    const bestCp = Math.max(...options.map((o) => o.cp))
+    for (const o of options) o.best = o.cp === bestCp
+    return { current, options }
+  }
+
+  /** Wear a loadout from getSetLoadouts(): { slot: itemId }. Returns { swaps, gain }. */
+  equipLoadout(items, label = '') {
+    soundEngine.unlock()
+    const before = this._computeStats().cp
+    let swaps = 0
+    this._quietEquip = true
+    try {
+      for (const [slot, id] of Object.entries(items || {})) {
+        if (!id || this.equipment[slot]?.id === id) continue
+        const it = this.inventory.find((x) => x && x.id === id && x.slot === slot)
+        if (it && this.equipItem(id)) swaps += 1
+      }
+    } finally {
+      this._quietEquip = false
+    }
+    const gain = this._computeStats().cp - before
+    if (swaps > 0) {
+      soundEngine.playEquip()
+      this._notify(`已換上${label ? `「${label}」` : ''}搭配（${swaps} 件），戰力 ${gain >= 0 ? '+' : ''}${gain.toLocaleString()}`, gain >= 0 ? '#6df2b0' : '#ffb36b')
+      this._saveState()
+    } else {
+      this._notify('身上已經是這套搭配', '#9ad7ff')
+    }
+    return { swaps, gain }
+  }
+
   /** Equip the best bag item for every slot (greedy on whole-build CP). Returns { swaps, gain }. */
   autoEquipBest() {
     soundEngine.unlock()

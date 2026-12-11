@@ -158,5 +158,35 @@ function explore(wave = 1) {
   assert(again.swaps === 0 && again.gain === 0, 'second click is a no-op')
 }
 
+// ---------------------------------------------------------------- one-click set loadouts
+{
+  store.clear()
+  const e = new GameEngine()
+  const rand = mulberry32(21)
+  for (let i = 0; i < 40; i++) e.inventory.push(C.generateItem(4, i % 2 ? 'legendary' : 'epic', null, 0, null, rand))
+  const before = e._computeStats().cp
+  const { current, options } = e.getSetLoadouts()
+  assert(current === before, 'loadouts report the current CP')
+  const loose = options.find((o) => o.kind === 'loose')
+  assert(loose && loose.sets.length >= 0, 'a loose option is always offered')
+  const sets = options.filter((o) => o.kind === 'set')
+  assert(sets.length >= 4, `set options offered (${sets.length})`)
+  assert(options.filter((o) => o.best).length >= 1, 'the highest-CP option is flagged')
+  for (const o of sets) {
+    assert(o.sets[0]?.setId === o.setId && o.sets[0].count >= 2, `${o.setId}: build wears its own set first (${o.label})`)
+  }
+  const pick = sets.find((o) => o.sets[0].count === 4) || sets[0]
+  const invCount = e.inventory.length
+  const res = e.equipLoadout(pick.items, pick.label)
+  assert(e._computeStats().cp === pick.cp, `wearing ${pick.label} gives the previewed CP`)
+  assert((e._getGearSetCounts()[pick.setId] || 0) === pick.sets[0].count, 'set piece count matches the preview')
+  assert(e.inventory.length === invCount && res.swaps === pick.swaps, 'swapped-out gear goes back to the bag, nothing lost')
+  const again = e.getSetLoadouts().options.find((o) => o.id === pick.id)
+  assert(again.swaps === 0 && again.delta === 0, 'the worn build shows as worn')
+  const back = e.getSetLoadouts().options.find((o) => o.kind === 'loose')
+  e.equipLoadout(back.items, '散裝')
+  assert(e._computeStats().cp === back.cp, 'switching to loose gives its previewed CP')
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : 'all passed'} (${passed} passed)`)
 if (failed) process.exit(1)
