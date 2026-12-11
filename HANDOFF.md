@@ -1,6 +1,6 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-08　｜　最新進度：戰鬥地圖加強（四區專屬場景與場地機制）
+> 最後更新：2026-12-11　｜　最新進度：美術擴充（裝備底材圖示、衍生魔物圖與區域配色、區域插畫、角色紙娃娃）
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件。
 
 ## 1. 專案是什麼
@@ -16,8 +16,9 @@
 ```powershell
 npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
 npx vite build                # 正式建置（輸出到 dist/）
-npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14 / i15，全綠才算通過（約 5～8 分鐘）
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14 / i15 / j16，全綠才算通過（約 5～8 分鐘）
 python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
+python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 2～4 區配色（public/sprites/derived/），改過原圖後重跑
 ```
 
 - 套件管理用 pnpm 10（CI 用 `pnpm install --frozen-lockfile`）。改依賴後要用 `npx pnpm@10 install` 更新 `pnpm-lock.yaml`，否則 CI 會失敗。
@@ -37,9 +38,11 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | `src/game/PixiArena.jsx` | Pixi 渲染主檔（每幀讀引擎狀態來畫） |
 | `src/game/render/*.js` | 渲染輔助：`actorAnim`（程序動畫）、`arenaFx`、`poses`（姿勢圖載入）、`statusFx`（狀態與反應特效）、`skillFx`（新技能特效）、`zoneScenery`（四區場景物件、環境粒子與場地機制）、`mobState`、`draw` |
 | `src/App.jsx` | 主介面（HUD、技能列、據點、戰鬥 UI） |
-| `src/components/` | `SystemModal`（系統視窗，分頁分 4 組）、`SkillsPanel` / `PresetBar` / `PassivesSection` / `AiStrategySection`（技能頁）、`AfkUI`、`CombatUI`、`StatusUI`，以及資料工具 `skillData.js`、`passiveData.js` |
+| `src/components/` | `GameIcon`（向量圖示，含 `ItemIcon` 稀有度框與 `MobIcon`）、`SystemModal`（系統視窗，分頁分 4 組）、`SkillsPanel` / `PresetBar` / `PassivesSection` / `AiStrategySection`（技能頁）、`AfkUI`、`CombatUI`、`StatusUI`，以及資料工具 `skillData.js`、`passiveData.js` |
 | `src/styles.css`、`src/panels.css` | 樣式 |
-| `public/sprites/` | 角色圖（512×512 透明 PNG）與 `poses.json` |
+| `public/sprites/` | 角色圖（512×512 透明 PNG）與 `poses.json`；`derived/` 是 `make_mob_art.py` 產生的衍生圖（384 WebP）與 `derived.json` |
+| `src/components/itemArt.js` | 裝備名稱 → 底材圖示對照（`ITEM_NOUNS` 每個名詞一個圖示）、魔物圖示名稱 |
+| `src/components/ZoneArt.jsx`、`HeroPaperdoll.jsx` | 區域插畫與星域航線（程式繪製 SVG）、角色頁紙娃娃 |
 | `tests/engine/` | 引擎測試（node 直接跑，會 stub 掉 localStorage）。`loadouts.mjs`、`bal8.mjs`、`live8.mjs`、`rates.mjs` 是平衡量測腳本 |
 | `scripts/prep_sprites.py` | 姿勢圖處理 |
 | `.github/workflows/deploy.yml` | GitHub Pages 自動建置與部署（已公開啟用：`https://kongpakho.github.io/void-chronicle-arpg/`） |
@@ -68,18 +71,29 @@ python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行�
 | v7.1：套裝價值計入 CP、換裝整體 CP 預覽；技能頁改版 | ✅ | `2a207e4` |
 | 存檔安全：匯出／匯入、本機備份、損毀保護、多分頁鎖、寫入失敗提示 | ✅ | `a2d6883` |
 | 前期內容：4 種新敵人、波次事件、波次里程碑、4 個新懸賞 | ✅ | `3078f48` |
-| 戰鬥地圖：四區專屬場景物件、環境粒子與場地機制 | ✅ | 本次提交 |
+| 戰鬥地圖：四區專屬場景物件、環境粒子與場地機制 | ✅ | `3ad7ba3` |
+| 視覺素材（Antigravity）：Game-icons 介面圖示、四區地面材質、Kenney 粒子、Effekseer 技能特效 | ✅ | `d6de94d` |
+| 美術擴充：48 種裝備底材圖示與稀有度框、衍生魔物圖與區域配色、菁英光邊、區域插畫與航線、角色紙娃娃與套裝光環 | ✅ | 本次提交 |
 
 ## 6. 待辦（建議順序）
 
 1. **下一步建議（開發商角度評估，2026-12-08）：** 暫停新增系統，依序做 ① 前 30 分鐘體驗（新手引導、核心循環提示、死因顯示、探索波次退回）② 內容（每區一個新頭目機制、2～3 種新敵人）③ 找沒玩過的人試玩前 30 分鐘。另外待決定：要不要做行動裝置版、商業模式（買斷／F2P／免費作品集）。
-2. **缺的姿勢圖（5 張，另有 4 種前期新怪物的底圖與姿勢圖，提示詞都在 `docs/ART_PROMPTS.md`）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
+2. **缺的姿勢圖（5 張；4 種前期新怪物已有衍生圖可用，但想要正式圖仍可依提示詞生圖，提示詞都在 `docs/ART_PROMPTS.md`）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
 3. **後續體驗打磨（選做）：** 依實際遊玩回饋微調手動技巧手感、擴充掛機策略條件或加入新區域／高塔層級。2026-12-08 試玩記下但尚未處理的小問題：
    - 探索區波次只增不減，打不過的波次會一直陣亡（可考慮連續陣亡就退回幾波）；
    - 陣亡／討伐失敗時看不出被什麼打死；
    - 左上掉落提示只合併最上面一筆，星幣／星晶交替時會洗版；
    - 傷害數字疊在同一點；傳送門未解鎖的第 2 區卡片中間空白；`/mats` 一次給的量不夠鍛造一個印記；
    - 技能頁切到「掛機 AI」分頁時視窗會變矮。
+
+### 已完成／已決定事項（2026-12-11）
+- ✅ **美術擴充（不花錢、不侵權）**：素材只用 Game-icons.net（CC BY 3.0，已記在 `CREDITS.md`）和程式自製。
+  - **裝備**：`ITEM_NOUNS` 每個部位從 4 種擴成 8 種底材，共 48 個圖示（`item_*.svg`）；`itemArt.js` 依名稱字尾對應，舊存檔不用遷移，對不到的名稱退回部位圖示。`ItemIcon` 是稀有度框：史詩脈動、傳說／神話掃光、神話彩虹邊、右下角套裝寶石、左上階級。背包卡片、檢視卡、角色頁、強化與重鑄的部位格都改用它。
+  - **魔物**：`scripts/make_mob_art.py` 從自有角色圖產生衍生圖：爆裂爬獸（爬獸換色＋發光爆囊）、裂地衝鋒者（獵犬換色＋雙角）、斷層狙擊手（射手換洋紅色）、孢囊巢（從零繪製），以及爬獸／獵犬／守衛／射手／祭司在第 2～4 區的配色（金／緋紅／翡翠）。選圖順序：區域配色 > 正式圖 > 衍生圖 > 借圖換色；以後放進正式圖（例如 `bomber.png`）會自動優先使用，但正式圖沒有區域配色，要重跑腳本。區域配色進入該區時才載入（`ensureZoneVariants`）。另外加了菁英詞綴色光邊與個體大小 ±5%。傳送門出沒敵種、目標鎖定縮圖也用上新圖。
+  - **地圖**：傳送門每張區域卡片頂部有程式繪製的 SVG 插畫（紫曜水晶尖塔、蒼穹斷柱與符文環、緋紅火山與岩漿、翡翠墜毀艦體），未解鎖的變灰並標示；上方加了「星域航線」，顯示解鎖、掛機中、已討伐，點擊捲到該卡片。
+  - **角色**：角色頁改為紙娃娃（左右 6 格裝備、點擊前往部位強化），光環顏色依件數最多的套裝（2 件以上），否則依最高稀有度；戰鬥中同樣條件會讓主角帶套裝色光邊（`getGearLook`，在 `items.js`）。
+  - 新增 `tests/engine/j16.mjs`（92 項）。
+  - 尚未做：戰場中央地面裝飾（各區已有地面材質與建築，怕太雜先不加）、頭目的區域配色、主角換裝外觀（只有光邊，沒有換武器圖）。
 
 ### 已完成／已決定事項（2026-12-08）
 - ✅ **戰鬥地圖加強（第 1、2 層）**（原本四區是同一個場地換配色，地圖對玩法沒有影響）：

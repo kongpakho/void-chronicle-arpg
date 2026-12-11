@@ -1,0 +1,95 @@
+{
+  "size": 384,
+  "kinds": {
+    "bomber": [
+      "windup",
+      "hurt"
+    ],
+    "charger": [
+      "windup",
+      "attack"
+    ],
+    "sniper": [
+      "windup",
+      "attack"
+    ],
+    "spore_nest": [
+      "windup",
+      "hurt"
+    ]
+  },
+  "zones": {
+    "2": {
+      "crawler": [
+        "windup",
+        "hurt"
+      ],
+      "hound": [
+        "windup",
+        "attack"
+      ],
+      "guardian": [
+        "windup",
+        "attack",
+        "hurt"
+      ],
+      "archer": [
+        "windup",
+        "attack"
+      ],
+      "warden": [
+        "windup",
+        "attack",
+        "hurt"
+      ]
+    },
+    "3": {
+      "crawler": [
+        "windup",
+        "hurt"
+      ],
+      "hound": [
+        "windup",
+        "attack"
+      ],
+      "guardian": [
+        "windup",
+        "attack",
+        "hurt"
+      ],
+      "archer": [
+        "windup",
+        "attack"
+      ],
+      "warden": [
+        "windup",
+        "attack",
+        "hurt"
+      ]
+    },
+    "4": {
+      "crawler": [
+        "windup",
+        "hurt"
+      ],
+      "hound": [
+        "windup",
+        "attack"
+      ],
+      "guardian": [
+        "windup",
+        "attack",
+        "hurt"
+      ],
+      "archer": [
+        "windup",
+        "attack"
+      ],
+      "warden": [
+        "windup",
+        "attack",
+        "hurt"
+      ]
+    }
+  }
+}

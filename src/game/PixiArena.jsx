@@ -24,7 +24,16 @@ import {
 import { renderArenaOverlay, renderDeathFx, renderShadows, renderSpawnPortals, renderZoneBossFloor } from './render/arenaFx'
 import { ParticleFxLayer, ZoneFloorLayer, loadArenaTextures } from './render/arenaTextures'
 import { EffekseerOverlay } from './render/effekseerOverlay'
-import { getHeroPose, getMobPose, loadSpriteTextures, resolveKindTexture, selectPoseTexture } from './render/poses'
+import { getGearLook } from './items.js'
+import {
+  ensureZoneVariants,
+  getHeroPose,
+  getMobPose,
+  loadDerivedTextures,
+  loadSpriteTextures,
+  resolveKindTexture,
+  selectPoseTexture,
+} from './render/poses'
 import {
   mixTint,
   mobBrokenProgress,
@@ -284,6 +293,20 @@ function drawLightningSegment(g, x1, y1, x2, y2, color, width, alpha, seed, segm
   drawPolyline(g, pts, color, width * 2.4, alpha * 0.36)
   drawPolyline(g, pts, color, width, alpha * 0.92)
   drawPolyline(g, pts, '#ffffff', Math.max(1, width * 0.42), alpha)
+}
+
+// Stable -1..1 noise from a mob id (string or number).
+function idNoise(id) {
+  const str = String(id ?? '')
+  let h = 0
+  for (let i = 0; i < str.length; i += 1) h = (h * 31 + str.charCodeAt(i)) | 0
+  return hashNoise(Math.abs(h) % 9973)
+}
+
+// Zone palette index (1..4) used to pick monster recolours; matches the arena theme.
+function mobZoneIndex(engine) {
+  const idx = engine.zoneThemeIndex || engine.riftDepth || 1
+  return ((Math.max(1, idx) - 1) % 4) + 1
 }
 
 function getFacingSign(entity) {
@@ -1906,7 +1929,7 @@ function renderDeathSprites(spritePool, textures, w, h, engine, anim, depthScale
   for (let i = 0; i < anim.deaths.length; i += 1) {
     const d = anim.deaths[i]
     if (!d.active) continue
-    const kindTex = resolveKindTexture(textures, DEATH_TEXTURE_KEY[d.kind] || d.kind)
+    const kindTex = resolveKindTexture(textures, DEATH_TEXTURE_KEY[d.kind] || d.kind, mobZoneIndex(engine))
     const tex = kindTex ? kindTex.tex : textures.crawler
     if (!tex) continue
     const cfg = SPRITE_CONFIG[d.kind] || SPRITE_CONFIG.crawler
@@ -2058,6 +2081,7 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
 
   // Mobs, Treasure Imp & Boss sprites with full walk/scurry, windup charge, & strike animations
   const mobs = engine.mobs || []
+  const zoneIdx = mobZoneIndex(engine)
   for (let i = 0; i < mobs.length; i += 1) {
     const mob = mobs[i]
     if (!isMobRenderable(mob)) continue
@@ -2079,7 +2103,7 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     const isMoving = speed > 0.45 && !isWindup && !isStunned && !isFrozen
 
     // Base art for the kind (borrowed + tinted for kinds without their own art), then the pose image if one exists.
-    const kindTex = resolveKindTexture(textures, mob.kind)
+    const kindTex = resolveKindTexture(textures, mob.kind, zoneIdx)
     if (!kindTex) continue
     const posePick = selectPoseTexture(textures, kindTex.key, kindTex.tex, isFrozen ? null : getMobPose(mob), st, time)
     const tex = posePick.tex
@@ -2092,7 +2116,9 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     const mp = worldToScreen(mob.x, mob.y, w, h, camera)
     const s = depthScale(mp.y)
     const flip = getFacingSign(mob)
-    const baseScale = ((cfg.size * s) / Math.max(1, tex.width || 512)) * (kindTex.scale || 1)
+    // small per-individual size spread so packs don't look stamped out
+    const sizeVar = isBoss ? 1 : 1 + idNoise(mob.id) * 0.05
+    const baseScale = ((cfg.size * s) / Math.max(1, tex.width || 512)) * (kindTex.scale || 1) * sizeVar
     const stride = mob.stridePhase || time * 4 + i * 1.7
 
     let ox = 0
@@ -2304,6 +2330,22 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
         cfg.anchorY,
         mob.y - 0.05,
         { tint: 0xffd866, alpha: shimmerAlpha, rotation: rot, skewX, blendMode: 'add' }
+      )
+    }
+
+    // Elite: affix-coloured rim light (an additive, slightly larger copy behind the sprite)
+    if (mob.affix?.color && !isBoss && !isImp) {
+      const rim = 0.34 + Math.sin(time * 4.2 + i) * 0.1
+      spritePool.acquire(
+        tex,
+        mp.x + ox,
+        mp.y + oy,
+        baseScale * flip * sxMul * 1.08,
+        baseScale * syMul * 1.08,
+        cfg.anchorX,
+        cfg.anchorY,
+        mob.y - 0.04,
+        { tint: parseColor(mob.affix.color), alpha: rim * spawnAlpha, rotation: rot, skewX, blendMode: 'add' }
       )
     }
 
@@ -2641,6 +2683,28 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
         tint = mixTint(tint, chargeTint, chargeFull ? 0.32 + 0.12 * chargePulse : 0.24 * chargeRatio)
       }
     }
+    // Gear look: an active set (2+ pieces) or legendary/mythic gear shows as a rim light
+    const look = getGearLook(engine.equipment)
+    if (chargeRatio <= 0.02 && (look.setCount >= 2 || look.rank >= 4)) {
+      const strength = look.setCount >= 4 ? 0.3 : look.setCount >= 2 ? 0.2 : 0.16
+      spritePool.acquire(
+        heroTex,
+        hp.x + ox,
+        hp.y + oy,
+        baseScale * flip * sxMul * 1.06,
+        baseScale * syMul * 1.06,
+        cfg.anchorX,
+        cfg.anchorY,
+        hero.y - 0.05,
+        {
+          tint: parseColor(look.color),
+          alpha: (strength + Math.sin(time * 3.1) * 0.06) * spawnAlpha,
+          rotation: rot,
+          skewX,
+          blendMode: 'add',
+        }
+      )
+    }
     spritePool.acquire(
       heroTex,
       hp.x + ox,
@@ -2805,7 +2869,7 @@ function renderActors(g, w, h, engine, time, textures = {}) {
     } else if (entry.type === 'mob') {
       const mob = entry.data
       const isImp = mob.kind === 'treasure_imp'
-      const hasMobTex = Boolean(resolveKindTexture(textures, mob.kind))
+      const hasMobTex = Boolean(resolveKindTexture(textures, mob.kind, mobZoneIndex(engine)))
 
       // Elite affix colored ring at feet
       if (mob.affix?.color) {
@@ -4502,6 +4566,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       const overlayGraphics = new Graphics()
 
       loadSpriteTextures(textures, Assets, () => disposed)
+      loadDerivedTextures(textures, Assets, () => disposed)
       loadArenaTextures(textures, Assets, () => disposed)
 
       const actorGraphics = new Graphics()
@@ -4551,6 +4616,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           anim.reset()
           effekseerOverlay.clearAll()
         }
+        if (eng.scene !== 'hub') ensureZoneVariants(textures, Assets, mobZoneIndex(eng), () => disposed)
         if (eng.scene !== 'hub') {
           anim.update(eng, dt, getFacingSign)
         }

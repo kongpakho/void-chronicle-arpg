@@ -6,7 +6,7 @@
 
 - **來源**：[Game-icons.net](https://game-icons.net/)（GitHub：`game-icons/icons`）
 - **授權**：[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)（可商用，需標註原作者）
-- **放置位置**：`src/assets/icons/*.svg`（共 59 個圖示，經由 `src/components/GameIcon.jsx` 載入並以 CSS `currentColor` 著色）
+- **放置位置**：`src/assets/icons/*.svg`（介面、技能、套裝、素材、狀態共 59 個圖示，經由 `src/components/GameIcon.jsx` 載入並以 CSS `currentColor` 著色；裝備與魔物圖示見 1b）
 - **使用之原作者**：
   - **Lorc**（https://lorcblog.blogspot.com/）：`sword-clash`, `implosion`, `energy-shield`, `satellite`, `piercing-sword`, `whirlwind`, `meteor-impact`, `thunder-struck`, `shield-echoes`, `mirror-mirror`, `black-hole-bolas`, `magic-portal`, `sprint`, `orbital-rays`, `broadsword`, `visored-helm`, `breastplate`, `crystal-shine`, `lightning-trio`, `drop`, `snowflake-2`, `eclipse`, `anvil-impact`, `hourglass`, `crystal-growth`, `tesla-coil`, `volcano`, `emerald`, `scales`, `angel-wings`, `crystal-cluster`, `heart-organ`, `microchip`, `snowflake-1`, `cracked-shield`, `ice-cube`, `portal`, `knapsack`, `anvil`, `scroll-unfurled`, `crystal-ball`
   - **Delapouite**（https://delapouite.com/）：`heart-beats`, `enrage`, `bracer`, `ring`, `castle`, `starfighter`, `metal-plate`, `star-gate`, `crosshair`, `knight-banner`, `coins`, `spell-book`
@@ -15,6 +15,23 @@
   - **Carl Olsen**（https://twitter.com/unstoppableCarl）：`flame`
   - **sbed**（http://opengameart.org/content/95-game-icons）：`electric`
   - **Faithtoken**：`minerals`
+
+### 1b. 裝備底材與魔物圖示（2026-12-11 新增 61 個，同樣來自 Game-icons.net，CC BY 3.0）
+
+- **放置位置**：`src/assets/icons/item_*.svg`（48 種裝備底材，對應 `ITEM_NOUNS`，由 `src/components/itemArt.js` 依裝備名稱對應）、`src/assets/icons/mob_*.svg`（12 種魔物 + 菁英標記）
+- **處理方式**：只保留原圖的路徑資料，改為 `currentColor` 上色；下載腳本會略過其他內容
+- **使用之原作者**：
+  - **Lorc**（https://lorcblog.blogspot.com/）：`energy-sword`, `rune-sword`, `crescent-blade`, `reaper-scythe`, `barbed-spear`, `crossed-swords`, `sharp-crown`, `horned-helm`, `heavy-helm`, `layered-armor`, `spiked-armor`, `leather-vest`, `robe`, `mailed-fist`, `thor-fist`, `double-ringed-orb`, `engagement-ring`, `gem-pendant`, `gem-chain`, `floating-crystal`, `unstable-orb`, `concentration-orb`, `angular-spider`, `hound`, `daemon-skull`, `imp`, `tesla-turret`, `sparky-bomb`, `crowned-skull`
+  - **Delapouite**（https://delapouite.com/）：`two-handed-sword`, `magic-axe`, `astronaut-helmet`, `warlock-hood`, `imperial-crown`, `mecha-mask`, `samurai-helmet`, `chest-armor`, `cape-armor`, `heart-armor`, `spiked-shoulder-armor`, `gauntlet`, `bracer`, `winter-gloves`, `armor-punch`, `gloves`, `power-ring`, `diamond-ring`, `globe-ring`, `frozen-ring`, `atom-core`, `heart-battery`, `planet-core`, `dragon-orb`, `metal-golem-head`, `archer`, `mushrooms-cluster`, `charging-bull`
+  - **Skoll**：`bracers`
+  - **sbed**（http://opengameart.org/content/95-game-icons）：`reactor`, `rifle`
+  - **DarkZaitzev**（http://darkzaitzev.deviantart.com/）：`hooded-figure`
+
+### 1c. 本專案自製（非外部素材）
+
+- **衍生魔物圖**：`public/sprites/derived/*.webp` 由 `scripts/make_mob_art.py` 從本專案自有角色圖重新上色、加繪部件產生（爆裂爬獸、裂地衝鋒者、斷層狙擊手、孢囊巢，以及第 2～4 區的區域配色變體）
+- **區域插畫與星域航線**：`src/components/ZoneArt.jsx` 以程式繪製的 SVG
+- **裝備稀有度框、角色紙娃娃與光環**：CSS 與程式繪製
 
 ## 2. 四區戰鬥地圖無縫地面材質
 

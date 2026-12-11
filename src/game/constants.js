@@ -1723,13 +1723,15 @@ const ITEM_PREFIXES = {
   mythic: ['創世', '無盡星海', '原初神諭', '超新星'],
 }
 
-const ITEM_NOUNS = {
-  weapon: ['光刃', '星蝕劍', '裁決巨劍', '斬星刃'],
-  helm: ['觀測盔', '星冕', '折躍頭罩', '神域王冠'],
-  armor: ['戰鎧', '星紋胸甲', '聖域外裝', '星神聖鎧'],
-  bracer: ['脈衝腕甲', '裂隙護手', '迴響護腕', '天罰臂鎧'],
-  ring: ['星核指環', '共鳴戒', '蒼穹印戒', '永恆星環'],
-  core: ['異界核心', '黎明反應爐', '星脈心核', '奇點爐心'],
+// Each noun is a base item with its own icon (ITEM_BASE_ICONS in src/components/itemArt.js).
+// Rename or add a noun there too.
+export const ITEM_NOUNS = {
+  weapon: ['光刃', '星蝕劍', '裁決巨劍', '斬星刃', '相位鐮刀', '裂空長槍', '虛空戰斧', '雙子星刃'],
+  helm: ['觀測盔', '星冕', '折躍頭罩', '神域王冠', '獸角戰盔', '機甲面罩', '守望重盔', '星武兜鍪'],
+  armor: ['戰鎧', '星紋胸甲', '聖域外裝', '星神聖鎧', '棘刺戰甲', '獵影皮甲', '秘紋法袍', '巨像重甲'],
+  bracer: ['脈衝腕甲', '裂隙護手', '迴響護腕', '天罰臂鎧', '雷神拳套', '霜握手套', '破甲拳甲', '織星手套'],
+  ring: ['星核指環', '共鳴戒', '蒼穹印戒', '永恆星環', '永霜指環', '誓約之戒', '星輝墜飾', '星鏈護符'],
+  core: ['異界核心', '黎明反應爐', '星脈心核', '奇點爐心', '浮晶聚能核', '不穩定星珠', '凝神星球', '龍魂寶珠'],
 }
 
 // Single-item power (bag sorting, auto-salvage). Stat weights match hero stat CP (engine _computeStats);

@@ -51,3 +51,36 @@ export function isAutoSold(item, autoSellRarity) {
   if (!item || !autoSellRarity || autoSellRarity === 'off' || !RARITIES[autoSellRarity]) return false
   return rarityRank(item.rarity) <= RARITIES[autoSellRarity].rank
 }
+
+// What the hero's gear "looks like": the set with the most pieces (2+) tints the aura,
+// otherwise the best equipped rarity does. Shared with the arena (hero aura).
+export function getGearLook(equipment = {}) {
+  const counts = {}
+  let bestRank = 0
+  let bestRarity = null
+  for (const item of Object.values(equipment || {})) {
+    if (!item) continue
+    if (item.setId && GEAR_SETS[item.setId]) counts[item.setId] = (counts[item.setId] || 0) + 1
+    const r = RARITIES[item.rarity]
+    if (r && r.rank > bestRank) {
+      bestRank = r.rank
+      bestRarity = item.rarity
+    }
+  }
+  let setId = null
+  let setCount = 0
+  for (const [id, c] of Object.entries(counts)) {
+    if (c > setCount) {
+      setId = id
+      setCount = c
+    }
+  }
+  const set = setCount >= 2 ? GEAR_SETS[setId] : null
+  return {
+    setId: set ? setId : null,
+    setCount: set ? setCount : 0,
+    color: set?.color || (bestRarity ? RARITIES[bestRarity].color : '#8f6cff'),
+    rarity: bestRarity,
+    rank: bestRank,
+  }
+}

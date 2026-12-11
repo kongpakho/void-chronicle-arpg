@@ -10,7 +10,9 @@ import {
   isZoneUnlocked,
 } from './AfkUI.jsx'
 import { BossAffinityChips, getBossAffinity } from './StatusUI.jsx'
-import { MatIcon, SetIcon, SlotIcon } from './GameIcon.jsx'
+import { ItemIcon, MatIcon, MobIcon, SetIcon, SlotIcon } from './GameIcon.jsx'
+import ZoneArt, { ZoneRouteMap } from './ZoneArt.jsx'
+import HeroPaperdoll from './HeroPaperdoll.jsx'
 import SkillsPanel from './SkillsPanel.jsx'
 import SaveManager from './SaveManager.jsx'
 import {
@@ -600,6 +602,24 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
               </div>
 
               {portalTab === 'explore' && (
+                <ZoneRouteMap
+                  nodes={EXPLORE_ZONES.map((zone) => ({
+                    id: zone.id,
+                    name: zone.name,
+                    tier: zone.tier,
+                    color: zone.color,
+                    themeIndex: zone.themeIndex,
+                    unlocked: isZoneUnlocked(hud, zone),
+                    cleared: Boolean(getZoneBossInfo(hud, engine, zone.id)?.cleared ?? hud.zoneProgress?.[zone.id]?.cleared),
+                    current: hud.afkZoneId === zone.id && hud.canResumeAfk,
+                  }))}
+                  onPick={(zoneId) =>
+                    document.getElementById(`zone-card-${zoneId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                />
+              )}
+
+              {portalTab === 'explore' && (
                 <div className="portal-explore-grid">
                   {EXPLORE_ZONES.map((zone) => {
                     const cpReady = (hud.stats?.cp || 0) >= zone.recCp * 0.85
@@ -621,9 +641,11 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                     return (
                       <article
                         key={zone.id}
+                        id={`zone-card-${zone.id}`}
                         className={`portal-zone-card ${unlocked ? '' : 'locked'}`}
                         style={{ '--zone-color': zone.color }}
                       >
+                        <ZoneArt themeIndex={zone.themeIndex} locked={!unlocked} cleared={bossCleared} />
                         <div className="zone-card-head">
                           <div>
                             <span className="zone-tier-tag">TIER {zone.tier}</span>
@@ -653,7 +675,9 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           {[...zone.mobs, ...(zone.specialMobs || []).map((sp) => sp.kind)]
                             .filter((k, idx, arr) => arr.indexOf(k) === idx)
                             .map((mKey) => (
-                              <em key={mKey}>{MOB_TEMPLATES[mKey]?.name || mKey}</em>
+                              <em key={mKey} style={{ '--mob-color': MOB_TEMPLATES[mKey]?.color }}>
+                                <MobIcon kind={mKey} fallback="" /> {MOB_TEMPLATES[mKey]?.name || mKey}
+                              </em>
                             ))}
                         </div>
 
@@ -899,10 +923,19 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
             <div className="character-sheet-wrap">
               <div className="character-sheet">
                 <div className="sheet-portrait">
-                  <img src={`${import.meta.env.BASE_URL || '/'}sprites/hero.png`} alt="曙光劍士" className="modal-hero-art" />
-                  <strong>mumu</strong>
-                  <small>Lv.{hud.level} 曙光劍士</small>
-                  <div className="portrait-record-pill">🗼 最高高塔紀錄：第 {highestTowerFloor} 層</div>
+                  <HeroPaperdoll
+                    equipment={equipment}
+                    slotEnhance={slotEnhanceMap}
+                    heroSrc={`${import.meta.env.BASE_URL || '/'}sprites/hero.png`}
+                    onPickSlot={() => {
+                      setForgeTab('enhance')
+                      setActivePanel('鍛造')
+                    }}
+                  >
+                    <strong>mumu</strong>
+                    <small>Lv.{hud.level} 曙光劍士</small>
+                    <div className="portrait-record-pill">🗼 最高高塔紀錄：第 {highestTowerFloor} 層</div>
+                  </HeroPaperdoll>
                 </div>
 
                 <div className="sheet-stats-grid">
@@ -996,7 +1029,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           className="equip-slot-glyph"
                           style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
                         >
-                          <SlotIcon slotKey={slot.key} fallback={slot.icon} />
+                          <ItemIcon item={item} slotKey={slot.key} size="sm" />
                         </div>
                         <div className="equip-slot-info">
                           <small>
@@ -1402,7 +1435,6 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                     const rarityInfo = RARITIES[item.rarity] || RARITIES.common
                     const slotInfo = EQUIP_SLOTS.find((s) => s.key === item.slot)
                     const aspectInfo = item.aspect ? ITEM_ASPECTS[item.aspect] : null
-                    const setInfo = item.setId ? GEAR_SETS[item.setId] : null
                     const itemCp = getItemPower(item)
                     const preview = equipPreviews[item.id] || null
                     // Arrow = whole-build CP change (set pieces included); falls back to single-item CP
@@ -1439,17 +1471,8 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                             {aspectInfo.icon}
                           </span>
                         )}
-                        {setInfo && (
-                          <span
-                            className="set-dot-badge"
-                            style={{ color: setInfo.color }}
-                            title={setInfo.name}
-                          >
-                            <SetIcon setId={setInfo.id} fallback={setInfo.icon} />
-                          </span>
-                        )}
                         <span className="inv-item-icon" style={{ color: rarityInfo.color }}>
-                          <SlotIcon slotKey={item.slot} fallback={slotInfo?.icon || '◆'} />
+                          <ItemIcon item={item} size="md" />
                         </span>
                         <span className="inv-item-name" style={{ color: rarityInfo.color }}>
                           {item.name}
@@ -1474,7 +1497,9 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                     <div className="inspector-empty">點擊左側裝備以檢視屬性、戰力差與操作</div>
                   ) : (
                     <>
-                      <div className="inspector-head">
+                      <div className="inspector-head with-art">
+                        <ItemIcon item={selectedBagItem} size="lg" />
+                        <div className="inspector-head-body">
                         <div className="inspector-head-top">
                           <small style={{ color: (RARITIES[selectedBagItem.rarity] || RARITIES.rare).color }}>
                             {(RARITIES[selectedBagItem.rarity] || RARITIES.rare).label} ·{' '}
@@ -1495,6 +1520,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                           {selectedBagItem.name}
                           {selectedBagItem.enhance > 0 ? ` +${selectedBagItem.enhance}` : ''}
                         </h3>
+                        </div>
                       </div>
 
                       {/* CP Comparison Strip: whole-build CP (sets included) when the engine can preview */}
@@ -1750,7 +1776,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                               className="equip-slot-glyph"
                               style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
                             >
-                              <SlotIcon slotKey={slot.key} fallback={slot.icon} />
+                              <ItemIcon item={item} slotKey={slot.key} size="sm" />
                             </div>
                             <div className="equip-slot-info">
                               <small>
@@ -2092,7 +2118,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                             className="equip-slot-glyph"
                             style={{ color: rarityInfo ? rarityInfo.color : '#8b86a8' }}
                           >
-                            <SlotIcon slotKey={slot.key} fallback={slot.icon} />
+                            <ItemIcon item={item} slotKey={slot.key} size="sm" />
                           </div>
                           <div className="equip-slot-info">
                             <small>

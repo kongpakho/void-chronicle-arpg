@@ -64,10 +64,71 @@ export async function loadSpriteTextures(textures, Assets, isDisposed) {
   )
 }
 
+// ---------------------------------------------------------------- derived art
+// public/sprites/derived/ holds art built by scripts/make_mob_art.py from the project's own
+// sprites: signature art for kinds without their own (bomber, charger, sniper, spore_nest) and
+// per-zone recolours of the original monsters. Stored as textures['d:<name>'].
+let derivedManifest = null
+// Per texture table, so a remounted arena (new table) loads its own copies.
+const derivedRequested = new WeakMap()
+
+function derivedUrl(name) {
+  return `${BASE_URL}sprites/derived/${name}.webp`
+}
+
+function loadDerivedSet(textures, Assets, isDisposed, names) {
+  let requested = derivedRequested.get(textures)
+  if (!requested) derivedRequested.set(textures, (requested = new Set()))
+  const jobs = names.filter((n) => /^[a-z0-9_]+$/.test(n) && !requested.has(n))
+  for (const n of jobs) requested.add(n)
+  return Promise.allSettled(
+    jobs.map(async (n) => {
+      const tex = await Assets.load(derivedUrl(n))
+      if (!isDisposed() && tex) textures[`d:${n}`] = tex
+    })
+  )
+}
+
+// Loads the manifest and the signature art; zone recolours load later via ensureZoneVariants.
+export async function loadDerivedTextures(textures, Assets, isDisposed) {
+  try {
+    const res = await fetch(`${BASE_URL}sprites/derived/derived.json`, { cache: 'no-cache' })
+    derivedManifest = res.ok ? await res.json() : null
+  } catch {
+    derivedManifest = null
+  }
+  if (!derivedManifest || isDisposed()) return
+  const names = []
+  for (const [kind, poses] of Object.entries(derivedManifest.kinds || {})) {
+    names.push(kind)
+    for (const pose of Array.isArray(poses) ? poses : []) if (POSES.includes(pose)) names.push(`${kind}_${pose}`)
+  }
+  await loadDerivedSet(textures, Assets, isDisposed, names)
+}
+
+// Starts loading one zone's recolours (no-op once requested or when there are none).
+export function ensureZoneVariants(textures, Assets, zone, isDisposed) {
+  const set = derivedManifest?.zones?.[String(zone)]
+  if (!set) return
+  const names = []
+  for (const [kind, poses] of Object.entries(set)) {
+    names.push(`${kind}_z${zone}`)
+    for (const pose of Array.isArray(poses) ? poses : []) if (POSES.includes(pose)) names.push(`${kind}_z${zone}_${pose}`)
+  }
+  loadDerivedSet(textures, Assets, isDisposed, names)
+}
+
 // Base texture for an actor kind. Returns { tex, key, tint, scale } or null.
 // `key` is the texture key used to look up poses; `tint` is non-null for borrowed art.
-export function resolveKindTexture(textures, kind) {
-  if (textures[kind]) return { tex: textures[kind], key: kind, tint: null, scale: 1 }
+// Order: zone recolour of real art > real art > derived signature art > borrowed + tinted art.
+export function resolveKindTexture(textures, kind, zone = 1) {
+  if (textures[kind]) {
+    const vKey = zone > 1 ? `d:${kind}_z${zone}` : null
+    if (vKey && textures[vKey]) return { tex: textures[vKey], key: vKey, tint: null, scale: 1 }
+    return { tex: textures[kind], key: kind, tint: null, scale: 1 }
+  }
+  const dKey = `d:${kind}`
+  if (textures[dKey]) return { tex: textures[dKey], key: dKey, tint: null, scale: KIND_FALLBACK[kind]?.scale || 1, derived: true }
   const fb = KIND_FALLBACK[kind]
   if (!fb) return null
   for (const key of fb.keys) {

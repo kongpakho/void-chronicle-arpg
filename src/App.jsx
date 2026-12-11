@@ -81,6 +81,11 @@ const TARGET_SPRITE_MAP = {
   warden: `${SPRITE_BASE}warden.png`,
   boss: `${SPRITE_BASE}boss.png`,
   treasure_imp: `${SPRITE_BASE}hound.png`,
+  // derived art (scripts/make_mob_art.py)
+  bomber: `${SPRITE_BASE}derived/bomber.webp`,
+  charger: `${SPRITE_BASE}derived/charger.webp`,
+  sniper: `${SPRITE_BASE}derived/sniper.webp`,
+  spore_nest: `${SPRITE_BASE}derived/spore_nest.webp`,
 }
 
 const CHANNEL_TAG_MAP = {

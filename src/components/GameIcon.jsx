@@ -1,4 +1,6 @@
 import React from 'react'
+import { GEAR_SETS, RARITIES } from '../game/constants.js'
+import { itemIconName, mobIconName } from './itemArt.js'
 
 // Eagerly bundle all CC BY 3.0 Game-icons.net SVGs at build time so icons render
 // crisply at any DPI, inherit CSS `currentColor`, and work seamlessly on GitHub Pages.
@@ -99,4 +101,35 @@ export function StatusIcon({ statusId, fallback = '◆', className = '' }) {
 
 export function MenuPanelIcon({ panelId, fallback = '', className = '' }) {
   return <GameIcon name={uiPanelIconName(panelId)} fallback={fallback} className={`gi-menu ${className}`.trim()} />
+}
+
+/**
+ * Framed equipment tile: base-item icon on a rarity backdrop, with a set-colour corner
+ * gem and a moving sheen on legendary / mythic. size: 'sm' | 'md' | 'lg'.
+ */
+export function ItemIcon({ item, slotKey, size = 'md', className = '' }) {
+  const rarity = item?.rarity && RARITIES[item.rarity] ? item.rarity : null
+  const color = rarity ? RARITIES[rarity].color : '#8b86a8'
+  const set = item?.setId ? GEAR_SETS[item.setId] : null
+  const name = item ? itemIconName(item) : slotIconName(slotKey)
+  return (
+    <span
+      className={`item-art item-art-${size} ${rarity ? `r-${rarity}` : 'r-empty'} ${className}`.trim()}
+      style={{ '--rc': color, '--sc': set?.color || color }}
+      aria-hidden="true"
+    >
+      <span className="item-art-ring" />
+      <GameIcon name={name} fallback="◆" className="item-art-glyph" />
+      {set && (
+        <span className="item-art-set" title={set.name}>
+          <GameIcon name={setIconName(set.id)} fallback={set.icon} />
+        </span>
+      )}
+      {item?.tier > 1 && <span className="item-art-tier">T{item.tier}</span>}
+    </span>
+  )
+}
+
+export function MobIcon({ kind, fallback = '◆', className = '' }) {
+  return <GameIcon name={mobIconName(kind)} fallback={fallback} className={`gi-mob ${className}`.trim()} />
 }
