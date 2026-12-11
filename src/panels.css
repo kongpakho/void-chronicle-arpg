@@ -6858,3 +6858,43 @@ button.loadout-row > .loadout-row-key,
 @media (prefers-reduced-motion: reduce) {
   .paperdoll * { animation: none !important; }
 }
+
+/* ==========================================================================
+   Hero gear look (HeroFigure: hero sprite + recoloured overlay layers)
+   ========================================================================== */
+.hero-figure {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.hero-figure img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.hero-figure img:first-child { position: relative; display: block; }
+.doll-hero.hero-figure img { filter: none; animation: none; }
+
+.look-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 2px;
+  padding: 4px 8px 14px;
+  border-radius: 9px;
+  border: 1px dashed rgba(150, 132, 220, 0.4);
+  background: radial-gradient(ellipse at 50% 80%, rgba(120, 90, 220, 0.16), transparent 70%), rgba(12, 13, 28, 0.6);
+}
+.look-preview-fig { width: 74px; height: 74px; }
+.look-preview-arrow { color: var(--gold-strong, #ffd670); font-weight: 900; }
+.look-preview small {
+  position: absolute;
+  bottom: 2px;
+  font-size: 9.5px;
+  color: var(--text-dim, #8f89b3);
+}

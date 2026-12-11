@@ -12,7 +12,8 @@ import {
 import { BossAffinityChips, getBossAffinity } from './StatusUI.jsx'
 import { ItemIcon, MatIcon, MobIcon, SetIcon, SlotIcon } from './GameIcon.jsx'
 import ZoneArt, { ZoneRouteMap } from './ZoneArt.jsx'
-import HeroPaperdoll from './HeroPaperdoll.jsx'
+import HeroPaperdoll, { HeroFigure } from './HeroPaperdoll.jsx'
+import { getHeroLook } from '../game/items.js'
 import SkillsPanel from './SkillsPanel.jsx'
 import SaveManager from './SaveManager.jsx'
 import {
@@ -926,7 +927,6 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   <HeroPaperdoll
                     equipment={equipment}
                     slotEnhance={slotEnhanceMap}
-                    heroSrc={`${import.meta.env.BASE_URL || '/'}sprites/hero.png`}
                     onPickSlot={() => {
                       setForgeTab('enhance')
                       setActivePanel('鍛造')
@@ -1522,6 +1522,22 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                         </h3>
                         </div>
                       </div>
+
+                      {/* Appearance preview: only when this item changes how the hero looks */}
+                      {(() => {
+                        const after = { ...equipment, [selectedBagItem.slot]: selectedBagItem }
+                        const a = getHeroLook(equipment)
+                        const b = getHeroLook(after)
+                        if (a.blade === b.blade && a.cloth === b.cloth && a.glow === b.glow) return null
+                        return (
+                          <div className="look-preview" title="換上後主角外觀的變化（劍刃、披風、盔甲光紋）">
+                            <HeroFigure equipment={equipment} className="look-preview-fig" />
+                            <span className="look-preview-arrow">→</span>
+                            <HeroFigure equipment={after} className="look-preview-fig" />
+                            <small>換上後外觀</small>
+                          </div>
+                        )
+                      })()}
 
                       {/* CP Comparison Strip: whole-build CP (sets included) when the engine can preview */}
                       {selectedPreview ? (

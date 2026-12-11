@@ -8,7 +8,7 @@ globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v
 const root = new URL('../../', import.meta.url)
 const C = await import(new URL('src/game/constants.js', root).href)
 const { itemIconName, mobIconName } = await import(new URL('src/components/itemArt.js', root).href)
-const { getGearLook } = await import(new URL('src/game/items.js', root).href)
+const { getGearLook, getHeroLook, heroLookLayers } = await import(new URL('src/game/items.js', root).href)
 const { mulberry32 } = await import(new URL('src/game/rng.js', root).href)
 
 let passed = 0
@@ -106,6 +106,30 @@ const look = getGearLook(fourSet)
 assert(look.setId === 'frost' && look.setCount === 4 && look.color === C.GEAR_SETS.frost.color, '4-piece set tints the aura')
 assert(look.rank === C.RARITIES.legendary.rank, 'best rarity rank tracked')
 assert(getGearLook({ a: { rarity: 'mythic', setId: 'blood' } }).setId === null, 'a single set piece is not a set aura')
+
+// ---------------------------------------------------------------- hero gear look
+assert(JSON.stringify(getHeroLook(starter)) === JSON.stringify({ blade: 'rare', cloth: null, glow: 'common' }), 'starter gear: rare blade, original cape, common armour glow')
+const mythicLook = getHeroLook({ ...fourSet, weapon: { slot: 'weapon', rarity: 'mythic', setId: 'frost' }, armor: { slot: 'armor', rarity: 'legendary', setId: 'frost' } })
+assert(mythicLook.blade === 'mythic' && mythicLook.cloth === 'frost' && mythicLook.glow === 'legendary', 'mythic weapon + frost set + legendary armour')
+assert(getHeroLook({ weapon: { rarity: 'legendary' } }).blade === null, 'legendary blade is the original art')
+assert(getHeroLook({}).blade === null && getHeroLook(null).cloth === null, 'empty equipment: original art')
+let heroFilesOk = true
+for (const region of Object.keys(manifest.hero.layers)) {
+  for (const lookName of manifest.hero.layers[region]) {
+    for (const pose of manifest.hero.poses) {
+      const name = heroLookLayers({ [region]: lookName }, pose)[0]
+      if (!existsSync(fileURLToPath(new URL(`${name}.webp`, derivedDir)))) {
+        heroFilesOk = false
+        console.error('  missing', name)
+      }
+    }
+  }
+}
+assert(heroFilesOk, 'every hero look layer exists for every pose')
+for (const id of Object.keys(C.GEAR_SETS)) {
+  assert(manifest.hero.layers.cloth.includes(id), `cape colour for set ${id}`)
+}
+for (const r of ['common', 'rare', 'epic', 'mythic']) assert(manifest.hero.layers.blade.includes(r), `blade colour for ${r}`)
 
 console.log(`\n${failed ? `${failed} FAILED` : 'all passed'} (${passed} passed)`)
 if (failed) process.exit(1)

@@ -25,8 +25,9 @@ import { renderArenaOverlay, renderDeathFx, renderShadows, renderSpawnPortals, r
 import { ParticleFxLayer, ZoneFloorLayer, loadArenaTextures } from './render/arenaTextures'
 import { EffekseerOverlay } from './render/effekseerOverlay'
 import { ZoneDecalLayer } from './render/zoneDecals'
-import { getGearLook } from './items.js'
+import { getGearLook, getHeroLook, heroLookLayers } from './items.js'
 import {
+  ensureDerived,
   ensureZoneVariants,
   getHeroPose,
   getMobPose,
@@ -294,6 +295,40 @@ function drawLightningSegment(g, x1, y1, x2, y2, color, width, alpha, seed, segm
   drawPolyline(g, pts, color, width * 2.4, alpha * 0.36)
   drawPolyline(g, pts, color, width, alpha * 0.92)
   drawPolyline(g, pts, '#ffffff', Math.max(1, width * 0.42), alpha)
+}
+
+// Gear appearance on the hero: recoloured overlay layers (blade / cape / armour glow, see
+// items.getHeroLook) drawn over the hero sprite with the same transform. Layers that have not
+// loaded yet are simply skipped, so the original art shows until they arrive.
+function drawHeroLookLayers(spritePool, textures, engine, pose, x, y, sx, sy, cfg, z, opts) {
+  const look = getHeroLook(engine.equipment)
+  const names = heroLookLayers(look, pose)
+  for (let i = 0; i < names.length; i += 1) {
+    const tex = textures[`d:${names[i]}`]
+    if (!tex) continue
+    const k = (textures.hero?.width || 512) / Math.max(1, tex.width || 512)
+    spritePool.acquire(tex, x, y, sx * k, sy * k, cfg.anchorX, cfg.anchorY, z + 0.0001 * (i + 1), opts)
+  }
+  // mythic blade: a pulsing additive copy of the blade layer
+  if (look.blade === 'mythic') {
+    const tex = textures[`d:${names[names.length - 1]}`]
+    if (tex) {
+      const k = (textures.hero?.width || 512) / Math.max(1, tex.width || 512)
+      const pulse = 0.35 + Math.sin((engine.time || 0) * 5.2) * 0.2
+      spritePool.acquire(tex, x, y, sx * k, sy * k, cfg.anchorX, cfg.anchorY, z + 0.0009, {
+        ...opts,
+        tint: 0xffffff,
+        alpha: (opts.alpha ?? 1) * pulse,
+        blendMode: 'add',
+      })
+    }
+  }
+}
+
+function heroPoseOf(textures, tex) {
+  if (tex && tex === textures.hero_windup) return 'windup'
+  if (tex && tex === textures.hero_attack) return 'attack'
+  return ''
 }
 
 // Phase-2 glow colours for bosses drawn with their zone recolour (scripts/make_mob_art.py BOSS_HUES).
@@ -2728,6 +2763,19 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
       hero.y,
       { tint, alpha: heroAlpha, rotation: rot, skewX }
     )
+    drawHeroLookLayers(
+      spritePool,
+      textures,
+      engine,
+      heroPoseOf(textures, heroTex),
+      hp.x + ox,
+      hp.y + oy,
+      baseScale * flip * sxMul,
+      baseScale * syMul,
+      cfg,
+      hero.y,
+      { tint, alpha: heroAlpha, rotation: rot, skewX }
+    )
     if (heroPose.prevTex && heroPose.fade > 0) {
       spritePool.acquire(
         heroPose.prevTex,
@@ -4425,6 +4473,12 @@ function renderHubScene(bgG, telegraphG, glowG, actorG, vfxG, spritePool, textur
         hero.y,
         { tint: 0xffffff, alpha: 1, rotation: rot, skewX }
       )
+      drawHeroLookLayers(spritePool, textures, engine, '', hp.x, hp.y + oy, baseScale * flip * sxMul, baseScale * syMul, cfg, hero.y, {
+        tint: 0xffffff,
+        alpha: 1,
+        rotation: rot,
+        skewX,
+      })
     }
   }
 
@@ -4575,6 +4629,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       const textures = {}
       const anim = new ActorAnimator()
       let lastSceneKey = ''
+      let lastHeroLookKey = ''
       const shadowGraphics = new Graphics()
       const overlayGraphics = new Graphics()
 
@@ -4631,6 +4686,12 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           effekseerOverlay.clearAll()
         }
         if (eng.scene !== 'hub') ensureZoneVariants(textures, Assets, mobZoneIndex(eng), () => disposed)
+        const heroLook = getHeroLook(eng.equipment)
+        const heroLookKey = `${heroLook.blade}|${heroLook.cloth}|${heroLook.glow}`
+        if (heroLookKey !== lastHeroLookKey) {
+          lastHeroLookKey = heroLookKey
+          ensureDerived(textures, Assets, ['', 'windup', 'attack'].flatMap((pose) => heroLookLayers(heroLook, pose)), () => disposed)
+        }
         if (eng.scene !== 'hub') {
           anim.update(eng, dt, getFacingSign)
         }

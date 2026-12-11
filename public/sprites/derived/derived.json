@@ -103,5 +103,36 @@
         "attack"
       ]
     }
+  },
+  "hero": {
+    "poses": [
+      "",
+      "windup",
+      "attack"
+    ],
+    "layers": {
+      "blade": [
+        "common",
+        "rare",
+        "epic",
+        "mythic"
+      ],
+      "cloth": [
+        "storm",
+        "blood",
+        "bastion",
+        "fleet",
+        "frost",
+        "eclipse",
+        "titan",
+        "chrono"
+      ],
+      "glow": [
+        "common",
+        "epic",
+        "legendary",
+        "mythic"
+      ]
+    }
   }
 }

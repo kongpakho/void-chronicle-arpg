@@ -118,6 +118,11 @@ export function ensureZoneVariants(textures, Assets, zone, isDisposed) {
   loadDerivedSet(textures, Assets, isDisposed, names)
 }
 
+// Starts loading derived images by file name (no-op for names already requested).
+export function ensureDerived(textures, Assets, names, isDisposed) {
+  if (names.length) loadDerivedSet(textures, Assets, isDisposed, names)
+}
+
 // Base texture for an actor kind. Returns { tex, key, tint, scale } or null.
 // `key` is the texture key used to look up poses; `tint` is non-null for borrowed art.
 // Order: zone recolour of real art > real art > derived signature art > borrowed + tinted art.

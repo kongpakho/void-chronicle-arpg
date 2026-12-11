@@ -84,3 +84,31 @@ export function getGearLook(equipment = {}) {
     rank: bestRank,
   }
 }
+
+// Hero appearance from gear (overlay layers built by scripts/make_mob_art.py, HERO_LOOKS):
+// blade colour from the weapon's rarity, cape / plume / tabard from the set with the most
+// pieces (2+), armour glow lines from the better of helm and armour rarity. null = original art.
+const HERO_BLADE_LOOKS = { common: 'common', rare: 'rare', epic: 'epic', mythic: 'mythic' }
+const HERO_GLOW_LOOKS = { common: 'common', epic: 'epic', legendary: 'legendary', mythic: 'mythic' }
+const HERO_CLOTH_LOOKS = new Set(['storm', 'blood', 'bastion', 'fleet', 'frost', 'eclipse', 'titan', 'chrono'])
+
+export function getHeroLook(equipment = {}) {
+  const eq = equipment || {}
+  const blade = eq.weapon ? HERO_BLADE_LOOKS[eq.weapon.rarity] || null : null
+  const set = getGearLook(eq).setId
+  const cloth = set && HERO_CLOTH_LOOKS.has(set) ? set : null
+  const rank = (it) => (it && RARITIES[it.rarity] ? RARITIES[it.rarity].rank : 0)
+  const best = rank(eq.armor) >= rank(eq.helm) ? eq.armor : eq.helm
+  const glow = best ? HERO_GLOW_LOOKS[best.rarity] || null : null
+  return { blade, cloth, glow }
+}
+
+// File names (without extension) of the overlay layers for a look and pose ('' | 'windup' | 'attack').
+export function heroLookLayers(look, pose = '') {
+  const prefix = `hero${pose ? `_${pose}` : ''}__`
+  const out = []
+  for (const region of ['cloth', 'glow', 'blade']) {
+    if (look?.[region]) out.push(`${prefix}${region}_${look[region]}`)
+  }
+  return out
+}

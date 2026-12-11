@@ -42,6 +42,42 @@ BOSS_HUES = {2: 205, 3: 282, 4: 150}
 BOSS_SIZE = 512
 
 
+# Hero gear looks: overlay layers that recolour one region of the hero sprite, drawn on top of
+# the original in game (see render/heroLook.js). Region = hue window (+ blade: right of x=280).
+# Looks missing here (blade 'legendary', glow 'rare', cloth with no set) are the original art.
+HERO_POSES = ["", "windup", "attack"]
+HERO_REGIONS = {
+    "blade": {"centre": 35, "half": 40, "smin": 0.25, "vmin": 0.45, "xmin": 280},
+    "cloth": {"centre": 272, "half": 26, "smin": 0.3, "vmin": 0.15, "xmin": 0},
+    "glow": {"centre": 188, "half": 22, "smin": 0.35, "vmin": 0.45, "xmin": 0},
+}
+# (target hue or None to keep, saturation multiplier, value multiplier)
+HERO_LOOKS = {
+    "blade": {  # weapon rarity
+        "common": (210, 0.12, 0.92),
+        "rare": (195, 1.0, 1.0),
+        "epic": (282, 1.0, 1.0),
+        "mythic": (342, 1.05, 1.0),
+    },
+    "cloth": {  # set with the most pieces (2+)
+        "storm": (192, 1.0, 1.0),
+        "blood": (348, 1.05, 0.95),
+        "bastion": (128, 0.95, 1.0),
+        "fleet": (46, 1.0, 1.05),
+        "frost": (195, 0.4, 1.2),
+        "eclipse": (285, 0.85, 0.62),
+        "titan": (20, 1.05, 1.0),
+        "chrono": (168, 0.95, 1.0),
+    },
+    "glow": {  # best of helm / armor rarity
+        "common": (210, 0.15, 0.7),
+        "epic": (285, 1.0, 1.0),
+        "legendary": (45, 1.0, 1.05),
+        "mythic": (340, 1.0, 1.0),
+    },
+}
+
+
 # ---------------------------------------------------------------- colour helpers
 def to_arr(img):
     return np.asarray(img.convert("RGBA"), dtype=np.float32) / 255.0
@@ -318,6 +354,44 @@ def make_spore_nest(pose):
     return img
 
 
+# ---------------------------------------------------------------- hero gear layers
+def hero_layer(img, region, look):
+    """The region of `img` recoloured to `look`, transparent elsewhere (same 512 canvas)."""
+    a = to_arr(img)
+    hsv = rgb_to_hsv(a[..., :3])
+    dist = np.abs(((hsv[..., 0] * 360 - region["centre"] + 540) % 360) - 180)
+    w = (
+        np.clip((region["half"] - dist) / 10.0, 0, 1)
+        * smoothstep(hsv[..., 1], region["smin"], region["smin"] + 0.15)
+        * smoothstep(hsv[..., 2], region["vmin"], region["vmin"] + 0.15)
+    )
+    if region["xmin"]:
+        w[:, : region["xmin"]] = 0
+    target, sat, val = look
+    if target is not None:
+        hsv[..., 0] = hsv[..., 0] + ((target - region["centre"]) / 360.0)
+    hsv[..., 1] = np.clip(hsv[..., 1] * sat, 0, 1)
+    hsv[..., 2] = np.clip(hsv[..., 2] * val, 0, 1)
+    rgb = hsv_to_rgb(hsv)
+    alpha = a[..., 3] * w
+    return to_img(np.concatenate([rgb, alpha[..., None]], -1))
+
+
+def make_hero_layers(written):
+    out = {"poses": [], "layers": {}}
+    for pose in HERO_POSES:
+        src = load(f"hero_{pose}" if pose else "hero")
+        if src is None:
+            continue
+        out["poses"].append(pose)
+        for region, looks in HERO_LOOKS.items():
+            out["layers"].setdefault(region, list(looks))
+            for look, spec in looks.items():
+                name = f"hero{'_' + pose if pose else ''}__{region}_{look}"
+                save(hero_layer(src, HERO_REGIONS[region], spec), name, written, 512)
+    return out
+
+
 # ---------------------------------------------------------------- output
 def save(img, name, written, size=OUT_SIZE):
     if img.size != (size, size):
@@ -394,6 +468,8 @@ def main():
                     poses.append(pose)
             zkinds["boss"] = poses
         manifest["zones"][str(zone)] = zkinds
+
+    manifest["hero"] = make_hero_layers(written)
 
     (OUT / "derived.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     total = sum((OUT / f"{n}.webp").stat().st_size for n in written)
