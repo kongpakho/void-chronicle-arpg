@@ -6898,3 +6898,122 @@ button.loadout-row > .loadout-row-key,
   font-size: 9.5px;
   color: var(--text-dim, #8f89b3);
 }
+
+/* ==========================================================================
+   CP system v2: analysis panel, advice rows, auto-equip button, CP toast
+   ========================================================================== */
+.cp-analysis {
+  margin: 14px 0 6px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(143, 108, 255, 0.35);
+  background: radial-gradient(ellipse at 0% 0%, rgba(143, 108, 255, 0.14), transparent 60%), rgba(14, 15, 32, 0.9);
+}
+.cp-analysis-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cp-analysis-head h4 { margin: 0; font-size: 13px; }
+.cp-analysis-head > b {
+  font-family: var(--font-num);
+  font-size: 20px;
+  color: #ffe08a;
+  text-shadow: 0 0 12px rgba(255, 214, 112, 0.45);
+}
+.cp-auto-btn {
+  margin-left: auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(109, 242, 176, 0.6);
+  background: linear-gradient(135deg, rgba(40, 120, 90, 0.55), rgba(20, 60, 60, 0.7));
+  color: #c9ffe6;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 0 12px rgba(109, 242, 176, 0.25);
+  animation: cpAutoPulse 2.2s ease-in-out infinite;
+}
+.cp-auto-btn.bag { margin-left: 8px; }
+.cp-auto-btn:hover { filter: brightness(1.2); }
+@keyframes cpAutoPulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(109, 242, 176, 0.2); }
+  50% { box-shadow: 0 0 18px rgba(109, 242, 176, 0.5); }
+}
+.cp-bar {
+  display: flex;
+  height: 10px;
+  margin: 10px 0 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+.cp-bar span { height: 100%; transition: width 0.4s ease; }
+.cp-bar span + span { box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.5); }
+.cp-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 10.5px; color: var(--text-muted, #b5aed8); }
+.cp-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cp-legend i { width: 8px; height: 8px; border-radius: 2px; }
+.cp-legend b { font-family: var(--font-num); color: #e6e0f8; }
+.cp-advice { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+.cp-advice-title { font-size: 10.5px; color: var(--text-dim, #8f89b3); }
+.cp-advice-empty { font-size: 11px; color: var(--text-dim, #8f89b3); padding: 6px 0; }
+.cp-advice-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(24, 24, 48, 0.75);
+  border: 1px solid rgba(114, 106, 164, 0.28);
+}
+.cp-advice-row.type-equip { border-color: rgba(109, 242, 176, 0.4); }
+.cp-advice-row.type-set { border-style: dashed; }
+.cp-advice-row.locked { opacity: 0.72; }
+.cp-advice-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: rgba(10, 11, 24, 0.9); color: #c9c2ee; }
+.cp-advice-icon .game-icon { width: 16px; height: 16px; }
+.cp-advice-text { flex: 1; min-width: 0; }
+.cp-advice-text b { display: block; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-advice-text small { display: block; font-size: 10px; color: var(--text-dim, #8f89b3); }
+.cp-advice-gain { font-style: normal; font-family: var(--font-num); font-weight: 900; color: #6df2b0; font-size: 12px; }
+.cp-advice-row button {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 214, 112, 0.5);
+  background: rgba(60, 46, 20, 0.6);
+  color: #ffe08a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.cp-advice-row button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.cp-toast {
+  /* fixed + above the system modal, since most CP changes happen inside it */
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  z-index: 9999;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  pointer-events: none;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, rgba(20, 18, 40, 0.92), rgba(40, 30, 70, 0.92));
+  border: 1px solid rgba(255, 214, 112, 0.55);
+  box-shadow: 0 0 24px rgba(255, 214, 112, 0.3), 0 8px 24px rgba(0, 0, 0, 0.5);
+  /* visible by default; the animation only adds the pop and fade (it is removed at 2.4 s) */
+  /* glow pulse only (box-shadow): a transform / opacity entry animation could stay pending on
+     a freshly inserted fixed element in some browsers and hide the toast entirely */
+  animation: cpToastGlow 0.8s ease-in-out 3;
+}
+.cp-toast small { font-size: 11px; color: #c9c2ee; font-weight: 800; }
+.cp-toast span { font-family: var(--font-num); color: #9e97c6; font-size: 14px; }
+.cp-toast i { font-style: normal; color: #ffd670; }
+.cp-toast b { font-family: var(--font-num); font-size: 22px; color: #fff1c4; text-shadow: 0 0 14px rgba(255, 214, 112, 0.7); }
+.cp-toast em { font-style: normal; font-family: var(--font-num); font-weight: 900; font-size: 15px; }
+.cp-toast.up em { color: #6df2b0; }
+.cp-toast.down { border-color: rgba(255, 95, 122, 0.55); box-shadow: 0 0 24px rgba(255, 95, 122, 0.25), 0 8px 24px rgba(0, 0, 0, 0.5); }
+.cp-toast.down em { color: #ff7a95; }
+@keyframes cpToastGlow {
+  0%, 100% { box-shadow: 0 0 18px rgba(255, 214, 112, 0.25), 0 8px 24px rgba(0, 0, 0, 0.5); }
+  50% { box-shadow: 0 0 34px rgba(255, 214, 112, 0.6), 0 8px 24px rgba(0, 0, 0, 0.5); }
+}
+

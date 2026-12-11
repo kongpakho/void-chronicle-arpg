@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { Application, Assets, Container, Graphics, Sprite, Text } from 'pixi.js'
+import { Application, Assets, BlurFilter, ColorMatrixFilter, Container, Graphics, Sprite, Text } from 'pixi.js'
 import { HUB_STATIONS, WORLD_BOUNDS, clamp, getZoneTheme, RARITIES, screenToWorld, worldToScreen } from './constants'
 import {
   drawFaultTelegraphAccent,
@@ -25,6 +25,7 @@ import { renderArenaOverlay, renderDeathFx, renderShadows, renderSpawnPortals, r
 import { ParticleFxLayer, ZoneFloorLayer, loadArenaTextures } from './render/arenaTextures'
 import { EffekseerOverlay } from './render/effekseerOverlay'
 import { ZoneDecalLayer } from './render/zoneDecals'
+import { AtmosphereLayer } from './render/atmosphere'
 import { getGearLook, getHeroLook, heroLookLayers } from './items.js'
 import {
   ensureDerived,
@@ -4619,6 +4620,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       const bgGraphics = new Graphics()
       const floorTexLayer = new ZoneFloorLayer()
       const decalLayer = new ZoneDecalLayer()
+      const atmosphereLayer = new AtmosphereLayer()
       const sceneryGraphics = new Graphics()
       const telegraphGraphics = new Graphics()
       const glowGraphics = new Graphics()
@@ -4640,6 +4642,21 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       const actorGraphics = new Graphics()
       const vfxGraphics = new Graphics()
       vfxGraphics.blendMode = 'add'
+      // Cinematic pass (settings.cinematic): bloom = blurred additive copies of the glow and skill
+      // VFX layers, plus a gentle contrast / saturation grade on the whole stage.
+      const vfxBloomGraphics = new Graphics()
+      vfxBloomGraphics.blendMode = 'add'
+      const vfxBloomBlur = new BlurFilter({ strength: 14, quality: 3 })
+      vfxBloomGraphics.filters = [vfxBloomBlur]
+      vfxBloomGraphics.alpha = 0.4 // halo only: stronger bloom washes big skills over the actors
+      const glowBloomGraphics = new Graphics()
+      glowBloomGraphics.blendMode = 'add'
+      glowBloomGraphics.filters = [new BlurFilter({ strength: 10, quality: 2 })]
+      glowBloomGraphics.alpha = 0.45
+      const grade = new ColorMatrixFilter()
+      grade.contrast(0.14, false)
+      grade.saturate(0.16, true)
+      let cinematicOn = null
       const particleFxLayer = new ParticleFxLayer(180)
       effekseerOverlay = new EffekseerOverlay(host)
 
@@ -4656,12 +4673,15 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         bgGraphics,
         floorTexLayer.container,
         decalLayer.container,
+        atmosphereLayer.container,
         sceneryGraphics,
         telegraphGraphics,
         shadowGraphics,
         glowGraphics,
+        glowBloomGraphics,
         spriteLayer,
         actorGraphics,
+        vfxBloomGraphics,
         vfxGraphics,
         particleFxLayer.container,
         overlayGraphics,
@@ -4707,6 +4727,15 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         root.position.set(width / 2 + Math.sin(time * 86) * shake * 2.6, height / 2 + Math.cos(time * 73) * shake * 1.9)
         root.scale.set(1 + punch * 0.014)
 
+        const cinematic = eng.settings?.cinematic !== false
+        if (cinematic !== cinematicOn) {
+          cinematicOn = cinematic
+          root.filters = cinematic ? [grade] : null
+          vfxBloomGraphics.visible = cinematic
+          glowBloomGraphics.visible = cinematic
+        }
+        vfxBloomGraphics.clear()
+        glowBloomGraphics.clear()
         bgGraphics.clear()
         sceneryGraphics.clear()
         telegraphGraphics.clear()
@@ -4720,6 +4749,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         if (eng.scene === 'hub') {
           floorTexLayer.hide()
           decalLayer.hide()
+          atmosphereLayer.hide()
           particleFxLayer.hideAll()
           effekseerOverlay.render(eng, width, height, dt)
           floatPool.beginFrame()
@@ -4757,11 +4787,16 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           renderBackground(bgGraphics, width, height, eng, time, sceneryGraphics)
           floorTexLayer.update(textures, theme, width, height, cam, sf)
           decalLayer.update(eng, theme, width, height, sf, time)
+          atmosphereLayer.update(textures, eng, theme, width, height, cam, time, sf)
           if (eng.stageModeId === 'zone_boss') {
             renderZoneBossFloor(sceneryGraphics, width, height, eng, time)
           }
           renderTelegraphs(telegraphGraphics, width, height, eng, time)
           renderGlows(glowGraphics, width, height, eng, time)
+          if (cinematic) {
+            renderGlows(glowBloomGraphics, width, height, eng, time)
+            renderVfx(vfxBloomGraphics, width, height, eng, time)
+          }
           // renderSprites stores per-actor lift that renderShadows reads (layer order is fixed by the container)
           renderSprites(spritePool, textures, width, height, eng, time, anim)
           renderShadows(shadowGraphics, width, height, eng, anim)

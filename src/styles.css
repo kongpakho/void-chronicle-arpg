@@ -4492,3 +4492,180 @@ input:focus-visible {
   height: 11px;
   vertical-align: 0;
 }
+
+/* ==========================================================================
+   Cinematic arena overlay (settings.cinematic): vignette, slow light sweep,
+   film grain, and a heartbeat red edge at low HP. Pure CSS, no input capture.
+   ========================================================================== */
+.arena-cinema {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 75% 70% at 50% 48%, transparent 55%, rgba(2, 3, 12, 0.55) 100%),
+    linear-gradient(to bottom, rgba(4, 5, 18, 0.35), transparent 14%, transparent 86%, rgba(4, 5, 18, 0.45));
+}
+.arena-cinema::before {
+  /* diagonal god-ray sweep */
+  content: '';
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(115deg, transparent 38%, rgba(190, 170, 255, 0.07) 46%, rgba(255, 240, 210, 0.1) 50%, rgba(190, 170, 255, 0.07) 54%, transparent 62%);
+  mix-blend-mode: screen;
+  animation: cinemaSweep 11s ease-in-out infinite;
+}
+.arena-cinema::after {
+  /* film grain */
+  content: '';
+  position: absolute;
+  inset: -50%;
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+  animation: cinemaGrain 0.9s steps(6) infinite;
+}
+.arena-cinema.hub::before { animation-duration: 16s; }
+.arena-cinema.danger {
+  animation: cinemaHeartbeat 1.05s ease-in-out infinite;
+}
+.arena-cinema.off,
+.arena-cinema.off::before,
+.arena-cinema.off::after {
+  background: none;
+  animation: none;
+}
+.arena-cinema.off.danger { animation: cinemaHeartbeat 1.05s ease-in-out infinite; }
+
+@keyframes cinemaSweep {
+  0%, 100% { transform: translateX(-35%); opacity: 0; }
+  45% { opacity: 1; }
+  60% { transform: translateX(35%); opacity: 0; }
+}
+@keyframes cinemaGrain {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-6%, 4%); }
+  40% { transform: translate(5%, -7%); }
+  60% { transform: translate(-3%, 8%); }
+  80% { transform: translate(7%, 2%); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes cinemaHeartbeat {
+  0%, 100% { box-shadow: inset 0 0 60px 10px rgba(255, 30, 70, 0.28); }
+  14% { box-shadow: inset 0 0 110px 26px rgba(255, 30, 70, 0.55); }
+  28% { box-shadow: inset 0 0 70px 12px rgba(255, 30, 70, 0.3); }
+  42% { box-shadow: inset 0 0 100px 22px rgba(255, 30, 70, 0.48); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arena-cinema::before, .arena-cinema::after, .arena-cinema.danger { animation: none; }
+}
+
+/* ==========================================================================
+   UI flair: flowing light on the top bar, panel corner glints, skill slot
+   ready sheen, arena frame glow and portal button shimmer.
+   ========================================================================== */
+.topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #8f6cff 20%, #57dbf0 40%, #ffd670 55%, #ff5e95 70%, transparent);
+  background-size: 200% 100%;
+  opacity: 0.75;
+  filter: drop-shadow(0 0 4px rgba(143, 108, 255, 0.8));
+  animation: uiFlow 7s linear infinite;
+  pointer-events: none;
+}
+@keyframes uiFlow {
+  from { background-position: 200% 0; }
+  to { background-position: 0% 0; }
+}
+
+/* panel corner glints */
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(from var(--panel-spin, 0deg), transparent 0 80%, rgba(143, 108, 255, 0.75) 88%, rgba(87, 219, 240, 0.9) 92%, transparent 96%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: panelSpin 9s linear infinite;
+  pointer-events: none;
+  opacity: 0.55;
+}
+@property --panel-spin {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes panelSpin { to { --panel-spin: 360deg; } }
+
+/* arena frame: soft breathing glow */
+.arena {
+  animation: arenaFrame 6s ease-in-out infinite;
+}
+@keyframes arenaFrame {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(114, 102, 166, 0.25), 0 0 26px rgba(110, 80, 220, 0.18), inset 0 0 40px rgba(0, 0, 0, 0.45); }
+  50% { box-shadow: 0 0 0 1px rgba(140, 120, 210, 0.38), 0 0 38px rgba(110, 80, 220, 0.3), inset 0 0 40px rgba(0, 0, 0, 0.45); }
+}
+
+/* skill slots: sheen sweep when ready, lift on hover */
+.skill-slot {
+  overflow: hidden;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.skill-slot:not(.cooling)::after {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background: linear-gradient(115deg, transparent 44%, rgba(255, 255, 255, 0.28) 50%, transparent 56%);
+  transform: translateX(-80%);
+  animation: slotSheen 4.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.skill-slot:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--skill, #8f6cff) 45%, transparent), 0 0 0 1px color-mix(in srgb, var(--skill, #8f6cff) 70%, transparent);
+}
+@keyframes slotSheen {
+  0%, 62% { transform: translateX(-80%); }
+  100% { transform: translateX(80%); }
+}
+
+/* portal call-to-action shimmer */
+.portal-cta-btn {
+  position: relative;
+  overflow: hidden;
+}
+.portal-cta-btn::after {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(110deg, transparent 42%, rgba(160, 230, 255, 0.4) 50%, transparent 58%);
+  animation: slotSheen 3.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar::after, .panel::before, .arena, .skill-slot::after, .portal-cta-btn::after { animation: none !important; }
+}
+
+/* Death recap (failure screens) */
+.death-recap {
+  margin: 8px 0 4px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  text-align: left;
+  border: 1px solid rgba(255, 90, 120, 0.45);
+  background: linear-gradient(135deg, rgba(70, 12, 28, 0.75), rgba(20, 10, 26, 0.85));
+}
+.death-recap-head { display: flex; align-items: center; gap: 7px; }
+.death-recap-head b { font-size: 12.5px; color: #ffb3c2; }
+.death-recap-icon { font-size: 16px; filter: drop-shadow(0 0 6px rgba(255, 80, 110, 0.7)); }
+.death-recap small { display: block; margin-top: 4px; font-size: 10.5px; color: #d9b8c4; }
+.death-recap p { margin: 6px 0 0; font-size: 11.5px; color: #ffe3a0; line-height: 1.45; }

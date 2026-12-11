@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { GameEngine } from './game/engine.js'
 import PixiArena from './game/PixiArena.jsx'
 import {
@@ -69,9 +70,33 @@ const KIND_LABELS = {
   warden: '虛空祭司',
   boss: '深淵頭目',
   treasure_imp: '虛空星盜',
+  spore_nest: '孢囊巢',
+  bomber: '爆裂爬獸',
+  sniper: '斷層狙擊手',
+  charger: '裂地衝鋒者',
+  turret: '星砲台',
 }
 
 const SPRITE_BASE = `${import.meta.env.BASE_URL || '/'}sprites/`
+
+// Death recap on failure screens: what killed the hero, who did the most damage, how to avoid it
+function DeathRecap({ death }) {
+  if (!death) return null
+  return (
+    <div className="death-recap">
+      <div className="death-recap-head">
+        <span className="death-recap-icon">☠</span>
+        <b>{death.byText}</b>
+      </div>
+      {death.topSource && death.hits > 1 && (
+        <small>
+          最後 5 秒受到 {death.hits} 次攻擊、共 {death.burst.toLocaleString()} 傷害，主要來自【{death.topSource.name}】
+        </small>
+      )}
+      <p>💡 {death.tip}</p>
+    </div>
+  )
+}
 
 const TARGET_SPRITE_MAP = {
   crawler: `${SPRITE_BASE}crawler.png`,
@@ -654,6 +679,20 @@ export default function App() {
 
   const radarInteractables = useMemo(() => collectRadarInteractables(hud), [hud])
 
+  // CP change popup: any change to whole-build CP (equip, enhance, research, level) pops a
+  // "戰力 A → B ▲N" banner for 2.4 s. The first value after load is not announced.
+  const cpNow = hud.stats?.cp || 0
+  const cpPrevRef = useRef(null)
+  const [cpToast, setCpToast] = useState(null)
+  useEffect(() => {
+    const prev = cpPrevRef.current
+    cpPrevRef.current = cpNow
+    if (prev == null || prev === cpNow || !cpNow) return undefined
+    setCpToast({ from: prev, to: cpNow, delta: cpNow - prev, key: Date.now() })
+    const t = setTimeout(() => setCpToast(null), 2400)
+    return () => clearTimeout(t)
+  }, [cpNow])
+
   const quests = hud.quests || []
   const claimableQuests = quests.filter((q) => !q.claimed && q.progress >= q.goal).length
   const hpPct = Math.max(0, Math.min(100, (hud.hero.hp / Math.max(1, hud.hero.maxHp)) * 100))
@@ -1170,6 +1209,27 @@ export default function App() {
         {/* Center Arena */}
         <section className="arena">
           <PixiArena engine={engine} onSyncHud={syncHud} onOpenPanel={handleOpenPanel} />
+          {cpToast &&
+            createPortal(
+            <div key={cpToast.key} className={`cp-toast ${cpToast.delta > 0 ? 'up' : 'down'}`} role="status">
+              <small>戰力</small>
+              <span>{cpToast.from.toLocaleString()}</span>
+              <i>→</i>
+              <b>{cpToast.to.toLocaleString()}</b>
+              <em>
+                {cpToast.delta > 0 ? '▲' : '▼'}
+                {Math.abs(cpToast.delta).toLocaleString()}
+              </em>
+            </div>,
+              document.body
+            )}
+          {/* Cinematic overlay: vignette, light sweep and film grain; red heartbeat edge at low HP */}
+          <div
+            className={`arena-cinema ${hud.settings?.cinematic === false ? 'off' : ''} ${
+              !isHub && hpPct > 0 && hpPct <= 30 ? 'danger' : ''
+            } ${isHub ? 'hub' : 'combat'}`}
+            aria-hidden="true"
+          />
 
           {/* HUB OVERLAYS */}
           {isHub && (
@@ -1515,6 +1575,7 @@ export default function App() {
                         ? '首次討伐！已解鎖下一個探索區，頭目戰利品與保底傳說裝備已入庫。'
                         : '頭目戰利品與保底傳說裝備已收入素材庫與背包。'}
                   </p>
+                  {zoneBossFailed && hud.lastDeath && <DeathRecap death={hud.lastDeath} />}
                   <BossAffinityChips
                     className="result-affinity"
                     affinity={getBossAffinity(activeZoneBossInfo, activeZoneBoss, activeExploreZone)}

@@ -173,6 +173,46 @@ const REACTION_ORDER = ['shatter', 'detonate', 'overload', 'melt']
 const MAX_PARTICLES = 300
 const MAX_FLOATING_TEXTS = 44
 const MAX_LOOT_FEED = 8
+// Level design: deaths on the same explore wave before the run is pulled back, and by how much
+const EXPLORE_PULLBACK = { deaths: 2, waves: 2 }
+// Death recap: field hazards are named by their attack kind
+const HAZARD_ATTACKS = { faultEruption: '斷層噴發', ventEruption: '岩漿裂口', podBlast: '不穩定殘骸艙' }
+const DEATH_ATTACK_LABELS = {
+  bite: '撲咬',
+  houndDash: '衝刺撲擊',
+  slam: '重擊',
+  archerAim: '連射箭矢',
+  projectile: '彈幕',
+  beam: '光束',
+  sniperBeam: '貫穿光束',
+  chargerRush: '直線衝鋒',
+  bomberBlast: '自爆',
+  deathBurst: '死亡爆裂',
+  wardenOrb: '虛空法球',
+  bossMelee: '頭目重擊',
+  ringNova: '環形新星',
+  meteor: '隕星',
+  storm: '風暴',
+  vortexBurst: '漩渦爆發',
+  phaseShock: '相位衝擊',
+  volley: '彈幕齊射',
+  faultEruption: '斷層噴發',
+  ventEruption: '岩漿噴發',
+  podBlast: '殘骸艙爆炸',
+}
+const DEATH_TIPS = {
+  sniperBeam: '狙擊手瞄準線出現後 1.35 秒發射：橫向閃開，或躲到其他怪物後面',
+  chargerRush: '衝鋒者會直線衝到牆邊：往側面閃，撞牆暈眩時必定暴擊',
+  bomberBlast: '爆裂爬獸的引信圈出現就離開，或在引爆前擊殺它',
+  archerAim: '射手的箭會沿預警線飛來：拉開角度或用虛空盾擋',
+  houndDash: '獵犬蓄力後直線撲擊：預警出現時往側邊閃現',
+  bossMelee: '頭目重擊有明顯前搖：預警出現時用閃現躲開，或練習完美閃避',
+  ringNova: '環形新星的安全區在環內或環外，看清預警再移動',
+  faultEruption: '斷層噴發會從牆到牆：看到預警線就橫向離開',
+  ventEruption: '岩漿裂口輪流爆發：避開正在發光的裂口',
+  podBlast: '靠近殘骸艙會啟動引信：繞開或引怪過去炸',
+  deathBurst: '某些怪物死亡時會爆裂：擊殺後先退開',
+}
 const LOOT_FEED_TTL = 6
 const BASE_MAX_INVENTORY = 120
 const MAX_CHAT = 60
@@ -362,6 +402,7 @@ export class GameEngine {
       sfx: true,
       bgm: false,
       shake: true,
+      cinematic: true, // renderer: bloom, colour grade, fog, hero light (off for slow machines)
       autoSellRarity: 'off', // 'off' | 'common' | 'rare'
     }
 
@@ -1180,6 +1221,125 @@ export class GameEngine {
       out[item.id] = this._previewEquipWith(item, base, counts)
     }
     return out
+  }
+
+  /**
+   * CP system v2: where the CP comes from and the best next steps to raise it.
+   * parts: stat contributions scaled to statCp plus the set share; advice: concrete actions
+   * (equip a bag item, enhance a slot, finish a set) ranked by CP gain, each marked affordable.
+   */
+  getCpReport() {
+    const s = this._computeStats()
+    const raw = [
+      { id: 'atk', label: '攻擊', color: '#ff8a5c', value: s.atk * 3.4 },
+      { id: 'hp', label: '生命', color: '#ff5f7a', value: s.maxHp * 0.42 },
+      { id: 'def', label: '防禦', color: '#7fb0ff', value: s.def * 3.0 },
+      { id: 'crit', label: '暴擊', color: '#ffd670', value: s.critChance * 14 + (s.critMult - 1) * 120 },
+      { id: 'haste', label: '急速', color: '#6df2b0', value: s.haste * 10 },
+    ]
+    const rawSum = raw.reduce((a, p) => a + p.value, 0) || 1
+    const parts = raw.map((p) => ({ ...p, value: Math.round((p.value / rawSum) * s.statCp) }))
+    const setValue = s.cp - s.statCp
+    if (setValue > 0) parts.push({ id: 'set', label: '套裝', color: '#c47dff', value: setValue })
+
+    const advice = []
+    // 1) best bag upgrade per slot (whole-build CP, sets included)
+    const previews = this.getEquipCpPreviews()
+    const bestBySlot = {}
+    for (const pv of Object.values(previews)) {
+      if (pv.delta <= 0) continue
+      if (!bestBySlot[pv.slot] || pv.delta > bestBySlot[pv.slot].delta) bestBySlot[pv.slot] = pv
+    }
+    for (const pv of Object.values(bestBySlot)) {
+      const item = this.inventory.find((it) => it.id === pv.itemId)
+      advice.push({
+        type: 'equip',
+        id: `equip-${pv.itemId}`,
+        itemId: pv.itemId,
+        slot: pv.slot,
+        gain: pv.delta,
+        affordable: true,
+        title: `換上 ${item?.name || '背包裝備'}`,
+        detail: pv.setChanges?.some((c) => c.gained) ? '會啟動新的套裝效果' : pv.setChanges?.some((c) => c.lost) ? '注意：會拆掉已啟動的套裝' : '背包裡有更好的裝備',
+      })
+    }
+    // 2) next slot enhancement per slot (simulated +1)
+    for (const slotDef of EQUIP_SLOTS) {
+      const info = this.getEnhanceInfo(slotDef.key)
+      if (!info || info.isMax) continue
+      const prev = this.slotEnhance[slotDef.key] || 0
+      this.slotEnhance[slotDef.key] = prev + 1
+      let after
+      try {
+        after = this._computeStats().cp
+      } finally {
+        this.slotEnhance[slotDef.key] = prev
+      }
+      const gain = after - s.cp
+      if (gain <= 0) continue
+      advice.push({
+        type: 'enhance',
+        id: `enh-${slotDef.key}`,
+        slot: slotDef.key,
+        gain,
+        affordable: Boolean(info.canAfford),
+        successRate: info.successRate,
+        title: `${slotDef.label}部位強化到 +${prev + 1}`,
+        detail: `${info.costGold.toLocaleString()} 星幣 · ${info.costCrystals} 星晶${info.costCores ? ` · ${info.costCores} 核心` : ''}${info.successRate < 100 ? ` · 成功率 ${info.successRate}%` : ''}`,
+      })
+    }
+    // 3) sets one piece away from their next threshold
+    const counts = this._getGearSetCounts()
+    for (const def of GEAR_SET_LIST) {
+      const c = counts[def.id] || 0
+      if (c === 1 || c === 3) {
+        advice.push({
+          type: 'set',
+          id: `set-${def.id}`,
+          setId: def.id,
+          gain: 0,
+          affordable: false,
+          title: `再 1 件${def.short}啟動 ${c + 1} 件效果`,
+          detail: '去探索區刷，或到鍛造定向打造這個套裝',
+        })
+      }
+    }
+    advice.sort((a, b) => (b.affordable === a.affordable ? b.gain - a.gain : b.affordable ? 1 : -1))
+    return {
+      cp: s.cp,
+      statCp: s.statCp,
+      setPct: Math.round((s.setCpBonus || 0) * 100),
+      parts,
+      advice: advice.slice(0, 6),
+      upgradeCount: Object.keys(bestBySlot).length,
+    }
+  }
+
+  /** Equip the best bag item for every slot (greedy on whole-build CP). Returns { swaps, gain }. */
+  autoEquipBest() {
+    soundEngine.unlock()
+    const before = this._computeStats().cp
+    let swaps = 0
+    this._quietEquip = true
+    try {
+      for (let guard = 0; guard < EQUIP_SLOTS.length * 2; guard += 1) {
+        const best = Object.values(this.getEquipCpPreviews()).reduce((a, pv) => (pv.delta > (a?.delta || 0) ? pv : a), null)
+        if (!best) break
+        if (!this.equipItem(best.itemId)) break
+        swaps += 1
+      }
+    } finally {
+      this._quietEquip = false
+    }
+    const gain = this._computeStats().cp - before
+    if (swaps > 0) {
+      soundEngine.playEquip()
+      this._notify(`已換上 ${swaps} 件更好的裝備，戰力 +${gain.toLocaleString()}`, '#6df2b0')
+      this._saveState()
+    } else {
+      this._notify('目前身上已是最佳搭配', '#9ad7ff')
+    }
+    return { swaps, gain }
   }
 
   _getActiveAspectIdSet() {
@@ -2801,7 +2961,10 @@ export class GameEngine {
       this._setBanner(`⚠ 區域菁英｜${boss.name}`, `${zone.name} 第 ${this.wave} 波・${bossCfg.name}的先遣部隊`, 3.0, true)
     } else {
       const count = 5 + (zone.tier >= 3 ? 1 : 0)
-      const event = this._rollWaveEvent(zone)
+      // the event announced on the previous wave-clear banner, if any (see _waveClearPreview)
+    const pre = this._nextWaveEvent
+    this._nextWaveEvent = null
+    const event = pre && pre.wave === this.wave && typeof this._forceWaveEvent !== 'string' ? pre.event : this._rollWaveEvent(zone)
       this.waveEvent = event ? { id: event.id, name: event.name, color: event.color } : null
       const spawnNormal = (n, forceAffix = false) => {
         // random start in the roster so short event waves still rotate through every kind
@@ -3050,12 +3213,29 @@ export class GameEngine {
 
   // A wave event for this explore wave, or null (EXPLORE_WAVE_EVENTS / zone.waveEvents).
   // Tests can force one with engine._forceWaveEvent = 'ambush' (or false to disable events).
-  _rollWaveEvent(zone) {
+  _rollWaveEvent(zone, waveNum = this.wave) {
     const list = Array.isArray(zone?.waveEvents) ? zone.waveEvents : []
     if (this._forceWaveEvent === false || list.length === 0) return null
     if (typeof this._forceWaveEvent === 'string') return EXPLORE_WAVE_EVENTS[this._forceWaveEvent] || null
-    if (this.wave < WAVE_EVENT_TUNING.minWave || Math.random() >= WAVE_EVENT_TUNING.chance) return null
+    if (waveNum < WAVE_EVENT_TUNING.minWave || Math.random() >= WAVE_EVENT_TUNING.chance) return null
     return EXPLORE_WAVE_EVENTS[list[Math.floor(Math.random() * list.length)]] || null
+  }
+
+  // Level design: the wave-clear banner previews the next wave (event rolled now and kept for
+  // the spawn, elite wave, next unclaimed milestone) so the player can prepare.
+  _waveClearPreview() {
+    const zone = this._getZone(this.activeZoneId)
+    const nextW = this.wave + 1
+    // elite waves (every 3rd) have no wave event
+    const event = nextW % 3 === 0 ? null : this._rollWaveEvent(zone, nextW)
+    this._nextWaveEvent = { wave: nextW, event }
+    const parts = []
+    if (event) parts.push(`⚡ 下一波事件【${event.name}】${event.desc}`)
+    if (nextW % 3 === 0) parts.push('⚠ 下一波出現區域菁英')
+    const prog = zone ? this.zoneProgress[zone.id] : null
+    const ms = EXPLORE_WAVE_MILESTONES.find((m) => m.wave >= nextW && !(prog?.milestones || []).includes(m.wave))
+    if (ms) parts.push(ms.wave === nextW ? `🏁 清除第 ${ms.wave} 波可領里程碑獎勵` : `🏁 距離第 ${ms.wave} 波里程碑還有 ${ms.wave - this.wave} 波`)
+    return parts.length ? parts.join('　') : '新一波邊境異獸逼近中...'
   }
 
   // First-time wave milestones for the active explore zone (skipped ones pay out too).
@@ -3303,13 +3483,23 @@ export class GameEngine {
   // Loot pickups go to a side feed instead of floating text. Repeated gold / crystal /
   // common-material pickups within 1.5 s merge into one line.
   _pushLootFeed(text, color = '#ffd670', rarity = null, { kind = 'item', amount = 0, unit = '' } = {}) {
-    const top = this.lootFeed[0]
-    if (kind !== 'item' && top && top.kind === kind && this.time - top.time < 1.5 && top.unit === unit) {
-      top.amount += amount
-      top.text = `${unit}${top.amount}`
-      top.time = this.time
-      top.ttl = LOOT_FEED_TTL
-      return
+    // merge with any recent line of the same currency (not just the top one), so alternating
+    // gold / crystal pickups don't flood the feed; the merged line moves back to the top
+    if (kind !== 'item') {
+      const idx = this.lootFeed.findIndex((e, i) => i < 4 && e.kind === kind && e.unit === unit && this.time - e.time < 3)
+      if (idx >= 0) {
+        const e = this.lootFeed[idx]
+        e.amount += amount
+        e.text = `${unit}${e.amount}`
+        e.time = this.time
+        e.ttl = LOOT_FEED_TTL
+        e.bump = (e.bump || 0) + 1
+        if (idx > 0) {
+          this.lootFeed.splice(idx, 1)
+          this.lootFeed.unshift(e)
+        }
+        return
+      }
     }
     this.lootFeed.unshift({
       id: nextId('feed'),
@@ -3441,14 +3631,30 @@ export class GameEngine {
         return
       }
     }
+    // Damage numbers fan out instead of stacking: each fresh number near the same spot takes the
+    // next slot of a small arc (alternating sides, stepping up), so bursts stay readable.
+    let fx = x + (Math.random() - 0.5) * 2.2
+    let fy = y
+    if (category === 'dmg' || category === 'crit') {
+      let crowd = 0
+      for (const ft of this.floatingTexts) {
+        if ((ft.cat === 'dmg' || ft.cat === 'crit') && ft.maxLife - ft.life < 0.35 && Math.abs(ft.x - x) < 2.5 && Math.abs(ft.y - y) < 4) crowd++
+      }
+      if (crowd > 0) {
+        const side = crowd % 2 ? 1 : -1
+        const step = Math.ceil(crowd / 2)
+        fx = x + side * Math.min(6, 1.8 * step) + (Math.random() - 0.5) * 0.8
+        fy = y - Math.min(5, 1.2 * step)
+      }
+    }
     this.floatingTexts.push({
       id: nextId('ft'),
       text,
       baseText: text,
       count: 1,
       cat: category,
-      x: x + (Math.random() - 0.5) * 2.2,
-      y,
+      x: fx,
+      y: fy,
       vy: isBanner ? -5.5 : isCrit ? -11 : -8.5,
       color,
       size,
@@ -4568,7 +4774,19 @@ export class GameEngine {
     })
   }
 
-  _damageHero(rawDmg) {
+  // Who / what hit the hero, for the death recap ({ name, kind, attack, elite }).
+  _damageSource(owner, attackKind) {
+    const hazard = HAZARD_ATTACKS[attackKind]
+    if (hazard) return { name: hazard, kind: 'hazard', attack: attackKind, elite: false }
+    return {
+      name: owner?.name || null,
+      kind: owner?.kind || null,
+      attack: attackKind || null,
+      elite: Boolean(owner?.affix || owner?.elite),
+    }
+  }
+
+  _damageHero(rawDmg, source = null) {
     if (this.scene !== 'combat' || this.hero.isDead || this.hero.iFrames > 0) return
     if (this._flawlessEliteId) this._flawlessEliteHit = true
 
@@ -4648,11 +4866,18 @@ export class GameEngine {
       const label = absorbed > 0 ? `-${hpDmg} (盾-${absorbed})` : `-${hpDmg}`
       this._spawnFloatingText(label, this.hero.x, this.hero.y - 4.5, '#ff5f7a', 14, false, false)
     }
+    if (hpDmg > 0) {
+      // recent hits (last 5 s) for the death recap
+      this._recentHits = (this._recentHits || []).filter((h) => this.time - h.time < 5)
+      this._recentHits.push({ ...(source || {}), dmg: hpDmg, time: this.time })
+      if (this._recentHits.length > 8) this._recentHits.shift()
+    }
 
     if (this.hero.hp <= 0) {
       this.hero.isDead = true
       this.hero.action = 'hit'
       this.combo = 0
+      this.lastDeath = this._buildDeathRecap(source, hpDmg)
       if (this.stageModeId === 'zone_boss') {
         // Resolved in _updateWaveFlow: never clear entity arrays from inside their update loops
         this._zoneBossFailPending = true
@@ -4660,9 +4885,64 @@ export class GameEngine {
       }
       if (this.farmSession && this.stageModeId === 'explore') this.farmSession.deaths += 1
       this._reviveTimer = 4.5
-      this._setBanner('意識中斷｜星穹重塑中...', '4.5 秒後原地重塑，或點擊撤回據點重整裝備', 4.5, true)
+      const rec = this.lastDeath
+      const pullback = this.stageModeId === 'explore' ? this._noteExploreDeath() : null
+      this._setBanner(
+        `意識中斷｜${rec.byText}`,
+        `${rec.tip}${pullback ? `　·　${pullback}` : ''}　·　4.5 秒後重塑`,
+        4.5,
+        true
+      )
       this._pushChat('系統', '英雄戰敗，正在啟動緊急星穹重塑...', 'combat')
     }
+  }
+
+  _buildDeathRecap(source, lethalDmg) {
+    const hits = (this._recentHits || []).filter((h) => this.time - h.time < 5)
+    const total = hits.reduce((a, h) => a + h.dmg, 0)
+    const src = source || {}
+    const attackName = DEATH_ATTACK_LABELS[src.attack] || '攻擊'
+    const who = src.kind === 'hazard' ? src.name : src.name ? `${src.elite ? '菁英 ' : ''}${src.name}` : null
+    const byText = who ? `被【${who}】的「${attackName}」擊倒（-${lethalDmg}）` : `被「${attackName}」擊倒（-${lethalDmg}）`
+    // biggest contributor in the last 5 s
+    const byName = {}
+    for (const h of hits) {
+      const key = h.kind === 'hazard' ? h.name : h.name || DEATH_ATTACK_LABELS[h.attack] || '攻擊'
+      byName[key] = (byName[key] || 0) + h.dmg
+    }
+    const top = Object.entries(byName).sort((a, b) => b[1] - a[1])[0] || null
+    const tip = DEATH_TIPS[src.attack] || (hits.length >= 4 ? '同時被多個敵人圍攻：先閃現拉開距離，再用範圍技能清場' : '注意紅色預警範圍，看到預警就閃避或拉開距離')
+    return {
+      byText,
+      by: who,
+      attack: attackName,
+      attackId: src.attack || null,
+      lethal: lethalDmg,
+      burst: total,
+      hits: hits.length,
+      topSource: top ? { name: top[0], dmg: top[1] } : null,
+      tip,
+      wave: this.wave || 0,
+      stage: this.stageModeId,
+    }
+  }
+
+  // Level design: an explore wave the hero keeps dying on is a wall, not a challenge.
+  // Two deaths on the same wave pull the run back 2 waves (never below wave 1, never past
+  // already-earned milestones), so AFK farming settles at a wave the build can hold.
+  _noteExploreDeath() {
+    const wave = this.wave || 1
+    if (this._deathWave === wave) this._deathsOnWave = (this._deathsOnWave || 0) + 1
+    else {
+      this._deathWave = wave
+      this._deathsOnWave = 1
+    }
+    if (this._deathsOnWave < EXPLORE_PULLBACK.deaths || wave <= 1) return null
+    const target = Math.max(1, wave - EXPLORE_PULLBACK.waves)
+    this._pendingPullback = target
+    this._deathWave = null
+    this._deathsOnWave = 0
+    return `連續在第 ${wave} 波倒下，重塑後退回第 ${target} 波`
   }
 
   _getItemSellGold(item) {
@@ -5939,6 +6219,7 @@ export class GameEngine {
       this.inventory.splice(idx, 0, prev)
     }
     this._recomputeMaxHp(false)
+    if (this._quietEquip) return true
     soundEngine.playEquip()
     const slotEnh = this.getSlotEnhance(item.slot)
     this._notify(
@@ -7829,6 +8110,20 @@ export class GameEngine {
     soundEngine.playHeal()
     this._spawnVfx({ type: 'heal', x: this.hero.x, y: this.hero.y, radius: 14, color: '#71e0a0', duration: 0.45 })
     this._spawnFloatingText('星穹重塑完成！', this.hero.x, this.hero.y - 5, '#71e0a0', 16, true, true)
+    // Level design: repeated deaths on one explore wave pull the run back (see _noteExploreDeath)
+    const target = this._pendingPullback
+    this._pendingPullback = null
+    if (target && this.stageModeId === 'explore' && target < (this.wave || 1)) {
+      const zoneId = this.activeZoneId
+      this.mobs = []
+      this.telegraphs = []
+      this.projectiles = []
+      this._spawnExploreWave(target)
+      // resume point follows the pullback; best wave and milestones are kept separately
+      if (zoneId && this.zoneProgress[zoneId]) this.zoneProgress[zoneId].wave = target
+      this._setBanner(`退回第 ${target} 波`, '先在這裡穩定刷素材、強化裝備，再往前推進', 2.8, false)
+      this._pushChat('系統', `連續陣亡，探索進度退回第 ${target} 波（里程碑獎勵不受影響）。`, 'system')
+    }
   }
 
   // ==================== UPDATE LOOP ====================
@@ -9563,6 +9858,7 @@ export class GameEngine {
               friendly: false,
               trail: [],
               kind: 'arrow',
+              _src: this._damageSource(owner, 'archerAim'),
               _dmg: owner._baseAtk * A.dmg,
               _life: A.projLife,
             })
@@ -9648,7 +9944,7 @@ export class GameEngine {
         // 反擊架式: a telegraph landing during the stance is cancelled and countered
         if (!this._tryParry(t.ownerId || null)) {
           this._lastResolvedKind = t._kind
-          this._damageHero(t._dmg || 35)
+          this._damageHero(t._dmg || 35, this._damageSource(owner, t._kind))
         }
       }
     }
@@ -9740,7 +10036,7 @@ export class GameEngine {
           }
         }
       } else if (!this.hero.isDead && dist(p.x, p.y, this.hero.x, this.hero.y) <= 3.2) {
-        if (!this._tryParry(null)) this._damageHero(p._dmg || 20)
+        if (!this._tryParry(null)) this._damageHero(p._dmg || 20, p._src || { attack: p.kind === 'arrow' ? 'archerAim' : 'projectile' })
         this.projectiles.splice(i, 1)
       }
     }
@@ -9894,12 +10190,7 @@ export class GameEngine {
           this._waveTimer = 1.8 * (this._passiveOn('automation') ? PASSIVE_TUNING.automationWaveDelay : 1)
           if (this.wave >= 10) this._incrementQuest('wave_push', 1)
           this._checkWaveMilestones()
-          const nextW = this.wave + 1
-          this._setBanner(
-            `第 ${this.wave} 波肅清！`,
-            nextW % 3 === 0 ? '⚠ 下一波將出現區域菁英頭目！' : '新一波邊境異獸逼近中...',
-            1.8
-          )
+          this._setBanner(`第 ${this.wave} 波肅清！`, this._waveClearPreview(), 1.8)
         }
       } else if (this.stageModeId === 'zone_boss') {
         if (this._zoneBossFailPending || this.hero.isDead) {
@@ -10253,6 +10544,7 @@ export class GameEngine {
       },
       stats,
       activeSets: this.getActiveSets(),
+      lastDeath: this.lastDeath || null,
       activeAspects: this.getActiveAspects(),
       combo: this.combo,
       comboRank: getComboRank(this.combo),

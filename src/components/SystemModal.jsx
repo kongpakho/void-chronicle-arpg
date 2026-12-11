@@ -13,6 +13,7 @@ import { BossAffinityChips, getBossAffinity } from './StatusUI.jsx'
 import { ItemIcon, MatIcon, MobIcon, SetIcon, SlotIcon } from './GameIcon.jsx'
 import ZoneArt, { ZoneRouteMap } from './ZoneArt.jsx'
 import HeroPaperdoll, { HeroFigure } from './HeroPaperdoll.jsx'
+import CpAnalysis from './CpAnalysis.jsx'
 import { getHeroLook } from '../game/items.js'
 import SkillsPanel from './SkillsPanel.jsx'
 import SaveManager from './SaveManager.jsx'
@@ -56,6 +57,7 @@ const SETTING_ITEMS = [
   { key: 'sfx', label: '戰鬥音效 (SFX)' },
   { key: 'bgm', label: '背景音樂 (BGM)' },
   { key: 'shake', label: '螢幕震動回饋' },
+  { key: 'cinematic', label: '電影級光影（泛光、調色、霧氣；較耗效能）' },
 ]
 
 const AUTO_SELL_OPTIONS = [
@@ -979,6 +981,16 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                 </div>
               </div>
 
+              <CpAnalysis
+                engine={engine}
+                hud={hud}
+                onSync={onSyncHud}
+                onGoForge={(tab) => {
+                  setForgeTab(tab)
+                  setActivePanel('鍛造')
+                }}
+              />
+
               {/* Equipped Gear & Unified Slot Enhancement Overview */}
               <div className="char-equip-section">
                 <div className="char-section-head">
@@ -1377,6 +1389,22 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                   >
                     ◆ 一鍵分解 (換星晶)
                   </button>
+                  {(() => {
+                    const n = new Set(Object.values(equipPreviews).filter((pv) => pv.delta > 0).map((pv) => pv.slot)).size
+                    return n > 0 ? (
+                      <button
+                        type="button"
+                        className="cp-auto-btn bag"
+                        onClick={() => {
+                          engine.autoEquipBest?.()
+                          onSyncHud()
+                        }}
+                        title="依整體戰力（含套裝）自動換上背包裡更好的裝備"
+                      >
+                        ✦ 一鍵最佳裝備（{n} 個部位可提升）
+                      </button>
+                    ) : null
+                  })()}
                   <span className="bulk-lock-note">🔒 上鎖裝備自動略過</span>
                 </div>
 
