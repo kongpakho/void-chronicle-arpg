@@ -36,6 +36,12 @@ ZONE_KINDS = {
 }
 
 
+# Zone bosses share one sprite; each zone recolours its crimson armour (gold trim kept):
+# 2 azure (審判者), 3 deep violet (噬星者), 4 emerald (旗艦型). Bosses are drawn large, so 512 px.
+BOSS_HUES = {2: 205, 3: 282, 4: 150}
+BOSS_SIZE = 512
+
+
 # ---------------------------------------------------------------- colour helpers
 def to_arr(img):
     return np.asarray(img.convert("RGBA"), dtype=np.float32) / 255.0
@@ -100,7 +106,8 @@ def accent_hue(img):
     return (np.degrees(np.arctan2(y, x)) + 360) % 360
 
 
-def recolor(img, rotate_deg, mode="full", sat=1.0, val=1.0, accent_sat=1.0):
+def recolor(img, rotate_deg, mode="full", sat=1.0, val=1.0, accent_sat=1.0, hue_window=None):
+    """hue_window=(centre_deg, half_width_deg): only recolour hues near the centre (keeps e.g. gold trim)."""
     a = to_arr(img)
     hsv = rgb_to_hsv(a[..., :3])
     if mode == "full":
@@ -108,6 +115,10 @@ def recolor(img, rotate_deg, mode="full", sat=1.0, val=1.0, accent_sat=1.0):
     else:
         # only the glowing accents: clearly saturated and not in deep shadow
         weight = smoothstep(hsv[..., 1], 0.42, 0.62) * smoothstep(hsv[..., 2], 0.3, 0.55)
+    if hue_window is not None:
+        centre, half = hue_window
+        dist = np.abs(((hsv[..., 0] * 360 - centre + 540) % 360) - 180)
+        weight = weight * np.clip((half - dist) / 18.0, 0, 1) * smoothstep(hsv[..., 1], 0.12, 0.3)
     hsv[..., 0] = hsv[..., 0] + (rotate_deg / 360.0) * weight
     glow = smoothstep(hsv[..., 1], 0.35, 0.7) * smoothstep(hsv[..., 2], 0.4, 0.8)
     hsv[..., 1] = np.clip(hsv[..., 1] * sat * (1 + (accent_sat - 1) * glow), 0, 1)
@@ -308,8 +319,9 @@ def make_spore_nest(pose):
 
 
 # ---------------------------------------------------------------- output
-def save(img, name, written):
-    img = img.resize((OUT_SIZE, OUT_SIZE), Image.LANCZOS)
+def save(img, name, written, size=OUT_SIZE):
+    if img.size != (size, size):
+        img = img.resize((size, size), Image.LANCZOS)
     img.save(OUT / f"{name}.webp", "WEBP", quality=88, method=6)
     written.append(name)
 
@@ -368,6 +380,19 @@ def main():
                     save(recolor(src, rot, mode, **kw), f"{kind}_z{zone}_{pose}", written)
                     poses.append(pose)
             zkinds[kind] = poses
+        boss = load("boss")
+        if boss is not None and zone in BOSS_HUES:
+            src_hue = accent_hue(boss)
+            rot = ((BOSS_HUES[zone] - src_hue + 540) % 360) - 180
+            kw = {"mode": "full", "accent_sat": 1.1, "hue_window": (src_hue, 60)}
+            save(recolor(boss, rot, **kw), f"boss_z{zone}", written, BOSS_SIZE)
+            poses = []
+            for pose in POSES:
+                src = load(f"boss_{pose}")
+                if src is not None:
+                    save(recolor(src, rot, **kw), f"boss_z{zone}_{pose}", written, BOSS_SIZE)
+                    poses.append(pose)
+            zkinds["boss"] = poses
         manifest["zones"][str(zone)] = zkinds
 
     (OUT / "derived.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

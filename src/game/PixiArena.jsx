@@ -24,6 +24,7 @@ import {
 import { renderArenaOverlay, renderDeathFx, renderShadows, renderSpawnPortals, renderZoneBossFloor } from './render/arenaFx'
 import { ParticleFxLayer, ZoneFloorLayer, loadArenaTextures } from './render/arenaTextures'
 import { EffekseerOverlay } from './render/effekseerOverlay'
+import { ZoneDecalLayer } from './render/zoneDecals'
 import { getGearLook } from './items.js'
 import {
   ensureZoneVariants,
@@ -293,6 +294,13 @@ function drawLightningSegment(g, x1, y1, x2, y2, color, width, alpha, seed, segm
   drawPolyline(g, pts, color, width * 2.4, alpha * 0.36)
   drawPolyline(g, pts, color, width, alpha * 0.92)
   drawPolyline(g, pts, '#ffffff', Math.max(1, width * 0.42), alpha)
+}
+
+// Phase-2 glow colours for bosses drawn with their zone recolour (scripts/make_mob_art.py BOSS_HUES).
+const BOSS_ZONE_GLOW = {
+  2: ['#4fc3ff', '#ffd870'],
+  3: ['#b45cff', '#ff6ea8'],
+  4: ['#3dffa8', '#c9ffe6'],
 }
 
 // Stable -1..1 noise from a mob id (string or number).
@@ -1117,8 +1125,10 @@ function renderGlows(g, w, h, engine, time) {
     if (isBoss && (m.phase >= 2 || (m.maxHp > 0 && m.hp / m.maxHp <= 0.5))) {
       const bossId = getBossArchetype(m)
       const pulse = 0.85 + Math.sin(time * 6) * 0.15
-      const p2Main = bossId === 'arbiter' ? '#4fc3ff' : bossId === 'devourer' ? '#d94cff' : '#ff2e63'
-      const p2Accent = bossId === 'arbiter' ? '#ffd870' : bossId === 'devourer' ? '#ff6ea8' : '#ff98b5'
+      // zone-recoloured bosses (zones 2-4) glow in their zone colours; zone 1 keeps the archetype colours
+      const zp = BOSS_ZONE_GLOW[mobZoneIndex(engine)]
+      const p2Main = zp ? zp[0] : bossId === 'arbiter' ? '#4fc3ff' : bossId === 'devourer' ? '#d94cff' : '#ff2e63'
+      const p2Accent = zp ? zp[1] : bossId === 'arbiter' ? '#ffd870' : bossId === 'devourer' ? '#ff6ea8' : '#ff98b5'
       drawAdditiveGlow(g, mp.x, mp.y, 118 * scaleFactor * pulse, p2Main, 0.28)
       drawSegmentedArc(g, mp.x, mp.y + 12 * scaleFactor, 84 * scaleFactor * pulse, 34 * scaleFactor * pulse, time * 2.1, Math.PI * 2 + time * 2.1, p2Main, 2.6, 0.55, 22)
       drawSegmentedArc(g, mp.x, mp.y + 12 * scaleFactor, 62 * scaleFactor, 25 * scaleFactor, -time * 2.8, Math.PI * 2 - time * 2.8, p2Accent, 1.8, 0.48, 16)
@@ -2108,6 +2118,7 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     const posePick = selectPoseTexture(textures, kindTex.key, kindTex.tex, isFrozen ? null : getMobPose(mob), st, time)
     const tex = posePick.tex
     const borrowedTint = kindTex.tint
+    const bossRecoloured = isBoss && kindTex.key.startsWith('d:')
     const isStaggered = mobIsStaggered(mob)
     const isBroken = isBoss && mobIsBroken(mob)
     const isEnraged = mobIsEnraged(mob, engine)
@@ -2303,9 +2314,10 @@ function renderSprites(spritePool, textures, w, h, engine, time, anim) {
     else if (isStaggered) tint = 0xc9b4ff
     else if (isStunned) tint = 0x99b8d9
     else if (isImp) tint = 0xffe37a
-    else if (isWindup) tint = isBoss ? (bossId === 'arbiter' ? 0xc4f2ff : 0xff9ec2) : 0xffe4a8
-    else if (isPhase2) tint = bossId === 'arbiter' ? 0xb5eeff : bossId === 'devourer' ? 0xff7eb6 : 0xffb3c8
-    else if (isBoss) tint = bossId === 'arbiter' ? 0x9ee8ff : bossId === 'devourer' ? 0xff9bc2 : 0xffffff
+    // A boss using its zone recolour (derived art) is already coloured: only light warm/red shifts
+    else if (isWindup) tint = isBoss ? (bossRecoloured ? 0xffead2 : bossId === 'arbiter' ? 0xc4f2ff : 0xff9ec2) : 0xffe4a8
+    else if (isPhase2) tint = bossRecoloured ? 0xffd8d8 : bossId === 'arbiter' ? 0xb5eeff : bossId === 'devourer' ? 0xff7eb6 : 0xffb3c8
+    else if (isBoss) tint = bossRecoloured ? 0xffffff : bossId === 'arbiter' ? 0x9ee8ff : bossId === 'devourer' ? 0xff9bc2 : 0xffffff
     else if (borrowedTint != null) tint = borrowedTint
     if (isEnraged && !isHit && !isBroken) tint = mixTint(tint, 0xff4a4a, 0.35 + Math.sin(time * 9) * 0.12)
     if (!isFrozen && (stt.burn > 0 || stt.shock > 0 || stt.chill > 0)) tint = statusSpriteTint(tint, stt, time)
@@ -4552,6 +4564,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       const root = new Container()
       const bgGraphics = new Graphics()
       const floorTexLayer = new ZoneFloorLayer()
+      const decalLayer = new ZoneDecalLayer()
       const sceneryGraphics = new Graphics()
       const telegraphGraphics = new Graphics()
       const glowGraphics = new Graphics()
@@ -4587,6 +4600,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
       root.addChild(
         bgGraphics,
         floorTexLayer.container,
+        decalLayer.container,
         sceneryGraphics,
         telegraphGraphics,
         shadowGraphics,
@@ -4644,6 +4658,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
 
         if (eng.scene === 'hub') {
           floorTexLayer.hide()
+          decalLayer.hide()
           particleFxLayer.hideAll()
           effekseerOverlay.render(eng, width, height, dt)
           floatPool.beginFrame()
@@ -4680,6 +4695,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           const cam = eng.camera || { x: 50, y: 50 }
           renderBackground(bgGraphics, width, height, eng, time, sceneryGraphics)
           floorTexLayer.update(textures, theme, width, height, cam, sf)
+          decalLayer.update(eng, theme, width, height, sf, time)
           if (eng.stageModeId === 'zone_boss') {
             renderZoneBossFloor(sceneryGraphics, width, height, eng, time)
           }

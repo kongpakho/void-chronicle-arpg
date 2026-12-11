@@ -80,6 +80,17 @@ for (const zone of ['2', '3', '4']) {
   assert(['crawler', 'hound', 'guardian', 'archer', 'warden'].every((k) => manifest.zones[zone]?.[k]), `zone ${zone} recolours for the original monsters`)
 }
 
+for (const zone of ['2', '3', '4']) {
+  const poses = manifest.zones[zone]?.boss
+  assert(Array.isArray(poses) && poses.includes('windup') && poses.includes('attack'), `zone ${zone} boss recolour with poses`)
+}
+
+// ---------------------------------------------------------------- arena decals module
+const decalSrc = readFileSync(fileURLToPath(new URL('src/game/render/zoneDecals.js', root)), 'utf8')
+for (const t of C.ZONE_THEMES) {
+  assert(decalSrc.includes(`'${t.id}':`), `ground decals for theme ${t.id}`)
+}
+
 // ---------------------------------------------------------------- gear look
 const plain = getGearLook(starter)
 assert(plain.setId === null && plain.color === C.RARITIES.rare.color, 'starter gear: no set aura, best rarity colour')

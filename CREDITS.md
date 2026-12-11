@@ -29,7 +29,8 @@
 
 ### 1c. 本專案自製（非外部素材）
 
-- **衍生魔物圖**：`public/sprites/derived/*.webp` 由 `scripts/make_mob_art.py` 從本專案自有角色圖重新上色、加繪部件產生（爆裂爬獸、裂地衝鋒者、斷層狙擊手、孢囊巢，以及第 2～4 區的區域配色變體）
+- **衍生魔物圖**：`public/sprites/derived/*.webp` 由 `scripts/make_mob_art.py` 從本專案自有角色圖重新上色、加繪部件產生（爆裂爬獸、裂地衝鋒者、斷層狙擊手、孢囊巢，以及第 2～4 區的魔物與頭目配色變體）
+- **戰場地面裝飾**：`src/game/render/zoneDecals.js` 以程式繪製
 - **區域插畫與星域航線**：`src/components/ZoneArt.jsx` 以程式繪製的 SVG
 - **裝備稀有度框、角色紙娃娃與光環**：CSS 與程式繪製
 
