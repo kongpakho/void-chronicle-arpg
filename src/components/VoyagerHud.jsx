@@ -33,7 +33,7 @@ export function VoyagerHud({hud, engine, menu, sync, open, help, back, classic, 
       {hub ? <button className="v-currency" onClick={()=>open('素材')} title="星幣、星晶、星淵核心">
         <span>◉</span>{hud.gold.toLocaleString()}<span>♦</span>{hud.crystals.toLocaleString()}<span>❖</span>{hud.cores}
       </button> : <button onClick={back} className="v-back">返回據點</button>}
-      <button className="v-mode" onClick={classic} title="切換經典畫面">2D</button>
+      <button className="v-mode" onClick={classic} title="切換經典 2D 畫面（相容模式：可正常遊玩，但新內容只做在 3D）">2D</button>
       <button className="v-music" aria-pressed={hud.settings.bgm} title="背景音樂" onClick={audio}>♫</button>
       <button title="操作指南與暫停" onClick={help}>?</button>
       <button title="系統設定" onClick={()=>open('設定')}>⚙</button>

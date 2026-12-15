@@ -2,9 +2,12 @@ import { EXPLORE_WAVE_EVENTS, EXPLORE_WAVE_MILESTONES, WAVE_EVENT_TUNING, ZONE_H
 import { soundEngine } from '../../audio.js'
 import { nextId, dist, pointInTelegraph } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ---------- zone field mechanics (ZONE_HAZARDS, exploration and rift expeditions) ----------
 
 // Lays out this wave's hazards for the zone (bogs / vents / pods move each wave; the fault is a timer).
+/** @this {GameEngine} */
 export function _setupHazards(zone) {
   this.hazards = []
   this._heroInBog = false
@@ -49,11 +52,13 @@ export function _setupHazards(zone) {
   }
 }
 
+/** @this {GameEngine} */
 export function _inBog(x, y) {
   for (const hz of this.hazards) if (hz.kind === 'bog' && dist(x, y, hz.x, hz.y) <= hz.radius) return true
   return false
 }
 
+/** @this {GameEngine} */
 export function _updateHazards(dt) {
   const H = this._hazardDef
   if (!H || this.scene !== 'combat' || !['explore','expedition'].includes(this.stageModeId)) {
@@ -126,6 +131,7 @@ export function _updateHazards(dt) {
 }
 
 // A fault line across the arena, usually through the hero (always dodgeable: 1.4 s windup).
+/** @this {GameEngine} */
 export function _spawnFaultLine(H, dmg) {
   const through = Math.random() < 0.7
     ? { x: this.hero.x, y: this.hero.y }
@@ -167,6 +173,7 @@ export function _spawnFaultLine(H, dmg) {
 }
 
 // Field hazards hit mobs too (share of max HP; zone elites take elitePct). Imps are immune.
+/** @this {GameEngine} */
 export function _hazardHitMobs(t) {
   for (const m of this.mobs) {
     if (!m.alive || m.kind === 'treasure_imp') continue
@@ -187,6 +194,7 @@ export function _hazardHitMobs(t) {
 
 // A wave event for this explore wave, or null (EXPLORE_WAVE_EVENTS / zone.waveEvents).
 // Tests can force one with engine._forceWaveEvent = 'ambush' (or false to disable events).
+/** @this {GameEngine} */
 export function _rollWaveEvent(zone, waveNum = this.wave) {
   const list = Array.isArray(zone?.waveEvents) ? zone.waveEvents : []
   if (this._forceWaveEvent === false || list.length === 0) return null
@@ -197,6 +205,7 @@ export function _rollWaveEvent(zone, waveNum = this.wave) {
 
 // Level design: the wave-clear banner previews the next wave (event rolled now and kept for
 // the spawn, elite wave, next unclaimed milestone) so the player can prepare.
+/** @this {GameEngine} */
 export function _waveClearPreview() {
   const zone = this._getZone(this.activeZoneId)
   const nextW = this.wave + 1
@@ -213,6 +222,7 @@ export function _waveClearPreview() {
 }
 
 // First-time wave milestones for the active explore zone (skipped ones pay out too).
+/** @this {GameEngine} */
 export function _checkWaveMilestones() {
   const zone = this._getZone(this.activeZoneId)
   const prog = zone ? this.zoneProgress[zone.id] : null
@@ -241,6 +251,7 @@ export function _checkWaveMilestones() {
   return paid
 }
 
+/** @this {GameEngine} */
 export function _updateSporeNest(mob, dt) {
   const A = MOB_ATTACKS.spore_nest
   mob.vx = 0
@@ -276,6 +287,7 @@ export function _updateSporeNest(mob, dt) {
 }
 
 // 爆裂爬獸: the blast also hurts nearby mobs (not elites / imps), then the bomber is gone.
+/** @this {GameEngine} */
 export function _resolveBomberBlast(t, owner) {
   const A = MOB_ATTACKS.bomber
   this._spawnVfx({ type: 'nova', x: t.x, y: t.y, radius: t.radius * 1.15, color: '#ffb36b', duration: 0.5 })

@@ -2,9 +2,12 @@ import { MANUAL_TECH_TUNING, PASSIVE_TUNING, DUAL_RUNE_TUNING, SKILL_MAP, WORLD_
 import { soundEngine } from '../../audio.js'
 import { dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ---- helpers shared by the skill casts ----
 
 // Densest enemy cluster within `radius`: { x, y, count } (centroid of the members), or null.
+/** @this {GameEngine} */
 export function _densestClusterPoint(radius = 13) {
   const alive = this.mobs.filter((m) => m.alive && m.kind !== 'treasure_imp')
   const pool = alive.length > 0 ? alive : this.mobs.filter((m) => m.alive)
@@ -31,6 +34,7 @@ export function _densestClusterPoint(radius = 13) {
 }
 
 // Where a mouse-targeted skill lands: explicit aim > auto cluster > pointer position.
+/** @this {GameEngine} */
 export function _resolveSkillAim(opts, radius, fallbackTarget) {
   if (opts.aim) return { x: opts.aim.x, y: opts.aim.y }
   if (opts.auto) {
@@ -46,6 +50,7 @@ export function _resolveSkillAim(opts, radius, fallbackTarget) {
 
 // ---- v6 phase D: manual techniques (chain, charge, dash-cancel) ----
 
+/** @this {GameEngine} */
 export function isSkillChargeable(keyOrSkillId) {
   const id = SKILL_MAP[keyOrSkillId] ? keyOrSkillId : this._slotSkillId(keyOrSkillId)
   if (!id) return false
@@ -58,11 +63,13 @@ export function isSkillChargeable(keyOrSkillId) {
   return false
 }
 
+/** @this {GameEngine} */
 export function getSkillChargeMaxTime() {
   const mult = this._computeStats().chargeTimeMult || 1
   return Number((MANUAL_TECH_TUNING.chargeMaxTime * mult).toFixed(2))
 }
 
+/** @this {GameEngine} */
 export function beginSkillInput(key) {
   if (this._trialPaused()) return false
   soundEngine.unlock()
@@ -91,6 +98,7 @@ export function beginSkillInput(key) {
   return true
 }
 
+/** @this {GameEngine} */
 export function releaseSkillInput(key = null, opts = {}) {
   if (!this._chargeState) return false
   if (key != null && String(key) !== this._chargeState.key) return false
@@ -103,6 +111,7 @@ export function releaseSkillInput(key = null, opts = {}) {
   return this.castSkill(st.key, { ...opts, chargeRatio: ratio })
 }
 
+/** @this {GameEngine} */
 export function cancelSkillCharge() {
   if (!this._chargeState) return false
   this._chargeState = null
@@ -112,6 +121,7 @@ export function cancelSkillCharge() {
   return true
 }
 
+/** @this {GameEngine} */
 export function _updateManualTech(dt) {
   if (this._chainWindow > 0) this._chainWindow = Math.max(0, this._chainWindow - dt)
   if (this._chainTimer > 0) {
@@ -161,6 +171,7 @@ export function _updateManualTech(dt) {
 // key: loadout slot '1'..'5'. opts: { auto: true } (auto-battle: clustered aim, 0.3 s late),
 // { aim: { x, y } } overrides the mouse position for mouse-targeted skills,
 // { chargeRatio: 0..1 } applies charge scaling for chargeable skills.
+/** @this {GameEngine} */
 export function castSkill(key, opts = {}) {
   if (this._trialPaused()) return false
   soundEngine.unlock()

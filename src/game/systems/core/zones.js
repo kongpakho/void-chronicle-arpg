@@ -1,26 +1,33 @@
 import { BOSS_AFFINITIES, EXPLORE_ZONES, MATERIALS, MATERIAL_EXCHANGE, RARITIES, TRIAL_MODES, ZONE_BOSS_CONFIG, generateItem, getBossConfig, getItemPower, getZoneTheme } from '../../constants.js'
 import { soundEngine } from '../../audio.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== v4: ZONES, MATERIALS, ZONE BOSS & AFK FARMING ====================
 
+/** @this {GameEngine} */
 export function _getZone(zoneId) {
   if (!zoneId) return null
   return EXPLORE_ZONES.find((z) => z.id === zoneId) || null
 }
 
+/** @this {GameEngine} */
 export function _isZoneScaledMode() {
   return this.stageModeId === 'explore' || this.stageModeId === 'zone_boss'
 }
 
 // Auto-battle only drives the hero inside explore zones.
+/** @this {GameEngine} */
 export function _autoActive() {
   return this.auto && this.stageModeId === 'explore'
 }
 
+/** @this {GameEngine} */
 export function _isAfkFarming() {
   return this.scene === 'combat' && this.stageModeId === 'explore' && this.auto && Boolean(this.activeZoneId)
 }
 
+/** @this {GameEngine} */
 export function _isZoneUnlocked(zoneId) {
   const zone = this._getZone(zoneId)
   if (!zone) return false
@@ -30,6 +37,7 @@ export function _isZoneUnlocked(zoneId) {
   return Boolean(this.zoneProgress[zone.unlockAfter]?.cleared)
 }
 
+/** @this {GameEngine} */
 export function _highestClearedZone() {
   let best = null
   for (const z of EXPLORE_ZONES) {
@@ -38,6 +46,7 @@ export function _highestClearedZone() {
   return best
 }
 
+/** @this {GameEngine} */
 export function _hasMaterials(cost) {
   if (!cost) return true
   for (const [id, qty] of Object.entries(cost)) {
@@ -46,6 +55,7 @@ export function _hasMaterials(cost) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _spendMaterials(cost) {
   if (!this._hasMaterials(cost)) return false
   for (const [id, qty] of Object.entries(cost || {})) {
@@ -55,6 +65,7 @@ export function _spendMaterials(cost) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _describeMissingMaterials(cost) {
   const parts = []
   for (const [id, qty] of Object.entries(cost || {})) {
@@ -64,6 +75,7 @@ export function _describeMissingMaterials(cost) {
   return parts.join('、')
 }
 
+/** @this {GameEngine} */
 export function _addMaterials(map, { track = false, x = null, y = null } = {}) {
   if (!map) return
   for (const [id, rawQty] of Object.entries(map)) {
@@ -84,11 +96,13 @@ export function _addMaterials(map, { track = false, x = null, y = null } = {}) {
   }
 }
 
+/** @this {GameEngine} */
 export function _trackFarm(field, amount) {
   if (!this.farmSession || this.stageModeId !== 'explore' || !(amount > 0)) return
   this.farmSession[field] = (this.farmSession[field] || 0) + amount
 }
 
+/** @this {GameEngine} */
 export function _startFarmSession(zoneId) {
   this.farmSession = {
     zoneId,
@@ -104,6 +118,7 @@ export function _startFarmSession(zoneId) {
   }
 }
 
+/** @this {GameEngine} */
 export function _getFarmSessionSnapshot() {
   const s = this.farmSession
   if (!s || this.stageModeId !== 'explore') return null
@@ -132,18 +147,21 @@ export function _getFarmSessionSnapshot() {
   }
 }
 
+/** @this {GameEngine} */
 export function _getProgressDropTier() {
   const towerTier = Math.max(1, Math.floor(this.highestTowerFloor / 2) + 1)
   const cleared = this._highestClearedZone()
   return Math.max(towerTier, cleared ? cleared.dropTier : 1)
 }
 
+/** @this {GameEngine} */
 export function _getTrialTier() {
   const cleared = this._highestClearedZone()
   const zoneEquiv = cleared ? Math.max(1, cleared.dropTier * 2 - 1) : 1
   return Math.max(1, this.highestTowerFloor + 1, zoneEquiv)
 }
 
+/** @this {GameEngine} */
 export function _isDevCommandsAllowed() {
   if (typeof window === 'undefined') return true
   try {
@@ -154,6 +172,7 @@ export function _isDevCommandsAllowed() {
 }
 
 // Never salvages locked items, mythic/protected rewards, or something that upgrades CP / slot power.
+/** @this {GameEngine} */
 export function _storeItemOrSalvage(item, { protectRare = false } = {}) {
   if (!item) return { stored: false, salvaged: false, crystals: 0 }
   if (this.inventory.length < this.maxInventory) {
@@ -209,6 +228,7 @@ export function _storeItemOrSalvage(item, { protectRare = false } = {}) {
   return { stored: true, salvaged: true, crystals: c, removed }
 }
 
+/** @this {GameEngine} */
 export function _evalEquipmentDelta(item) {
   if (!item || !item.slot) return 0
   const curCp = this._computeStats().cp
@@ -220,12 +240,14 @@ export function _evalEquipmentDelta(item) {
 }
 
 // { resist: [{status,label,desc}], weak: [{status,label,desc}] } for a boss affinity id (or empty lists)
+/** @this {GameEngine} */
 export function getBossAffinity(affinityId) {
   const a = BOSS_AFFINITIES[affinityId]
   if (!a) return { resist: [], weak: [] }
   return { resist: a.resist.map((r) => ({ ...r })), weak: a.weak.map((w) => ({ ...w })) }
 }
 
+/** @this {GameEngine} */
 export function getZoneBossInfo(zoneId) {
   const zone = this._getZone(zoneId)
   if (!zone) return null
@@ -249,6 +271,7 @@ export function getZoneBossInfo(zoneId) {
   }
 }
 
+/** @this {GameEngine} */
 export function enterZoneBoss(zoneId) {
   soundEngine.unlock()
   const zone = this._getZone(zoneId)
@@ -325,6 +348,7 @@ export function enterZoneBoss(zoneId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _triggerZoneBossCleared() {
   const zone = this._getZone(this.activeZoneId)
   if (!zone) return
@@ -404,6 +428,7 @@ export function _triggerZoneBossCleared() {
   this._saveState()
 }
 
+/** @this {GameEngine} */
 export function _failZoneBoss() {
   const zone = this._getZone(this.activeZoneId)
   for (const m of this.mobs) m.alive = false
@@ -428,6 +453,7 @@ export function _failZoneBoss() {
   this._saveState()
 }
 
+/** @this {GameEngine} */
 export function _failTrial(modeId) {
   this._trialFailPending = false
   for (const m of this.mobs) m.alive = false
@@ -452,6 +478,7 @@ export function _failTrial(modeId) {
   this._saveState()
 }
 
+/** @this {GameEngine} */
 export function exchangeMaterial(fromId) {
   soundEngine.unlock()
   const ex = MATERIAL_EXCHANGE.find((e) => e.fromId === fromId)

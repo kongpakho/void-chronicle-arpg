@@ -13,6 +13,21 @@
 - fragments.ts 按需載入 Rapier，計算碎片重力、旋轉、碰撞與反彈。傷害、移動及敵人 AI 沿用平面規則。無法載入物理模組時仍可進行戰鬥。
 - 角色進度沿用 void_chronicle_save_v5。畫面偏好另存於 void.view。若舊版已把 J 或 K 指派給技能，會保留原鍵位並為新動作選未佔用的按鍵。從設定檢視實際對應。
 
+## 兩套畫面的維護方針
+
+3D 是主要畫面。經典 2D（PixiArena）凍結為相容模式，在 WebGL 2 無法使用時自動接手，也可從右上角手動切換。
+
+- 新的敵人、技能特效、場景與介面只需要做在 3D（src/three）。2D 不必跟進，也不要為了 2D 增加新素材。
+- 2D 只要求能正常遊玩：遊戲規則都在引擎裡，兩邊共用；2D 遇到沒有對應圖像的東西時要退回替代畫法，不能報錯。
+- 新增敵人種類時，在 src/game/render/poses.js 的 KIND_FALLBACK 給它一個借用的圖像與色調即可。tests/engine/classic2d.mjs 會檢查每種敵人都有 2D 圖像。
+- 若之後決定完全移除 2D，WebGL 2 失敗時需改成顯示提示畫面，並刪除 PixiArena、src/game/render 與 public/sprites 中只有 2D 使用的素材。
+
+## 程式碼閱讀指引
+
+- src/three 的模型由 Batch.add 與 Batch.joint 逐幀組成。模型裡的數字是局部位移與尺寸（世界單位，英雄約 8 單位高），不是調校值；調校值集中在各檔開頭的具名常數，例如 stage.ts 的鏡頭與縮放、fragments.ts 的碎片物理。
+- Batch.add 的最後一個參數是材質：SOLID、EMISSIVE、GLOW、SHADE，說明在 batch.ts 開頭。
+- 引擎模組的每個匯出函式都標有 `@this {GameEngine}`，src/game/engine-methods.d.ts 把它們併入 GameEngine 型別。編輯器因此能從 this.xxx() 或 engine.xxx() 跳到定義。新增模組時，同時加到 engine.js 的註冊清單與 engine-methods.d.ts；tests/engine/editor-types.mjs 會檢查兩邊一致。
+
 ## 驗證
 
 執行 pnpm test:engine 可跑完整測試。只檢查新增規則可執行 node tests/engine/expedition.mjs。測試涵蓋三擊、星印、格擋窗口、反擊、角色邊界、休整與險途、行走選路、倒數、結算防重複、失敗重試與舊版熱鍵。

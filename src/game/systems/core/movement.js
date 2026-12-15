@@ -2,6 +2,9 @@ import { HUB_STATIONS, AI_STRATEGY_PRESET_MAP, MOB_ATTACKS, SKILL_TUNING, WORLD_
 import { soundEngine } from '../../audio.js'
 import { MAX_PARTICLES, nextId, dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _updateHeroAnimState() {
   const h = this.hero
   const busy = h.actionTimer > 0 && ['attack', 'slash', 'nova', 'ult', 'summon', 'heal', 'shield'].includes(h.action)
@@ -12,6 +15,7 @@ export function _updateHeroAnimState() {
   else h.animState = 'idle'
 }
 
+/** @this {GameEngine} */
 export function _updateCamera(dtReal) {
   if (this.scene === 'hub') {
     this.camera.x = this.camera.y = 50
@@ -24,6 +28,7 @@ export function _updateCamera(dtReal) {
   this.camera.y = clamp(this.camera.y + (targetCamY - this.camera.y) * lerpAmt, 42, 58)
 }
 
+/** @this {GameEngine} */
 export function _updateHeroHub(dt) {
   const baseSpeed = 24
   let vx = 0
@@ -73,6 +78,7 @@ export function _updateHeroHub(dt) {
   if (this.hero.cloakTrail.length > 8) this.hero.cloakTrail.length = 8
 }
 
+/** @this {GameEngine} */
 export function _updateHeroCombat(dt) {
   this._updateManualTech(dt)
 
@@ -274,6 +280,7 @@ export function _updateHeroCombat(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function _triggerSwordAura() {
   // Sword Aura Blessing: every 3rd basic attack fires piercing golden wave
   const swordAuraStacks = this._getBlessingStacks('sword_aura')
@@ -301,6 +308,7 @@ export function _triggerSwordAura() {
   }
 }
 
+/** @this {GameEngine} */
 export function _boundHub() {
   if (this.scene !== 'hub') return
   for (const station of HUB_STATIONS) {

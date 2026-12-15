@@ -2,6 +2,9 @@ import { BLESSINGS, PASSIVE_TUNING, RARITIES, generateItem } from '../../constan
 import { soundEngine } from '../../audio.js'
 import { shuffleCopy } from '../../rng.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _triggerTowerFloorCleared() {
   this.waveState = 'cleared'
   this.telegraphs = []
@@ -58,6 +61,7 @@ export function _triggerTowerFloorCleared() {
   this._saveState()
 }
 
+/** @this {GameEngine} */
 export function _updateWaveFlow(dt) {
   if (this.scene !== 'combat') return
   const aliveMobs = this.mobs.filter((m) => m.alive)

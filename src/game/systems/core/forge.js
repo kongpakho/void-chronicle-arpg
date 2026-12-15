@@ -3,8 +3,11 @@ import { soundEngine } from '../../audio.js'
 import { MAX_ENHANCE } from '../../items.js'
 import { BASE_MAX_INVENTORY, ENHANCE_TROPHY_FROM } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== BLACKSMITH (UNIFIED SLOT ENHANCE + PITY, CRAFT, REFORGE) ====================
 
+/** @this {GameEngine} */
 export function getEnhanceInfo(slotKey) {
   const slotDef = EQUIP_SLOTS.find((s) => s.key === slotKey)
   if (!slotDef) return null
@@ -50,6 +53,7 @@ export function getEnhanceInfo(slotKey) {
 }
 
 // Lowest-tier boss trophy the player owns (falls back to zone 1's trophy for display).
+/** @this {GameEngine} */
 export function _pickTrophyForEnhance() {
   for (const z of EXPLORE_ZONES) {
     if ((this.materials[z.trophyMaterial] || 0) > 0) return z.trophyMaterial
@@ -58,6 +62,7 @@ export function _pickTrophyForEnhance() {
 }
 
 // Any zone's rare material that can afford targeted set crafting (prefers first affordable, else most-owned, else zone 1).
+/** @this {GameEngine} */
 export function _pickRareMaterialForCraft(qty = 20) {
   for (const z of EXPLORE_ZONES) {
     if ((this.materials[z.rareMaterial] || 0) >= qty) return z.rareMaterial
@@ -74,6 +79,7 @@ export function _pickRareMaterialForCraft(qty = 20) {
   return bestId
 }
 
+/** @this {GameEngine} */
 export function enhanceSlot(slotKey) {
   soundEngine.unlock()
   const info = this.getEnhanceInfo(slotKey)
@@ -138,6 +144,7 @@ export function enhanceSlot(slotKey) {
   return { ok: true, success: false, enhance: info.enhance }
 }
 
+/** @this {GameEngine} */
 export function getCraftCost(guaranteedMythic = false, setId = null) {
   const towerTier = Math.max(1, Math.floor(this.highestTowerFloor / 2) + 1)
   const cleared = this._highestClearedZone()
@@ -178,6 +185,7 @@ export function getCraftCost(guaranteedMythic = false, setId = null) {
   return cost
 }
 
+/** @this {GameEngine} */
 export function craftEquipment(slotKey, setId = null, guaranteedMythic = false) {
   soundEngine.unlock()
   if (!EQUIP_SLOTS.some((s) => s.key === slotKey)) return null
@@ -252,6 +260,7 @@ export function craftEquipment(slotKey, setId = null, guaranteedMythic = false) 
   return item
 }
 
+/** @this {GameEngine} */
 export function getReforgeCost(slotKey) {
   const item = this.equipment[slotKey]
   const count = item ? item.reforgeCount || 0 : 0
@@ -263,6 +272,7 @@ export function getReforgeCost(slotKey) {
   }
 }
 
+/** @this {GameEngine} */
 export function reforgeSlotAspect(slotKey) {
   soundEngine.unlock()
   const item = this.equipment[slotKey]
@@ -294,6 +304,7 @@ export function reforgeSlotAspect(slotKey) {
 
 // ==================== MERCHANT SHOP ====================
 
+/** @this {GameEngine} */
 export function buyShopItem(shopItemId) {
   soundEngine.unlock()
   const itemDef = SHOP_ITEMS.find((i) => i.id === shopItemId)
@@ -385,6 +396,7 @@ export function buyShopItem(shopItemId) {
 
 // ==================== INVENTORY, LOCKING, SELL / SALVAGE & BULK DISPOSE ====================
 
+/** @this {GameEngine} */
 export function equipItem(itemId) {
   soundEngine.unlock()
   const idx = this.inventory.findIndex((it) => it.id === itemId)
@@ -416,6 +428,7 @@ export function equipItem(itemId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function toggleLockItem(itemId) {
   soundEngine.unlock()
   let target = this.inventory.find((it) => it.id === itemId)
@@ -431,6 +444,7 @@ export function toggleLockItem(itemId) {
   return target.locked
 }
 
+/** @this {GameEngine} */
 export function sellItem(itemId) {
   soundEngine.unlock()
   const idx = this.inventory.findIndex((it) => it.id === itemId)
@@ -450,6 +464,7 @@ export function sellItem(itemId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function salvageItem(itemId) {
   soundEngine.unlock()
   const idx = this.inventory.findIndex((it) => it.id === itemId)
@@ -470,11 +485,13 @@ export function salvageItem(itemId) {
 }
 
 // An unlocked bag item that would raise the item power of its slot over what is worn now.
+/** @this {GameEngine} */
 export function _isGearUpgrade(item) {
   if (!item?.slot) return false
   return getItemPower(item) > getItemPower(this.equipment[item.slot])
 }
 
+/** @this {GameEngine} */
 export function _matchBulkDispose(item, { maxRarity = 'rare', obsoleteOnly = false } = {}) {
   if (!item || item.locked) return false
   // One-click clean-up never throws away an upgrade over the worn piece (v7.4).
@@ -493,6 +510,7 @@ export function _matchBulkDispose(item, { maxRarity = 'rare', obsoleteOnly = fal
   return withinRarity
 }
 
+/** @this {GameEngine} */
 export function _countProtectedUpgrades(maxRarity) {
   let n = 0
   for (const item of this.inventory) {
@@ -503,6 +521,7 @@ export function _countProtectedUpgrades(maxRarity) {
   return n
 }
 
+/** @this {GameEngine} */
 export function previewBulkDispose({ mode = 'sell', maxRarity = 'rare', obsoleteOnly = false } = {}) {
   let count = 0
   let gold = 0
@@ -525,6 +544,7 @@ export function previewBulkDispose({ mode = 'sell', maxRarity = 'rare', obsolete
   }
 }
 
+/** @this {GameEngine} */
 export function bulkDisposeItems({ mode = 'sell', maxRarity = 'rare', obsoleteOnly = false } = {}) {
   soundEngine.unlock()
   let count = 0
@@ -565,6 +585,7 @@ export function bulkDisposeItems({ mode = 'sell', maxRarity = 'rare', obsoleteOn
   return { count, gold, crystals }
 }
 
+/** @this {GameEngine} */
 export function salvageLowRarity() {
   return this.bulkDisposeItems({ mode: 'salvage', maxRarity: 'rare', obsoleteOnly: false }).count
 }

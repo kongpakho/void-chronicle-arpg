@@ -2,6 +2,9 @@ import { DEFAULT_KEYBINDS, EXPLORE_ZONES, MATERIALS, DUAL_RUNE_LIST, RUNE_MAX_RA
 import { soundEngine } from '../../audio.js'
 import { evaluateAchievements } from '../../systems/achievements.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function toggleAuto() {
   soundEngine.unlock()
   if (this.stageModeId !== 'explore') {
@@ -18,6 +21,7 @@ export function toggleAuto() {
   return this.auto
 }
 
+/** @this {GameEngine} */
 export function updateSetting(key, value) {
   soundEngine.unlock()
   if (!(key in this.settings)) return
@@ -44,6 +48,7 @@ export function updateSetting(key, value) {
   this._saveState()
 }
 
+/** @this {GameEngine} */
 export function updateKeybind(action, rawKey) {
   if (!(action in DEFAULT_KEYBINDS)) return false
   const nk = normalizeKeybindKey(rawKey)
@@ -63,6 +68,7 @@ export function updateKeybind(action, rawKey) {
   return true
 }
 
+/** @this {GameEngine} */
 export function resetKeybinds() {
   this.settings.keybinds = { ...DEFAULT_KEYBINDS }
   soundEngine.playUiClick()
@@ -71,6 +77,7 @@ export function resetKeybinds() {
   return true
 }
 
+/** @this {GameEngine} */
 export function setMoveVector(dx, dy) {
   const x = Number.isFinite(dx) ? clamp(dx, -1, 1) : 0
   const y = Number.isFinite(dy) ? clamp(dy, -1, 1) : 0
@@ -84,6 +91,7 @@ export function setMoveVector(dx, dy) {
   }
 }
 
+/** @this {GameEngine} */
 export function setHeroName(rawName) {
   const cleaned = String(rawName || '').trim().slice(0, 16)
   if (!cleaned) return false
@@ -94,6 +102,7 @@ export function setHeroName(rawName) {
   return true
 }
 
+/** @this {GameEngine} */
 export function completeIntro(heroName = null) {
   soundEngine.unlock()
   if (heroName && String(heroName).trim()) {
@@ -104,6 +113,7 @@ export function completeIntro(heroName = null) {
   return true
 }
 
+/** @this {GameEngine} */
 export function dismissOnboarding() {
   this.onboarding.introSeen = true
   this.onboarding.dismissed = true
@@ -112,15 +122,18 @@ export function dismissOnboarding() {
   return true
 }
 
+/** @this {GameEngine} */
 export function markVictorySeen() {
   this.victorySeen = true
   this._saveState()
 }
 
+/** @this {GameEngine} */
 export function getAchievementList() {
   return evaluateAchievements(this)
 }
 
+/** @this {GameEngine} */
 export function claimAchievement(id) {
   soundEngine.unlock()
   const item = this.getAchievementList().find((a) => a.id === id)
@@ -141,6 +154,7 @@ export function claimAchievement(id) {
   return true
 }
 
+/** @this {GameEngine} */
 export function sendChat(text, channel = 'system') {
   soundEngine.unlock()
   const msg = String(text || '').trim()
@@ -221,6 +235,7 @@ export function sendChat(text, channel = 'system') {
   this._pushChat('系統', `戰鬥紀錄僅接受指令（例如 /help）。`, 'system')
 }
 
+/** @this {GameEngine} */
 export function revive() {
   soundEngine.unlock()
   if (!this.hero.isDead) return

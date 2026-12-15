@@ -1,7 +1,7 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-15　｜　最新進度：**v9.0 立體星界與裂隙遠征**（Three.js 3D 聖所與戰場、J 三段連擊／K 精準格擋與反擊、四重深境「裂隙遠征」、引擎拆成 `systems/core/` 34 個模組；可切回經典 2D）；v8.0 星蝕突圍（90 秒三波試煉、手繪場景與標題）。v9 已試玩檢查，發現 5 個待修問題，見第 6 節。
-> ⚠️ v8／v9 只在本機分支 `codex/void-chronicle-3d`（`73304a2`、`dbedac9`），**尚未推送、尚未併入 master**；線上 GitHub Pages 仍是 v7.4。
+> 最後更新：2026-12-15　｜　最新進度：**v9.0 立體星界與裂隙遠征**（Three.js 3D 聖所與戰場、J 三段連擊／K 精準格擋與反擊、四重深境「裂隙遠征」、引擎拆成 `systems/core/` 33 個模組；可切回經典 2D）；v8.0 星蝕突圍（90 秒三波試煉、手繪場景與標題）。v9 已試玩檢查，發現 5 個待修問題，見第 6 節。
+> ⚠️ v8／v9 在分支 `codex/void-chronicle-3d`，已推送並開成 PR #1（https://github.com/kongpakho/void-chronicle-arpg/pull/1），**尚未併入 master**；線上 GitHub Pages 仍是 v7.4，合併後才會部署 3D 版。
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件（3D 架構看 `docs/VOYAGER.md`）。
 
 ## 1. 專案是什麼
@@ -18,7 +18,7 @@
 npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
 npm run build                 # 正式建置：先 tsc --noEmit 檢查 src/three/*.ts，再 vite build（輸出到 dist/）
 npm run typecheck             # 只跑 3D 模組的型別檢查
-npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14 / i15 / j16 / k17 / l18 / m19 / n20 / eclipse / expedition，全綠才算通過
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14 / i15 / j16 / k17 / l18 / m19 / n20 / eclipse / expedition / editor-types / classic2d，全綠才算通過
 python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
 python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 2～4 區配色（public/sprites/derived/），改過原圖後重跑
 ```
@@ -33,7 +33,8 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
 | 路徑 | 內容 |
 |---|---|
 | `src/game/engine.js`（v9 起約 670 行） | `GameEngine` 只保留建構、初始狀態與每步更新順序 |
-| `src/game/systems/core/*.js`（v9） | 依職責拆出的 34 個引擎模組（`skills`、`damage`、`enemies`、`bosses`、`loot`、`forge`、`waves`、`zones`、`trials`、`expedition`、`controls`、`movement` 等）。每個匯出函式會註冊成 `GameEngine` 方法，重名在載入時報錯；私有輔助函式留在模組內 |
+| `src/game/systems/core/*.js`（v9） | 依職責拆出的引擎模組（32 個註冊成方法，另有 `shared.js` 放共用常數與工具；例如 `skills`、`damage`、`enemies`、`bosses`、`loot`、`forge`、`waves`、`zones`、`trials`、`expedition`、`controls`、`movement`）。每個匯出函式會註冊成 `GameEngine` 方法，重名在載入時報錯；私有輔助函式留在模組內。每個匯出函式標 `/** @this {GameEngine} */` |
+| `src/game/engine-methods.d.ts` | 編輯器型別：把各模組函式併入 `GameEngine`，讓 `this.xxx()`／`engine.xxx()` 能跳到定義。新增模組要同時加到這裡與 `engine.js` 的註冊清單（`editor-types.mjs` 會檢查） |
 | `src/game/systems/*.js` | 較早拆出的模組：`deathRecap.js`（戰敗回顧與戰術提示）、`achievements.js`（12 項永久成就評估）、`cpReport.js`（戰力分析與 4+2 套裝搜尋） |
 | `src/three/*.ts`（v9） | 3D 渲染：`stage`（正交鏡頭、固定 1/60 秒更新）、`citadel`／`pavement`（星界聖所）、`actors`（分層關節角色）、`frontier`（四種戰場環境、寶箱、投射物）、`overlay`（地面預警、螢幕層文字）、`batch`（實例合併）、`fragments`（Rapier 碎片物理，載入失敗也能玩）、`state`（場景資料型別） |
 | `src/components/ThreeArena.jsx`、`VoyagerHud.jsx`、`src/voyager.css`（v9） | 3D 場景掛載（按需載入，WebGL 2 失敗退回 2D）與 3D 版 HUD（裂隙遠征／星蝕突圍入口、功能列、出擊） |
@@ -43,7 +44,7 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
 | `src/game/idle.js` | 純函式：掛機收益估算（`estimateFarmRate`、`simulateIdle`、掛機被動 `afkPassiveEffects`）。**改戰鬥強度後要重新校準這裡** |
 | `src/game/save.js` | 存檔序列化、載入、版本遷移 |
 | `src/game/rng.js`、`items.js`、`audio.js` | 可設種子的亂數、物品工具、音效 |
-| `src/game/PixiArena.jsx` | Pixi 渲染主檔（每幀讀引擎狀態來畫） |
+| `src/game/PixiArena.jsx` | 經典 2D 的 Pixi 渲染主檔（每幀讀引擎狀態來畫）。**已凍結為相容模式**，見第 7 節 |
 | `src/game/render/*.js` | 渲染輔助：`zoneDecals`（戰場地面裝飾）、`actorAnim`（程序動畫）、`arenaFx`、`poses`（姿勢圖載入）、`statusFx`（狀態與反應特效）、`skillFx`（新技能特效）、`zoneScenery`（四區場景物件、環境粒子與場地機制）、`mobState`、`draw` |
 | `src/App.jsx` | 主介面（HUD、技能列、據點、戰鬥 UI） |
 | `src/components/` | `GameIcon`、`SystemModal`（系統視窗主框架）、`SettingsPanel`（設定、音量、自訂快捷鍵與手把說明）、`BountyArchivePanel`（懸賞／成就／圖鑑三合一面版）、`OnboardingUI`（標題開場、新手指引、行動快捷列與 `TouchJoystick` 虛擬搖桿）、`SkillsPanel` / `PresetBar` / `PassivesSection` / `AiStrategySection`、`AfkUI`、`CombatUI`、`StatusUI` |
@@ -89,7 +90,8 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
 | v7.3 架構重構與體驗優化（系統模組拆分、stats 快取、神話保底、自訂鍵位、手把、觸控搖桿） | ✅ | `3996216` |
 | v7.4 試玩打磨（批量清理防呆、手機版版面、視窗固定高度、研究頁預覽、文案清理） | ✅ | `3996216` |
 | v8.0 星蝕突圍（90 秒三波、完美閃避星隕、手繪場景、標題改版） | ✅ 本機分支 | `73304a2` |
-| v9.0 立體星界（Three.js 3D、連擊／格擋／反擊、裂隙遠征、引擎拆 34 模組） | ✅ 本機分支，有待修問題 | `dbedac9` |
+| v9.0 立體星界（Three.js 3D、連擊／格擋／反擊、裂隙遠征、引擎拆 33 模組） | ✅ PR #1 待合併，有待修問題 | `dbedac9` |
+| v9.1 3D 程式碼可讀性、引擎模組編輯器型別、2D 凍結方針 | ✅ PR #1 待合併 | 見 PR #1 |
 
 ## 6. 待辦（建議順序）
 
@@ -99,10 +101,15 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
    3. **孢囊巢位置：** 第 1 深境的孢囊巢生在場地圓圈外的左上角，一半被頂部列蓋住，新手可能找不到要清的目標（`_startChamber` 的固定排位 `20 + (i % 3) * 30`、`24 + …`）。
    4. **戰鬥文字重疊：** 打頭目時「破韌」「倒地」與傷害數字疊在同一位置，讀不出來（3D 的 `src/three/overlay.ts`）。
    5. **2D／3D 切換警告：** 離開 2D 時 PixiJS 警告 `TextureSource managed by Assets was destroyed instead of unloaded`（每次約 5～10 則）。重新進入 2D 畫面仍正常，屬於清理方式問題。
-2. **v8／v9 分支：** 決定何時把 `codex/void-chronicle-3d` 併入 master 並推送（推送後 GitHub Pages 會部署 3D 版）。
+2. **v8／v9 分支：** 決定何時合併 PR #1（`codex/void-chronicle-3d` → master）。PR 不跑 CI（工作流程只在推送 master 時觸發），合併後才會建置、測試並部署 3D 版。
 3. **下一步建議：** 找 3～5 位沒玩過的人實測前 30 分鐘體驗（標題開場 → 3D 聖所 → 引導 → 探索掛機／裂隙遠征 → 首殺深淵鑄王），收集真實流失與難度曲線回饋。
 4. **包體大小（選做）：** v9 建置 chunk：`rapier` 2.2 MB（按需載入）、主程式 `index` 836 KB、3D `stage` 527 KB、`vendor-pixi` 576 KB。可把 `SystemModal` 各分頁改成 `React.lazy`。
 5. **掛機自動出售（待決定）：** 設定裡的「低階裝備自動出售／分解」仍會處理比身上更強的裝備（`l18` 測試依賴此行為）。一鍵批量清理已加防呆，自動出售要不要比照辦理需要決定。
+
+### 已完成／已決定事項（2026-12-15 · v9.1 程式碼整理）
+- ✅ **3D 程式碼可讀性**：`src/three/*.ts` 用 TypeScript 語言服務安全改名（`e`→`sim`、`b`→`batch`、`h`→`actor`／`hero`、`m`→`mob`、`t`→`time`、`c`→`color`／`ctx`、`T`→`THREE` 等），用 TypeScript 內建格式化補上空格；鏡頭、縮放、震動、畫素預算、碎片物理、標籤字型等調校值改為檔頭具名常數；`Batch.add` 材質參數改用 `SOLID`／`EMISSIVE`／`GLOW`／`SHADE`；`batch.ts`、`actors.ts`、`citadel.ts`、`frontier.ts`、`overlay.ts` 加上說明。只改名稱與排版，畫面行為不變。
+- ✅ **引擎模組可跳轉**：各模組匯出函式標 `/** @this {GameEngine} */`，新增 `src/game/engine-methods.d.ts` 把它們併入 `GameEngine` 型別；`tsconfig.json` 改為也涵蓋 `src/**/*.js(x)`（`checkJs` 關閉，不做型別檢查，只供編輯器解析）。新增 `tests/engine/editor-types.mjs` 檢查清單一致。
+- ✅ **2D 凍結方針**：3D 為主要畫面、2D 為相容模式（見第 7 節），按鈕提示已註明；新增 `tests/engine/classic2d.mjs` 檢查每種敵人都有 2D 圖像。
 
 ### v9.0 試玩檢查紀錄（2026-12-15）
 - 測試：`npm run test:engine` 19 組全綠、`tsc --noEmit` 無錯、`vite build` 成功（只有 chunk 大小警告）。
@@ -228,6 +235,9 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
   | 介面 | `src/App.jsx`、`src/components/**`、CSS |
   | 2D 渲染 | `src/game/PixiArena.jsx`、`src/game/render/**` |
   | 3D 渲染 | `src/three/**`（TypeScript，改完跑 `npm run typecheck`） |
+
+- **畫面方針（2026-12-15 決定）：** 3D 是主要畫面，經典 2D 凍結為相容模式（WebGL 2 失敗時接手，也可手動切換）。新敵人、技能特效、場景只做 3D；2D 只要能玩、不報錯。新增敵人種類時在 `render/poses.js` 的 `KIND_FALLBACK` 給一個借用圖像（`classic2d.mjs` 會檢查）。細節見 `docs/VOYAGER.md`「兩套畫面的維護方針」。
+- **3D 程式碼風格：** 調校值放在檔案開頭的具名常數；模型裡的數字是局部尺寸，不必命名。`Batch.add` 的材質參數用 `SOLID`／`EMISSIVE`／`GLOW`／`SHADE`。
 
   兩個代理不能同時改 `engine.js`，必要時分波進行。先把欄位名稱寫成契約（參考 `docs/SKILLS_V6.md` 第 14 節），各代理照契約做；介面和渲染一律用 optional chaining，引擎還沒加的欄位也不能 crash。
 - **每期的驗收標準：**

@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:engine": "node tests/engine/smoke.mjs && node tests/engine/v5.mjs && node tests/engine/a6.mjs && node tests/engine/b7.mjs && node tests/engine/b8.mjs && node tests/engine/c9.mjs && node tests/engine/d10.mjs && node tests/engine/e11.mjs && node tests/engine/f12.mjs && node tests/engine/g13.mjs && node tests/engine/h14.mjs && node tests/engine/i15.mjs && node tests/engine/j16.mjs && node tests/engine/k17.mjs && node tests/engine/l18.mjs && node tests/engine/m19.mjs && node tests/engine/n20.mjs && node tests/engine/eclipse.mjs && node tests/engine/expedition.mjs"
+    "test:engine": "node tests/engine/smoke.mjs && node tests/engine/v5.mjs && node tests/engine/a6.mjs && node tests/engine/b7.mjs && node tests/engine/b8.mjs && node tests/engine/c9.mjs && node tests/engine/d10.mjs && node tests/engine/e11.mjs && node tests/engine/f12.mjs && node tests/engine/g13.mjs && node tests/engine/h14.mjs && node tests/engine/i15.mjs && node tests/engine/j16.mjs && node tests/engine/k17.mjs && node tests/engine/l18.mjs && node tests/engine/m19.mjs && node tests/engine/n20.mjs && node tests/engine/eclipse.mjs && node tests/engine/expedition.mjs && node tests/engine/editor-types.mjs && node tests/engine/classic2d.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.19.0",

@@ -3,6 +3,9 @@ import { soundEngine } from '../../audio.js'
 import { shuffleCopy } from '../../rng.js'
 import { dist, pointToSegmentDist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _updateDelayedEvents(dt) {
   for (let i = this._delayedEvents.length - 1; i >= 0; i--) {
     const ev = this._delayedEvents[i]
@@ -14,6 +17,7 @@ export function _updateDelayedEvents(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function _updateMeteorRain(dt) {
   const stacks = this._getBlessingStacks('meteor_rain')
   if (stacks <= 0 || this.hero.isDead || this.waveState !== 'combat') return
@@ -28,6 +32,7 @@ export function _updateMeteorRain(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function _updateUltStrikes(dt) {
   const ultBonus = 1 + this._getBlessingStacks('ult_overcharge') * 0.35
   for (let i = this._ultStrikes.length - 1; i >= 0; i--) {
@@ -54,6 +59,7 @@ export function _updateUltStrikes(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function _updateZones(dt) {
   for (let i = this.zones.length - 1; i >= 0; i--) {
     const z = this.zones[i]

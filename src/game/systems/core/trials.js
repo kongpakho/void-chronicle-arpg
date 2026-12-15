@@ -3,6 +3,9 @@ import { soundEngine } from '../../audio.js'
 import { shuffleCopy } from '../../rng.js'
 import { nextId } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function enterTrial(trialId) {
   soundEngine.unlock()
   const trial = TRIAL_MODES.find((t) => t.id === trialId)
@@ -117,10 +120,12 @@ export function enterTrial(trialId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _trialPaused() {
   return ['eclipse','expedition'].includes(this.stageModeId) && this.waveState !== 'combat'
 }
 
+/** @this {GameEngine} */
 export function _spawnEclipseWave() {
   const final = this.wave === this.maxWave
   this.eclipseRain = 2.4
@@ -145,6 +150,7 @@ export function _spawnEclipseWave() {
   this._setBanner(`星蝕突圍  ·  ${this.wave} / 3  ·  ${title}`, final ? '擊敗頭目與所有援軍' : '在攻擊預警內閃現，召喚星隕反擊', 2, true)
 }
 
+/** @this {GameEngine} */
 export function _updateEclipse(dt, aliveCount) {
   this.stageTimer = Math.max(0, this.stageTimer - dt)
   if (this._trialFailPending || this.hero.isDead || this.stageTimer <= 0) {
@@ -197,6 +203,7 @@ export function _updateEclipse(dt, aliveCount) {
   this._saveState()
 }
 
+/** @this {GameEngine} */
 export function chooseEclipseSeal(id) {
   if (this.stageModeId !== 'eclipse' || this.waveState !== 'draft') return false
   const seal = this.pendingBlessings.find(b => b.id === id)

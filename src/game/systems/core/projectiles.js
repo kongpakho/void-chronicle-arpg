@@ -1,6 +1,9 @@
 import { MOB_ATTACKS, clamp } from '../../constants.js'
 import { nextId, dist, pointInTelegraph } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _updateTelegraphs(dt) {
   // Snapshot: resolving a telegraph can cancel others (parry counters / stagger breaks filter the array)
   const pending = this.telegraphs.slice().reverse()
@@ -142,6 +145,7 @@ export function _updateTelegraphs(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function _updateProjectiles(dt) {
   for (let i = this.projectiles.length - 1; i >= 0; i--) {
     const p = this.projectiles[i]

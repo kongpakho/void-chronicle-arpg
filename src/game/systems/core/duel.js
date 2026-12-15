@@ -1,12 +1,15 @@
 import { soundEngine } from '../../audio.js'
 import { angleDiff, dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // These actions never run in AFK simulations. A successful guard primes the finisher.
 function canAct(e) {
   return e.scene === 'combat' && e.waveState === 'combat' && !e._autoActive() &&
     !e.hero.isDead && !e._chargeState && !e.hero.parryTimer && !e.hero.whirlTimer
 }
 
+/** @this {GameEngine} */
 export function guard() {
   if (!canAct(this) || this.duel.guardCd > 0) return false
   soundEngine.unlock()
@@ -21,6 +24,7 @@ export function guard() {
   return true
 }
 
+/** @this {GameEngine} */
 export function _deflect() {
   if (this.duel.guard <= .35) return false
   this.duel.guard = this.duel.guardCd = 0
@@ -37,6 +41,7 @@ export function _deflect() {
   return true
 }
 
+/** @this {GameEngine} */
 export function strike(aim) {
   const d = this.duel
   if (!canAct(this) || d.guard > 0 || d.delay > 0) return false
@@ -82,6 +87,7 @@ export function strike(aim) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _updateDuel(dt) {
   const d = this.duel
   for (const key of ['window','delay','guard','guardCd','riposte']) d[key] = Math.max(0,d[key]-dt)

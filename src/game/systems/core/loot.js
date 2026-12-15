@@ -4,8 +4,11 @@ import { getItemSalvageCrystals, getItemSellGold, isAutoSold } from '../../items
 import { rollKillMaterials } from '../../idle.js'
 import { nextId, dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== LOOT, CHESTS & SHRINES ====================
 
+/** @this {GameEngine} */
 export function _getCurrentDropTier() {
   if (this._isZoneScaledMode()) {
     const zone = EXPLORE_ZONES.find((z) => z.id === this.activeZoneId)
@@ -17,11 +20,13 @@ export function _getCurrentDropTier() {
   return Math.max(1, Math.floor((this.highestTowerFloor + 1) / 2) + 1)
 }
 
+/** @this {GameEngine} */
 export function _getCurrentPreferredSetId() {
   // v7: all explore zones drop all 8 gear sets evenly; higher zones drop higher Tier & rarity quality
   return null
 }
 
+/** @this {GameEngine} */
 export function _spawnLootFountain(x, y, itemCount = 3, goldTotal = 160, crystalTotal = 32, highTierBias = 0.1) {
   const goldMult = this._getGoldDropMult()
   const finalGold = Math.max(2, Math.round(goldTotal * goldMult))
@@ -98,6 +103,7 @@ export function _spawnLootFountain(x, y, itemCount = 3, goldTotal = 160, crystal
   }
 }
 
+/** @this {GameEngine} */
 export function _openChest(chest) {
   if (!chest || chest.opened) return
   chest.opened = true
@@ -119,6 +125,7 @@ export function _openChest(chest) {
   this._spawnLootFountain(chest.x, chest.y, count, goldTotal, crystalTotal, bias)
 }
 
+/** @this {GameEngine} */
 export function _activateShrine(shrine) {
   if (!shrine || shrine.used) return
   shrine.used = true
@@ -168,6 +175,7 @@ export function _activateShrine(shrine) {
 
 // ==================== DAMAGE & COMBAT ====================
 
+/** @this {GameEngine} */
 export function _dropMeteorAt(x, y, mult = 1.3, color = '#ff945e', radius = 12, burnStacks = 0) {
   this._spawnVfx({
     type: 'meteor',
@@ -193,6 +201,7 @@ export function _dropMeteorAt(x, y, mult = 1.3, color = '#ff945e', radius = 12, 
   }
 }
 
+/** @this {GameEngine} */
 export function _handleMobDeath(mob) {
   if (!mob.alive) return
   mob.alive = false
@@ -411,6 +420,7 @@ export function _handleMobDeath(mob) {
 }
 
 // 餘燼 (burn spreads on death) and 烙印 (mark jumps to the nearest enemy). Statuses are still on the corpse.
+/** @this {GameEngine} */
 export function _onDeathPassives(mob) {
   if (!mob.statuses || this.passives.every((p) => !p)) return
   const stats = this._computeStats()
@@ -429,6 +439,7 @@ export function _onDeathPassives(mob) {
 }
 
 // Scales material counts by a multiplier with stochastic rounding (expected value = qty * mult).
+/** @this {GameEngine} */
 export function _scaleMaterials(mats, mult) {
   const out = {}
   for (const [id, qty] of Object.entries(mats || {})) {
@@ -439,6 +450,7 @@ export function _scaleMaterials(mats, mult) {
   return out
 }
 
+/** @this {GameEngine} */
 export function _dropRegularItem(mob) {
   const item = generateItem(this._getCurrentDropTier(), null, null, this._getBonusHighRarityRate(), this._getCurrentPreferredSetId())
   this.lootDrops.push({
@@ -457,14 +469,17 @@ export function _dropRegularItem(mob) {
   })
 }
 
+/** @this {GameEngine} */
 export function _getItemSellGold(item) {
   return getItemSellGold(item)
 }
 
+/** @this {GameEngine} */
 export function _getItemSalvageCrystals(item) {
   return getItemSalvageCrystals(item)
 }
 
+/** @this {GameEngine} */
 export function _collectLoot(loot) {
   if (loot.isGold) {
     this.gold += loot.gold
@@ -524,6 +539,7 @@ export function _collectLoot(loot) {
   }
 }
 
+/** @this {GameEngine} */
 export function _updateChestsAndShrines(dt) {
   for (let i = this.chests.length - 1; i >= 0; i--) {
     const ch = this.chests[i]
@@ -541,6 +557,7 @@ export function _updateChestsAndShrines(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function _updateLoot(dt) {
   for (let i = this.lootDrops.length - 1; i >= 0; i--) {
     const l = this.lootDrops[i]

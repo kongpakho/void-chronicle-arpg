@@ -3,8 +3,11 @@ import { soundEngine } from '../../audio.js'
 import { shuffleCopy } from '../../rng.js'
 import { ZONE_ATK_EXPONENT, nextId, SHRINE_DEFS } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== MOB, WAVE, CHEST & SHRINE SPAWNING ====================
 
+/** @this {GameEngine} */
 export function _spawnMob(kind, x, y, opts = {}) {
   const tpl = MOB_TEMPLATES[kind] || MOB_TEMPLATES.crawler
   const mode = opts.scaleMode || this.stageModeId
@@ -166,6 +169,7 @@ export function _spawnMob(kind, x, y, opts = {}) {
   }
 }
 
+/** @this {GameEngine} */
 export function _spawnEdgeMob(kind, idx, total, opts = {}) {
   const angle = (idx / Math.max(1, total)) * Math.PI * 2 + Math.random() * 0.55
   const r = 24 + Math.random() * 14
@@ -174,6 +178,7 @@ export function _spawnEdgeMob(kind, idx, total, opts = {}) {
   return this._spawnMob(kind, x, y, opts)
 }
 
+/** @this {GameEngine} */
 export function _spawnExploreWave(waveNum) {
   const zone = EXPLORE_ZONES.find((z) => z.id === this.activeZoneId) || EXPLORE_ZONES[0]
   this.wave = Math.max(1, waveNum)
@@ -299,6 +304,7 @@ export function _spawnExploreWave(waveNum) {
   this._ensureValidTarget()
 }
 
+/** @this {GameEngine} */
 export function _spawnTowerWave(waveNum) {
   this.wave = clamp(waveNum, 1, 2)
   this.waveState = 'combat'
@@ -386,6 +392,7 @@ export function _spawnTowerWave(waveNum) {
   this._ensureValidTarget()
 }
 
+/** @this {GameEngine} */
 export function _spawnChest(x, y, rarity = 'legendary', opts = {}) {
   const cx = clamp(x, WORLD_BOUNDS.minX + 6, WORLD_BOUNDS.maxX - 6)
   const cy = clamp(y, WORLD_BOUNDS.minY + 6, WORLD_BOUNDS.maxY - 6)
@@ -405,6 +412,7 @@ export function _spawnChest(x, y, rarity = 'legendary', opts = {}) {
   return chest
 }
 
+/** @this {GameEngine} */
 export function _spawnStageShrines() {
   this.shrines = []
   const kinds = shuffleCopy(['fury', 'heal', 'bomb'])

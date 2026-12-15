@@ -919,7 +919,7 @@ export default function App() {
 
         {/* Context Action Button + Audio / Help / Settings */}
         <div className="top-actions">
-          <button className="icon-btn" title="切換立體畫面" onClick={() => changeView(false)}>3D</button>
+          <button className="icon-btn" title="切換立體畫面（主要畫面，新內容只做在 3D）" onClick={() => changeView(false)}>3D</button>
           {isHub ? (
             <button
               type="button"

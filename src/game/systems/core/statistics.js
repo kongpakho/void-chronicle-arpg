@@ -2,6 +2,9 @@ import { CORE_TUNING, EQUIP_SLOTS, EXPLORE_ZONES, MANUAL_TECH_TUNING, PASSIVE_TU
 import { soundEngine } from '../../audio.js'
 import { dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _isHeroInSanctuary() {
   for (const z of this.zones) {
     if (z.kind === 'sanctuary' && dist(this.hero.x, this.hero.y, z.x, z.y) <= z.radius) {
@@ -11,6 +14,7 @@ export function _isHeroInSanctuary() {
   return false
 }
 
+/** @this {GameEngine} */
 export function _gainResonance(baseAmount) {
   if (baseAmount <= 0) return
   const ultStacks = this._getBlessingStacks('ult_overcharge')
@@ -23,6 +27,7 @@ export function _gainResonance(baseAmount) {
   this.resonance = clamp(this.resonance + baseAmount * mult, 0, 100)
 }
 
+/** @this {GameEngine} */
 export function _getBonusHighRarityRate() {
   const lootLvl = this.guildBuffLevels.lootMatrix || 0
   const fortuneStacks = this._getBlessingStacks('loot_fortune')
@@ -31,6 +36,7 @@ export function _getBonusHighRarityRate() {
   return lootLvl * 0.008 + fortuneStacks * 0.04 + anomalyBonus + elixirBonus
 }
 
+/** @this {GameEngine} */
 export function _getGoldDropMult() {
   const lootLvl = this.guildBuffLevels.lootMatrix || 0
   const fortuneStacks = this._getBlessingStacks('loot_fortune')
@@ -43,6 +49,7 @@ export function _getGoldDropMult() {
   return (1 + lootLvl * 0.1) * (1 + fortuneStacks * 0.3) * anomalyMult * elixirMult * zoneBonus
 }
 
+/** @this {GameEngine} */
 export function _buildLightningPoints(x1, y1, x2, y2, segments = 6, jitter = 2.4) {
   const pts = [{ x: x1, y: y1 }]
   const dx = x2 - x1
@@ -64,6 +71,7 @@ export function _buildLightningPoints(x1, y1, x2, y2, segments = 6, jitter = 2.4
 
 // ==================== GROUNDED 3.0 ARPG STATS & TRADE-OFFS ====================
 
+/** @this {GameEngine} */
 export function _computeStatsTickKey() {
   const h = this.hero
   const lowHp = h.maxHp > 0 ? (h.hp < h.maxHp * 0.55 ? 2 : h.hp < h.maxHp * 0.7 ? 1 : 0) : 0
@@ -94,6 +102,7 @@ export function _computeStatsTickKey() {
   return `${this.level}|${this._gearRev}|${bits}|${sancMult}|${this._bloodFuryPowerMult || 1}|${this._swiftGuardBonus || 0}|${this._shareSummonBonus || 0}`
 }
 
+/** @this {GameEngine} */
 export function _computeStats() {
   if (this._inTick && !this._rawCpOnly) {
     const key = this._computeStatsTickKey()
@@ -106,6 +115,7 @@ export function _computeStats() {
   return this._computeStatsUncached()
 }
 
+/** @this {GameEngine} */
 export function _computeStatsUncached() {
   let eqAtk = 0
   let eqHp = 0
@@ -444,6 +454,7 @@ export function _computeStatsUncached() {
   }
 }
 
+/** @this {GameEngine} */
 export function _recomputeMaxHp(fullHeal = false) {
   const stats = this._computeStats()
   const prevMax = this.hero.maxHp || stats.maxHp
@@ -456,6 +467,7 @@ export function _recomputeMaxHp(fullHeal = false) {
   }
 }
 
+/** @this {GameEngine} */
 export function _grantExp(amount) {
   if (amount <= 0) return
   this.exp += amount
@@ -477,6 +489,7 @@ export function _grantExp(amount) {
   }
 }
 
+/** @this {GameEngine} */
 export function _incrementQuest(questId, delta = 1) {
   for (const q of this.quests) {
     if (q.id === questId && !q.claimed) {

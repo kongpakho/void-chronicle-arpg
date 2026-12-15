@@ -1,32 +1,40 @@
 import { BLESSINGS, CORE_TUNING, LOADOUT_TEXT, PASSIVE_MAP, DUAL_RUNE_MAP, DUAL_RUNE_TUNING, EFFECT_RUNES, FORM_RUNES, LEGACY_SKILL_KEYS, RUNE_MAX_RANK, RUNE_OVERFLOW_CRYSTALS, RUNE_RANK_MULT, SKILL_MAP, ZONE_RUNE_POOLS, clamp } from '../../constants.js'
 import { soundEngine } from '../../audio.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== BUILD HELPERS: GEAR SETS, ASPECTS, BLESSINGS, RUNES ====================
 
+/** @this {GameEngine} */
 export function _getBlessingStacks(id) {
   return this.blessings[id] || 0
 }
 
 // Accepts a skill id or a legacy key ('1'..'5' = the 5 original skills, not loadout slots).
+/** @this {GameEngine} */
 export function _skillId(idOrKey) {
   const k = String(idOrKey)
   return LEGACY_SKILL_KEYS[k] || k
 }
 
+/** @this {GameEngine} */
 export function _getSkillRune(idOrKey) {
   return this.skillRunes[this._skillId(idOrKey)] || 'default'
 }
 
 // ---- v6 phase C: dual rune slots (15 form + 9 effect, global unlock rank 1..3) ----
+/** @this {GameEngine} */
 export function getDualRuneRank(runeId) {
   return this.unlockedDualRunes[runeId] || 0
 }
 
+/** @this {GameEngine} */
 export function getSkillDualRunes(idOrKey) {
   const k = this._skillId(idOrKey)
   return this.skillDualRunes[k] || { form: null, effect: null }
 }
 
+/** @this {GameEngine} */
 export function getEffectiveSkillMods(idOrKey, opts = {}) {
   const k = this._skillId(idOrKey)
   const def = SKILL_MAP[k]
@@ -183,6 +191,7 @@ export function getEffectiveSkillMods(idOrKey, opts = {}) {
   }
 }
 
+/** @this {GameEngine} */
 export function equipSkillRune(skillId, slot, runeId) {
   soundEngine.unlock()
   const k = this._skillId(skillId)
@@ -224,6 +233,7 @@ export function equipSkillRune(skillId, slot, runeId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function grantRuneDrop(runeId) {
   const rDef = DUAL_RUNE_MAP[runeId]
   if (!rDef) return null
@@ -267,6 +277,7 @@ export function grantRuneDrop(runeId) {
   return out
 }
 
+/** @this {GameEngine} */
 export function _rollEffectRune(zoneId) {
   const weights = ZONE_RUNE_POOLS[zoneId] || ZONE_RUNE_POOLS.frontier_obsidian
   const candidates = EFFECT_RUNES.filter((r) => this.getDualRuneRank(r.id) < RUNE_MAX_RANK)
@@ -280,6 +291,7 @@ export function _rollEffectRune(zoneId) {
   return this.grantRuneDrop(pool[0].id)
 }
 
+/** @this {GameEngine} */
 export function _rollFormRune() {
   const candidates = FORM_RUNES.filter((r) => this.getDualRuneRank(r.id) < RUNE_MAX_RANK)
   const pool = candidates.length > 0 ? candidates : FORM_RUNES
@@ -288,11 +300,13 @@ export function _rollFormRune() {
 }
 
 // Skill id equipped in slot key '1'..'5' (or null)
+/** @this {GameEngine} */
 export function _slotSkillId(key) {
   const i = Number(key) - 1
   return Number.isInteger(i) && i >= 0 && i < 5 ? this.loadout[i] || null : null
 }
 
+/** @this {GameEngine} */
 export function _slotKeyOf(skillId) {
   const i = this.loadout.indexOf(skillId)
   return i >= 0 ? String(i + 1) : null
@@ -302,25 +316,30 @@ export function _slotKeyOf(skillId) {
 
 // Core talent slot: Lv.10 or the zone 2 boss cleared, whichever comes first.
 // Equipped, ignoring afkOnly
+/** @this {GameEngine} */
 export function _hasPassive(id) {
   return this.passives.includes(id)
 }
 
 // Equipped and in effect right now (afkOnly passives need the auto-battle to be running)
+/** @this {GameEngine} */
 export function _passiveOn(id) {
   return this.passives.includes(id) && (!PASSIVE_MAP[id].afkOnly || this._autoActive())
 }
 
+/** @this {GameEngine} */
 export function _ultCost() {
   return this.coreTalent === 'resonance_core' ? CORE_TUNING.resonanceCoreCost : 100
 }
 
 // +8% per level
+/** @this {GameEngine} */
 export function _skillLevelMult(skillId) {
   return 1 + ((this.skillLevels[skillId] || 1) - 1) * 0.08
 }
 
 // Lv.5 cuts cooldowns by 10%
+/** @this {GameEngine} */
 export function _skillBaseCd(skillId) {
   const def = SKILL_MAP[skillId]
   const lvl = this.skillLevels[skillId] || 1
@@ -328,6 +347,7 @@ export function _skillBaseCd(skillId) {
 }
 
 // Subtract seconds from every skill cooldown (refunds): slot values and swapped-out skills.
+/** @this {GameEngine} */
 export function _reduceSkillCooldowns(seconds) {
   for (const k of ['1', '2', '3', '4', '5']) {
     this.cooldowns[k] = Math.max(0, (this.cooldowns[k] || 0) - seconds)
@@ -339,6 +359,7 @@ export function _reduceSkillCooldowns(seconds) {
 }
 
 // Keep skillCooldowns[id] equal to the live slot cooldown of equipped skills.
+/** @this {GameEngine} */
 export function _syncSkillCooldowns() {
   for (let i = 0; i < 5; i++) {
     const id = this.loadout[i]
@@ -346,6 +367,7 @@ export function _syncSkillCooldowns() {
   }
 }
 
+/** @this {GameEngine} */
 export function _hasCombatElixir(elixirId) {
   return this.combatElixirs.includes(elixirId)
 }

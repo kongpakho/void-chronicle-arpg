@@ -3,8 +3,11 @@ import { soundEngine } from '../../audio.js'
 import { normalizeItem } from '../../items.js'
 import { afkPassiveEffects, effectiveOfflineSeconds, estimateFarmRate, mergeRewardBundles, simulateIdle } from '../../idle.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ---------- Offline & background rewards ----------
 
+/** @this {GameEngine} */
 export function _computeIdleReward(zoneId, seconds, source, applyReduction) {
   const zone = this._getZone(zoneId)
   if (!zone || !(seconds > 0)) return null
@@ -32,11 +35,13 @@ export function _computeIdleReward(zoneId, seconds, source, applyReduction) {
   return bundle
 }
 
+/** @this {GameEngine} */
 export function _queueIdleReward(bundle) {
   if (!bundle) return
   this.pendingOfflineReward = mergeRewardBundles(this.pendingOfflineReward, bundle)
 }
 
+/** @this {GameEngine} */
 export function _applyLoadedSaveMeta() {
   const meta = this._loadedSaveMeta
   this._loadedSaveMeta = null
@@ -76,6 +81,7 @@ export function _applyLoadedSaveMeta() {
   this._saveState() // afkState is cleared now that we are in the hub: no double payout
 }
 
+/** @this {GameEngine} */
 export function claimOfflineReward() {
   soundEngine.unlock()
   const r = this.pendingOfflineReward
@@ -122,11 +128,13 @@ export function claimOfflineReward() {
   return { ...r, storedItems: stored }
 }
 
+/** @this {GameEngine} */
 export function dismissOfflineReward() {
   // Rewards are never lost: dismissing claims them.
   return this.claimOfflineReward()
 }
 
+/** @this {GameEngine} */
 export function resumeAfk() {
   soundEngine.unlock()
   const zoneId = this.afkZoneId
@@ -140,6 +148,7 @@ export function resumeAfk() {
   return ok
 }
 
+/** @this {GameEngine} */
 export function setPageHidden(hidden) {
   const isHidden = Boolean(hidden)
   if (isHidden === this._pageHidden) return
@@ -168,6 +177,7 @@ export function setPageHidden(hidden) {
   }
 }
 
+/** @this {GameEngine} */
 export function markUnload() {
   this._saveState()
 }

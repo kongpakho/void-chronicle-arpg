@@ -2,8 +2,11 @@ import { EXTRA_SKILLS, HUB_STATIONS, MANUAL_TECH_TUNING, PASSIVE_TUNING, WORLD_B
 import { soundEngine } from '../../audio.js'
 import { nextId, dist, pointInTelegraph } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== PUBLIC PLAYER ACTIONS & INTERACTION ====================
 
+/** @this {GameEngine} */
 export function setKey(key, isDown) {
   const k = String(key || '').toLowerCase()
   if (k in this.keys) {
@@ -14,23 +17,27 @@ export function setKey(key, isDown) {
   }
 }
 
+/** @this {GameEngine} */
 export function setPointerWorld(wx, wy) {
   this.pointerWorld.x = clamp(wx, WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX)
   this.pointerWorld.y = clamp(wy, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxY)
 }
 
+/** @this {GameEngine} */
 export function nearbyStation() {
   if (this.scene !== 'hub') return null
   const h = this.hero
   return HUB_STATIONS.find(s => dist(h.x,h.y,s.x,s.y) <= s.radius+3) || null
 }
 
+/** @this {GameEngine} */
 export function hubStationAt(x, y) {
   // Include the facade above the plinth and the nameplate below it.
   return HUB_STATIONS.find(st => Math.abs(x - st.x) <= st.radius + 2 &&
     y >= st.y - (st.id === 'portal' ? 15 : 12) && y <= st.y + 10)
 }
 
+/** @this {GameEngine} */
 export function hitTestArena(wx, wy) {
   if (this.scene === 'hub') return this.hubStationAt(wx, wy) ? 'station' : null
 
@@ -49,6 +56,7 @@ export function hitTestArena(wx, wy) {
   return null
 }
 
+/** @this {GameEngine} */
 export function handleArenaClick(wx, wy) {
   if (this.waveState === 'passage') {
     const gate = this.routeChoices.find(g=>Math.abs(wx-g.x)<7 && wy>=g.y-12 && wy<=g.y+5)
@@ -143,6 +151,7 @@ export function handleArenaClick(wx, wy) {
   return 'move'
 }
 
+/** @this {GameEngine} */
 export function cycleTarget() {
   soundEngine.unlock()
   if (this.scene !== 'combat') return
@@ -159,6 +168,7 @@ export function cycleTarget() {
 
 // ==================== HERO COMBAT SKILLS, DASH & ULTIMATE ====================
 
+/** @this {GameEngine} */
 export function _getDesiredDirection() {
   let dx = (this.keys.d || this.keys.arrowright ? 1 : 0) - (this.keys.a || this.keys.arrowleft ? 1 : 0)
   let dy = (this.keys.s || this.keys.arrowdown ? 1 : 0) - (this.keys.w || this.keys.arrowup ? 1 : 0)
@@ -178,6 +188,7 @@ export function _getDesiredDirection() {
 }
 
 // Unit direction that leaves telegraph t fastest (sidestep for lines / cones).
+/** @this {GameEngine} */
 export function _escapeDirection(t) {
   const hx = this.hero.x
   const hy = this.hero.y
@@ -208,11 +219,13 @@ export function _escapeDirection(t) {
   return { dx: dx / len, dy: dy / len }
 }
 
+/** @this {GameEngine} */
 export function _isHeroInsideTelegraph() {
   return Boolean(this._telegraphThreateningHero())
 }
 
 // The soonest-resolving telegraph the hero stands in (safe zones excluded), or null.
+/** @this {GameEngine} */
 export function _telegraphThreateningHero(pad = 1.2) {
   let best = null
   for (const t of this.telegraphs) {
@@ -226,6 +239,7 @@ export function _telegraphThreateningHero(pad = 1.2) {
 // opts.noPerfect: the AFK auto-battle dash never counts as a perfect dodge.
 // opts.noCancel: AFK auto-battle never triggers manual dash-cancel bonus.
 // opts.dir: { dx, dy } dash direction override.
+/** @this {GameEngine} */
 export function dash(opts = {}) {
   if (this._trialPaused()) return false
   soundEngine.unlock()

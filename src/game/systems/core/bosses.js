@@ -2,7 +2,10 @@ import { WORLD_BOUNDS, clamp } from '../../constants.js'
 import { soundEngine } from '../../audio.js'
 import { nextId, dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // Weighted by distance / HP instead of a fixed rotation, so the player has to read the boss.
+/** @this {GameEngine} */
 export function _pickBossPattern(boss) {
   const patterns = boss._patterns || ['meteors', 'beam', 'ringNova']
   const d = dist(this.hero.x, this.hero.y, boss.x, boss.y)
@@ -34,6 +37,7 @@ export function _pickBossPattern(boss) {
 }
 
 // Fires a boss projectile volley once its charge telegraph resolves.
+/** @this {GameEngine} */
 export function _fireBossVolley(boss, patternName) {
   if (!boss || !boss.alive) return
   if (patternName === 'homingOrbs') {
@@ -120,6 +124,7 @@ export function _fireBossVolley(boss, patternName) {
   }
 }
 
+/** @this {GameEngine} */
 export function _triggerBossPattern(boss) {
   const patternName = this._pickBossPattern(boss)
   boss._lastPattern = patternName

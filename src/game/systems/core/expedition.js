@@ -3,6 +3,8 @@ import { soundEngine } from '../../audio.js'
 import { shuffleCopy } from '../../rng.js'
 import { dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 const packs = [
   ['crawler','hound','bomber','spore_nest','hound'],
   ['sniper','charger','hound','archer','guardian'],
@@ -11,6 +13,7 @@ const packs = [
 ]
 const seals = ['shatter_breaker','crit_storm','vampiric_nova','meteor_rain','ult_overcharge','cd_accel','dash_master','sword_aura']
 
+/** @this {GameEngine} */
 export function _startChamber(theme, risk = false) {
   this.zoneThemeIndex = theme
   this._tickStatsCache = null
@@ -54,6 +57,7 @@ export function _startChamber(theme, risk = false) {
     boss ? `擊敗 ${this.mobs[0].name} 與援軍` : '清除敵群，選擇下一道裂隙', 2, true)
 }
 
+/** @this {GameEngine} */
 export function choosePassage(side) {
   if (this.stageModeId !== 'expedition' || this.waveState !== 'passage') return false
   const gate = this.routeChoices.find(r => r.id === side)
@@ -68,6 +72,7 @@ export function choosePassage(side) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _updateExpedition(dt, alive) {
   this.stageTimer = Math.max(0, this.stageTimer - dt)
   if (this.hero.isDead || this._trialFailPending || this.stageTimer <= 0) return this._failTrial('expedition')
@@ -106,6 +111,7 @@ export function _updateExpedition(dt, alive) {
   this._saveState()
 }
 
+/** @this {GameEngine} */
 export function _walkPassage(dt) {
   this._updateHeroHub(dt)
   this._updateHeroAnimState()

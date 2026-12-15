@@ -1,8 +1,11 @@
 import { MOB_ATTACKS, clamp } from '../../constants.js'
 import { MAX_PARTICLES, MAX_FLOATING_TEXTS, MAX_LOOT_FEED, LOOT_FEED_TTL, MAX_CHAT, nextId, dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // One banner at a time. Urgent banners (death, boss intro, phase shift, results) replace the
 // current one; others wait in a short queue (stale entries are dropped).
+/** @this {GameEngine} */
 export function _setBanner(title, sub = '', duration = 2.4, urgent = false) {
   if (this._bannerTimer > 0 && this.bannerText === title) {
     this.bannerSub = sub
@@ -21,6 +24,7 @@ export function _setBanner(title, sub = '', duration = 2.4, urgent = false) {
   if (this._bannerQueue.length > 2) this._bannerQueue.shift()
 }
 
+/** @this {GameEngine} */
 export function _advanceBannerQueue() {
   while (this._bannerQueue.length > 0) {
     const next = this._bannerQueue.shift()
@@ -34,12 +38,14 @@ export function _advanceBannerQueue() {
   this.bannerSub = ''
 }
 
+/** @this {GameEngine} */
 export function _hitStop(seconds = MOB_ATTACKS.hitStop) {
   this._hitStopTimer = Math.max(this._hitStopTimer, seconds)
 }
 
 // Loot pickups go to a side feed instead of floating text. Repeated gold / crystal /
 // common-material pickups within 1.5 s merge into one line.
+/** @this {GameEngine} */
 export function _pushLootFeed(text, color = '#ffd670', rarity = null, { kind = 'item', amount = 0, unit = '' } = {}) {
   // merge with any recent line of the same currency (not just the top one), so alternating
   // gold / crystal pickups don't flood the feed; the merged line moves back to the top
@@ -73,6 +79,7 @@ export function _pushLootFeed(text, color = '#ffd670', rarity = null, { kind = '
   if (this.lootFeed.length > MAX_LOOT_FEED) this.lootFeed.length = MAX_LOOT_FEED
 }
 
+/** @this {GameEngine} */
 export function _ensureValidTarget() {
   if (this.scene === 'hub') {
     this.targetId = null
@@ -163,17 +170,20 @@ export function _ensureValidTarget() {
 
 // ==================== VFX / FEEDBACK HELPERS ====================
 
+/** @this {GameEngine} */
 export function _addShake(amount) {
   if (!this.settings.shake) return
   this.screenShake = clamp(Math.max(this.screenShake, amount), 0, 1.5)
 }
 
+/** @this {GameEngine} */
 export function _flashScreen(color, alpha) {
   if (!this.settings.effects) return
   this.screenFlash = { color, alpha: clamp(alpha, 0, 0.8) }
 }
 
 // cat: 'dmg' | 'crit' | 'heal' | 'status' (loot goes to _pushLootFeed, never here)
+/** @this {GameEngine} */
 export function _spawnFloatingText(text, x, y, color = '#ffffff', size = 14, isCrit = false, isBanner = false, cat = null) {
   if (!this.settings.numbers && !isBanner) return
   // Default category: numbers are damage (crit if flagged); any other text is a status callout
@@ -226,6 +236,7 @@ export function _spawnFloatingText(text, x, y, color = '#ffffff', size = 14, isC
   }
 }
 
+/** @this {GameEngine} */
 export function _spawnParticles(x, y, count, color, shape = 'dot', speed = 16) {
   if (!this.settings.effects) return
   for (let i = 0; i < count; i++) {
@@ -250,6 +261,7 @@ export function _spawnParticles(x, y, count, color, shape = 'dot', speed = 16) {
   }
 }
 
+/** @this {GameEngine} */
 export function _spawnVfx(vfxObj) {
   if (!this.settings.effects && vfxObj.type !== 'ultCircle') return
   this.vfx.push({
@@ -259,6 +271,7 @@ export function _spawnVfx(vfxObj) {
   })
 }
 
+/** @this {GameEngine} */
 export function _notify(text, color = '#70e8ff') {
   this.notifications.unshift({
     id: nextId('notif'),
@@ -272,6 +285,7 @@ export function _notify(text, color = '#70e8ff') {
   }
 }
 
+/** @this {GameEngine} */
 export function _pushChat(sender, text, channel = 'system') {
   const now = new Date()
   const hh = String(now.getHours()).padStart(2, '0')
@@ -288,6 +302,7 @@ export function _pushChat(sender, text, channel = 'system') {
   }
 }
 
+/** @this {GameEngine} */
 export function _updateVisuals(dt, dtReal) {
   for (let i = this.vfx.length - 1; i >= 0; i--) {
     const v = this.vfx[i]

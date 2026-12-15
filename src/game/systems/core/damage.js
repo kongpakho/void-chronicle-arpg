@@ -3,6 +3,9 @@ import { soundEngine } from '../../audio.js'
 import { HAZARD_ATTACKS, buildDeathRecap } from '../../systems/deathRecap.js'
 import { EXPLORE_PULLBACK, nextId, dist, angleDiff } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _damageMob(
   mob,
   mult,
@@ -282,6 +285,7 @@ export function _damageMob(
 }
 
 // Who / what hit the hero, for the death recap ({ name, kind, attack, elite }).
+/** @this {GameEngine} */
 export function _damageSource(owner, attackKind) {
   const hazard = HAZARD_ATTACKS[attackKind]
   if (hazard) return { name: hazard, kind: 'hazard', attack: attackKind, elite: false }
@@ -293,6 +297,7 @@ export function _damageSource(owner, attackKind) {
   }
 }
 
+/** @this {GameEngine} */
 export function _damageHero(rawDmg, source = null) {
   if (this.scene !== 'combat' || this.hero.isDead || this.hero.iFrames > 0) return
   if (this._deflect()) return
@@ -420,6 +425,7 @@ export function _damageHero(rawDmg, source = null) {
   }
 }
 
+/** @this {GameEngine} */
 export function _buildDeathRecap(source, lethalDmg) {
   return buildDeathRecap(this, source, lethalDmg)
 }
@@ -427,6 +433,7 @@ export function _buildDeathRecap(source, lethalDmg) {
 // Level design: an explore wave the hero keeps dying on is a wall, not a challenge.
 // Two deaths on the same wave pull the run back 2 waves (never below wave 1, never past
 // already-earned milestones), so AFK farming settles at a wave the build can hold.
+/** @this {GameEngine} */
 export function _noteExploreDeath() {
   const wave = this.wave || 1
   if (this._deathWave === wave) this._deathsOnWave = (this._deathsOnWave || 0) + 1

@@ -2,9 +2,12 @@ import { BLESSINGS, BOSS_ROSTER, CORE_SLOT_RULE, CORE_TALENTS, DEFAULT_KEYBINDS,
 import { itemSummary } from '../../items.js'
 import { cloneAiStrategy, cloneDualRunes } from '../../save.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== HUD SNAPSHOT (3.0 SHARED INTERFACE CONTRACT) ====================
 
 // What the player should work toward next (UI progress bar). items[].id are material ids.
+/** @this {GameEngine} */
 export function _getNextGoal(cp) {
   const target = EXPLORE_ZONES.find((z) => this._isZoneUnlocked(z.id) && !this.zoneProgress[z.id]?.cleared)
   if (target) {
@@ -48,6 +51,7 @@ export function _getNextGoal(cp) {
   }
 }
 
+/** @this {GameEngine} */
 export function getHudSnapshot() {
   const stats = this._computeStats()
   const target = this.scene === 'combat' ? this.mobs.find((m) => m.id === this.targetId && m.alive) || null : null

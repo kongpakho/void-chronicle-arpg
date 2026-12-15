@@ -2,6 +2,9 @@ import { MOB_ATTACKS, STATUS_RULES, WORLD_BOUNDS, clamp } from '../../constants.
 import { soundEngine } from '../../audio.js'
 import { nextId, dist, angleDiff } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _findNearestMob(x, y, maxRange = Infinity) {
   let best = null
   let bestD = maxRange
@@ -16,6 +19,7 @@ export function _findNearestMob(x, y, maxRange = Infinity) {
   return best
 }
 
+/** @this {GameEngine} */
 export function _updateMobs(dt) {
   const anomalySpeed = this.anomalyId === 'hyper_gravity' ? 1.2 : 1.0
 
@@ -279,6 +283,7 @@ export function _updateMobs(dt) {
 
 // Starts a telegraphed attack for this mob if it is ready. Every enemy hit goes through a
 // telegraph; damage is resolved in _updateTelegraphs.
+/** @this {GameEngine} */
 export function _pushMobTelegraph(mob, windup, tel) {
   mob.windupTimer = windup
   mob.windupDuration = windup
@@ -291,6 +296,7 @@ export function _pushMobTelegraph(mob, windup, tel) {
   })
 }
 
+/** @this {GameEngine} */
 export function _updateMobAttack(mob, d) {
   if (mob.windupTimer > 0) return
   const fx = this._mobFocus ? this._mobFocus.x : this.hero.x

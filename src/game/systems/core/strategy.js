@@ -2,8 +2,11 @@ import { AI_ACTION_MAP, AI_CONDITION_MAP, AI_STRATEGY_MAX_RULES, AI_STRATEGY_PRE
 import { cloneAiStrategy, normalizeAiRule, normalizeAiStrategy } from '../../save.js'
 import { nextId, dist, pointToSegmentDist, pointInTelegraph } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ---- v6 phase D: AFK AI strategy editor (presets + up to 6 priority rules) ----
 
+/** @this {GameEngine} */
 export function setAiStrategyPreset(presetId) {
   const def = AI_STRATEGY_PRESET_MAP[presetId]
   if (!def) return false
@@ -14,6 +17,7 @@ export function setAiStrategyPreset(presetId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function setAiStrategyRules(rules) {
   if (!Array.isArray(rules)) return false
   this.aiStrategy = normalizeAiStrategy({ preset: 'custom', rules })
@@ -22,6 +26,7 @@ export function setAiStrategyRules(rules) {
   return true
 }
 
+/** @this {GameEngine} */
 export function addAiRule(rule = null) {
   const cur = this.aiStrategy?.rules || []
   if (cur.length >= AI_STRATEGY_MAX_RULES) return false
@@ -42,6 +47,7 @@ export function addAiRule(rule = null) {
   return true
 }
 
+/** @this {GameEngine} */
 export function updateAiRule(index, patch) {
   const cur = this.aiStrategy?.rules || []
   if (!Number.isInteger(index) || index < 0 || index >= cur.length || !patch || typeof patch !== 'object') return false
@@ -85,6 +91,7 @@ export function updateAiRule(index, patch) {
   return true
 }
 
+/** @this {GameEngine} */
 export function removeAiRule(index) {
   const cur = this.aiStrategy?.rules || []
   if (!Number.isInteger(index) || index < 0 || index >= cur.length) return false
@@ -97,6 +104,7 @@ export function removeAiRule(index) {
   return true
 }
 
+/** @this {GameEngine} */
 export function moveAiRule(index, dir) {
   const cur = this.aiStrategy?.rules || []
   const step = dir < 0 ? -1 : dir > 0 ? 1 : 0
@@ -114,6 +122,7 @@ export function moveAiRule(index, dir) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _mobMatchesTargetType(mob, targetType) {
   if (!mob || !mob.alive) return false
   if (targetType === 'boss') return mob.kind === 'boss'
@@ -122,6 +131,7 @@ export function _mobMatchesTargetType(mob, targetType) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _mobHasStatus(mob, statusId) {
   if (!mob || !mob.alive) return false
   if (statusId === 'mark') return (mob.markTimer || 0) > 0
@@ -129,6 +139,7 @@ export function _mobHasStatus(mob, statusId) {
   return Boolean(mob.statuses && mob.statuses[statusId] && mob.statuses[statusId].stacks > 0)
 }
 
+/** @this {GameEngine} */
 export function _evalAiCondition(cond, ctx) {
   if (!cond) return false
   switch (cond.type) {
@@ -151,6 +162,7 @@ export function _evalAiCondition(cond, ctx) {
   }
 }
 
+/** @this {GameEngine} */
 export function _getAiFocusPreference(target, alive) {
   const rules = this.aiStrategy?.rules || []
   if (rules.length === 0) return null
@@ -174,6 +186,7 @@ export function _getAiFocusPreference(target, alive) {
 // Auto-battle skill AI (v6 phase B + phase D custom strategy rules):
 // Evaluates user-defined strategy rules top-down first (when not in expert test mode),
 // then falls back to each skill's default rule from SKILLS_V6 §2. One cast per call (every 0.38 s).
+/** @this {GameEngine} */
 export function _autoCastSkills(target, expert) {
   const hero = this.hero
   const slotOf = (id) => this._slotKeyOf(id)
@@ -260,6 +273,7 @@ export function _autoCastSkills(target, expert) {
 
 // True when auto-battle decided (30% roll, once per telegraph) to stand and parry this telegraph
 // instead of walking out of it.
+/** @this {GameEngine} */
 export function _autoParryPlanned(t) {
   const slot = this._slotKeyOf('parry')
   if (slot === null) return false
@@ -276,6 +290,7 @@ export function _autoParryPlanned(t) {
 
 // 反擊架式 for auto-battle: rolls once per incoming telegraph and only then casts at the right moment
 // (30% for the AFK AI; the 'expert' test stand-in uses its read skill).
+/** @this {GameEngine} */
 export function _autoParry() {
   const slot = this._slotKeyOf('parry')
   if (slot === null || (this.cooldowns[slot] || 0) > 0 || this.hero.parryTimer > 0) return

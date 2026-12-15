@@ -2,9 +2,12 @@ import { BOSS_AFFINITIES, MOB_ATTACKS, PASSIVE_TUNING, REACTION_DEFS, STATUS_DEF
 import { soundEngine } from '../../audio.js'
 import { NO_MODS, REACTION_ORDER, dist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== v6 STATUSES, REACTIONS ====================
 
 // HUD copy of a mob's statuses: { burn?: { stacks, timer }, shock?, chill? } (timer in seconds, 1 decimal)
+/** @this {GameEngine} */
 export function _statusSnapshot(mob) {
   const out = {}
   for (const id of Object.keys(mob.statuses || {})) {
@@ -14,16 +17,19 @@ export function _statusSnapshot(mob) {
   return out
 }
 
+/** @this {GameEngine} */
 export function _getAffinityMods(mob) {
   return (mob && mob.affinityId && BOSS_AFFINITIES[mob.affinityId]?.mods) || NO_MODS
 }
 
 // 倒地 / 冰封: stagger-break stun, boss broken window, hound miss stagger, frozen
+/** @this {GameEngine} */
 export function _isDowned(mob) {
   return mob.stunTimer > 0 || mob.brokenTimer > 0 || mob.frozenTimer > 0 || mob.staggeredTimer > 0
 }
 
 // Shared stagger-bar damage (damage hits, reactions, boss freeze). amount is already scaled.
+/** @this {GameEngine} */
 export function _applyStaggerDamage(mob, finalStagger) {
   const BA = MOB_ATTACKS.boss
   if (mob.stunTimer <= 0 && mob.maxStagger > 0 && finalStagger > 0) {
@@ -65,6 +71,7 @@ export function _applyStaggerDamage(mob, finalStagger) {
 
 // Applies a status (mark | burn | shock | chill) and resolves any reaction it completes.
 // opts.noReact: skip reactions (burn spread); opts.record: remember it as "last status applied".
+/** @this {GameEngine} */
 export function _applyStatus(mob, id, stacks = 1, { noReact = false, record = true } = {}) {
   if (!mob || !mob.alive || !(stacks > 0) || mob.invulnTimer > 0) return false
   if (!mob.statuses) mob.statuses = {}
@@ -105,6 +112,7 @@ export function _applyStatus(mob, id, stacks = 1, { noReact = false, record = tr
 }
 
 // Reaction priority when one application completes several: shatter > detonate > overload > melt
+/** @this {GameEngine} */
 export function _checkReactions(mob, appliedId) {
   const st = mob.statuses
   const has = { mark: mob.markTimer > 0, burn: Boolean(st.burn), shock: Boolean(st.shock), chill: Boolean(st.chill) }
@@ -121,6 +129,7 @@ export function _checkReactions(mob, appliedId) {
 }
 
 // forced: Storm 4pc overload (needs only 感電). Consumes both statuses and starts the 1 s cooldown.
+/** @this {GameEngine} */
 export function _triggerReaction(mob, rid, { forced = false } = {}) {
   if (!mob.alive || (mob._reactCd[rid] || 0) > 0) return false
   const R = STATUS_RULES
@@ -196,6 +205,7 @@ export function _triggerReaction(mob, rid, { forced = false } = {}) {
   return true
 }
 
+/** @this {GameEngine} */
 export function _applyFreeze(mob) {
   const mods = this._getAffinityMods(mob)
   delete mob.statuses.chill
@@ -216,6 +226,7 @@ export function _applyFreeze(mob) {
 }
 
 // 感電: a skill hit on a shocked target discharges to nearby enemies (1 per stack).
+/** @this {GameEngine} */
 export function _dischargeShock(source) {
   const sh = source.statuses && source.statuses.shock
   if (!sh || source._shockCd > 0) return
@@ -261,6 +272,7 @@ export function _dischargeShock(source) {
 }
 
 // Damage over time (burn): no crit, no combo, no hit flash. Returns the damage dealt.
+/** @this {GameEngine} */
 export function _dealDot(mob, mult, color = '#ff8a5c') {
   if (!mob.alive || this.scene !== 'combat' || mob.invulnTimer > 0) return 0
   const stats = this._computeStats()
@@ -293,6 +305,7 @@ export function _dealDot(mob, mult, color = '#ff8a5c') {
 }
 
 // Per-frame status upkeep for a living mob: timers, burn DoT, cooldowns.
+/** @this {GameEngine} */
 export function _tickMobStatuses(mob, dt) {
   const st = mob.statuses
   if (mob._shockCd > 0) mob._shockCd = Math.max(0, mob._shockCd - dt)

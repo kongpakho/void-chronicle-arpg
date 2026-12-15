@@ -3,6 +3,9 @@ import { soundEngine } from '../../audio.js'
 import { MAX_ENHANCE } from '../../items.js'
 import { buildCpReport, buildSetLoadouts } from '../../systems/cpReport.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _getGearSetCounts() {
   const counts = {}
   for (const def of GEAR_SET_LIST) counts[def.id] = 0
@@ -16,22 +19,26 @@ export function _getGearSetCounts() {
 
 // ---- gear v7: unified slot enhancement & set resonance tiers ----
 
+/** @this {GameEngine} */
 export function getSlotEnhance(slotKey) {
   const slotLvl = Math.floor(Number(this.slotEnhance?.[slotKey]) || 0)
   const itemLvl = Math.floor(Number(this.equipment?.[slotKey]?.enhance) || 0)
   return clamp(Math.max(slotLvl, itemLvl), 0, MAX_ENHANCE)
 }
 
+/** @this {GameEngine} */
 export function getTotalSlotEnhance() {
   let sum = 0
   for (const s of EQUIP_SLOTS) sum += this.getSlotEnhance(s.key)
   return sum
 }
 
+/** @this {GameEngine} */
 export function getSetResonanceTier() {
   return tierForEnhancement(this.getTotalSlotEnhance())
 }
 
+/** @this {GameEngine} */
 export function getActiveSets() {
   const counts = this._getGearSetCounts()
   const totalSlotEnhance = this.getTotalSlotEnhance()
@@ -55,6 +62,7 @@ export function getActiveSets() {
 }
 
 // gear v7.1: whether the current loadout can trigger a set requirement (SET_CP_VALUE.needs)
+/** @this {GameEngine} */
 export function _loadoutCanTrigger(needs, { bastion4 = false } = {}) {
   if (!needs) return true
   const ids = (this.loadout || []).filter(Boolean)
@@ -76,6 +84,7 @@ export function _loadoutCanTrigger(needs, { bastion4 = false } = {}) {
 }
 
 /** { needs, needsLabel, fit } — whether the current loadout can trigger this set's value (SET_CP_VALUE). */
+/** @this {GameEngine} */
 export function getSetLoadoutFit(setId) {
   const def = SET_CP_VALUE[setId]
   if (!def) return null
@@ -88,6 +97,7 @@ export function getSetLoadoutFit(setId) {
 }
 
 // Set count changes when `item` replaces whatever is in its slot; thresholds crossed are 2 / 4 pieces.
+/** @this {GameEngine} */
 export function _diffSetCounts(before, after) {
   const changes = []
   for (const def of GEAR_SET_LIST) {
@@ -101,6 +111,7 @@ export function _diffSetCounts(before, after) {
   return changes
 }
 
+/** @this {GameEngine} */
 export function _previewEquipWith(item, baseStats, baseCounts) {
   const slot = item.slot
   const prev = this.equipment[slot] || null
@@ -127,6 +138,7 @@ export function _previewEquipWith(item, baseStats, baseCounts) {
 }
 
 /** Whole-build CP if this bag item were equipped (set pieces gained / lost included). */
+/** @this {GameEngine} */
 export function previewEquipCp(itemId) {
   const item = this.inventory.find((it) => it && it.id === itemId)
   if (!item || !item.slot || !EQUIP_SLOTS.some((s) => s.key === item.slot)) return null
@@ -134,6 +146,7 @@ export function previewEquipCp(itemId) {
 }
 
 /** previewEquipCp for every bag item: { [itemId]: preview } (one base stat pass). */
+/** @this {GameEngine} */
 export function getEquipCpPreviews() {
   const base = this._computeStats()
   const counts = this._getGearSetCounts()
@@ -148,12 +161,14 @@ export function getEquipCpPreviews() {
 /**
  * CP system v2: where the CP comes from and the best next steps to raise it.
  */
+/** @this {GameEngine} */
 export function getCpReport() {
   return buildCpReport(this)
 }
 
 // ---- set loadouts: one-click "wear this set" builds -------------------------------------
 
+/** @this {GameEngine} */
 export function _loadoutCandidates() {
   const bySlot = {}
   for (const slotDef of EQUIP_SLOTS) {
@@ -165,6 +180,7 @@ export function _loadoutCandidates() {
   return bySlot
 }
 
+/** @this {GameEngine} */
 export function _evalLoadoutCp(map) {
   const saved = this.equipment
   this.equipment = { ...saved, ...map }
@@ -175,11 +191,13 @@ export function _evalLoadoutCp(map) {
   }
 }
 
+/** @this {GameEngine} */
 export function getSetLoadouts() {
   return buildSetLoadouts(this)
 }
 
 /** Wear a loadout from getSetLoadouts(): { slot: itemId }. Returns { swaps, gain }. */
+/** @this {GameEngine} */
 export function equipLoadout(items, label = '') {
   soundEngine.unlock()
   const before = this._computeStats().cp
@@ -206,6 +224,7 @@ export function equipLoadout(items, label = '') {
 }
 
 /** Equip the best bag item for every slot (greedy on whole-build CP). Returns { swaps, gain }. */
+/** @this {GameEngine} */
 export function autoEquipBest() {
   soundEngine.unlock()
   const before = this._computeStats().cp
@@ -232,6 +251,7 @@ export function autoEquipBest() {
   return { swaps, gain }
 }
 
+/** @this {GameEngine} */
 export function _getActiveAspectIdSet() {
   const set = new Set()
   for (const item of Object.values(this.equipment)) {
@@ -242,10 +262,12 @@ export function _getActiveAspectIdSet() {
   return set
 }
 
+/** @this {GameEngine} */
 export function _hasAspect(aspectId) {
   return this._getActiveAspectIdSet().has(aspectId)
 }
 
+/** @this {GameEngine} */
 export function getActiveAspects() {
   const ids = Array.from(this._getActiveAspectIdSet())
   return ids.map((id) => ({ ...ITEM_ASPECTS[id] }))

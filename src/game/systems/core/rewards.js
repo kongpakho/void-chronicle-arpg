@@ -1,8 +1,11 @@
 import { BLESSINGS, GUILD_BUFFS } from '../../constants.js'
 import { soundEngine } from '../../audio.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== BLESSINGS, GUILD & BOUNTY QUESTS ====================
 
+/** @this {GameEngine} */
 export function pickBlessing(blessingId) {
   soundEngine.unlock()
   const def =
@@ -26,6 +29,7 @@ export function pickBlessing(blessingId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function upgradeGuildBuff(buffId) {
   soundEngine.unlock()
   const def = GUILD_BUFFS.find((b) => b.id === buffId)
@@ -52,6 +56,7 @@ export function upgradeGuildBuff(buffId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function claimQuest(questId) {
   soundEngine.unlock()
   const q = this.quests.find((item) => item.id === questId)

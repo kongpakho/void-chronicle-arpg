@@ -1,8 +1,11 @@
 import { EXPLORE_ZONES, RIFT_ANOMALIES, SHOP_ITEMS, clamp, getZoneTheme } from '../../constants.js'
 import { soundEngine } from '../../audio.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== HUB & COMBAT SCENE TRANSITIONS ====================
 
+/** @this {GameEngine} */
 export function _clearCombatEntities() {
   this.mobs = []
   this.telegraphs = []
@@ -35,6 +38,7 @@ export function _clearCombatEntities() {
   this._bossFightTime = 0
 }
 
+/** @this {GameEngine} */
 export function _clearTempCombatTimers() {
   this.duel = { step:0, window:0, delay:0, guard:0, guardCd:0, riposte:0, held:false, padHeld:false }
   this._critBuffTimer = 0
@@ -89,6 +93,7 @@ export function _clearTempCombatTimers() {
   this.hero.chargeColor = null
 }
 
+/** @this {GameEngine} */
 export function _resetHeroForScene(fullHeal = true) {
   this.hero.x = 50
   this.hero.y = 56
@@ -112,6 +117,7 @@ export function _resetHeroForScene(fullHeal = true) {
   this._recomputeMaxHp(fullHeal)
 }
 
+/** @this {GameEngine} */
 export function _consumeActiveElixirsForCombat(preserveExisting = false) {
   if (!preserveExisting) {
     this.combatElixirs = []
@@ -129,6 +135,7 @@ export function _consumeActiveElixirsForCombat(preserveExisting = false) {
   }
 }
 
+/** @this {GameEngine} */
 export function _enterHubState(showBanner = true) {
   this.scene = 'hub'
   this.stageModeId = 'hub'
@@ -162,6 +169,7 @@ export function _enterHubState(showBanner = true) {
   }
 }
 
+/** @this {GameEngine} */
 export function returnToHub() {
   soundEngine.unlock()
   this._enterHubState(true)
@@ -171,6 +179,7 @@ export function returnToHub() {
   return true
 }
 
+/** @this {GameEngine} */
 export function enterExplore(zoneId = 'frontier_obsidian') {
   soundEngine.unlock()
   const zone = EXPLORE_ZONES.find((z) => z.id === zoneId) || EXPLORE_ZONES[0]
@@ -218,6 +227,7 @@ export function enterExplore(zoneId = 'frontier_obsidian') {
   return true
 }
 
+/** @this {GameEngine} */
 export function enterTower(floor = null, keepRunProgress = false) {
   soundEngine.unlock()
   const maxAllowed = this.highestTowerFloor + 1
@@ -277,6 +287,7 @@ export function enterTower(floor = null, keepRunProgress = false) {
   return true
 }
 
+/** @this {GameEngine} */
 export function climbNextTowerFloor() {
   soundEngine.unlock()
   if (this.pendingBlessings.length > 0) {

@@ -3,13 +3,17 @@ import { soundEngine } from '../../audio.js'
 import { cloneAiStrategy, cloneDualRunes, hasSummonSkill, makePreset, normalizeAiStrategy, normalizeSkillDualRunes } from '../../save.js'
 import { RESPEC_GOLD_COST } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== SKILLS, RUNES & TRAINER (v6 phase B) ====================
 
 // Loadout edits are refused while a combat wave is running (hub and cleared / transition are fine).
+/** @this {GameEngine} */
 export function _canEditLoadout() {
   return this.scene === 'hub' || this.waveState !== 'combat'
 }
 
+/** @this {GameEngine} */
 export function _skillUnlockMet(def) {
   const u = def.unlock
   if (!u || u.kind === 'start') return true
@@ -21,6 +25,7 @@ export function _skillUnlockMet(def) {
 }
 
 // { unlocked, level, equippedSlot (0..4 or -1), canUnlock, lockReason (string or null), rune }
+/** @this {GameEngine} */
 export function getSkillState(id) {
   const def = SKILL_MAP[id]
   if (!def) return null
@@ -46,6 +51,7 @@ export function getSkillState(id) {
 
 // Unlocks a skill: condition (level / zone boss first clear / tower floor) + 1 SP + gold.
 // Returns false when already unlocked, the condition is unmet or it cannot be afforded.
+/** @this {GameEngine} */
 export function unlockSkill(id) {
   soundEngine.unlock()
   const def = SKILL_MAP[this._skillId(id)]
@@ -74,6 +80,7 @@ export function unlockSkill(id) {
 
 // Puts an unlocked skill into loadout slot 0..4 (= key '1'..'5'). If the skill is already in another
 // slot the two slots swap. Cooldowns follow the skill. Refused during combat waves.
+/** @this {GameEngine} */
 export function equipSkill(slotIndex, id) {
   soundEngine.unlock()
   const slot = Number(slotIndex)
@@ -111,6 +118,7 @@ export function equipSkill(slotIndex, id) {
   return true
 }
 
+/** @this {GameEngine} */
 export function unlockSkillRune(skillKey, runeId) {
   soundEngine.unlock()
   const k = this._skillId(skillKey)
@@ -164,6 +172,7 @@ export function unlockSkillRune(skillKey, runeId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function setSkillRune(skillKey, runeId) {
   soundEngine.unlock()
   const k = this._skillId(skillKey)
@@ -202,6 +211,7 @@ export function setSkillRune(skillKey, runeId) {
   return true
 }
 
+/** @this {GameEngine} */
 export function upgradeSkill(skillKey) {
   soundEngine.unlock()
   const k = this._skillId(skillKey)
@@ -221,6 +231,7 @@ export function upgradeSkill(skillKey) {
 
 // Skill points: which equipped skill to raise next. Below Lv.5 the lowest level goes first (Lv.5
 // also cuts the cooldown 10%), then the lowest level overall; ties keep the loadout order.
+/** @this {GameEngine} */
 export function _nextSkillToUpgrade() {
   const ids = this.loadout.filter((id) => id && SKILL_MAP[id] && this.unlockedSkills[id] && (this.skillLevels[id] || 1) < 10)
   if (ids.length === 0) return null
@@ -231,6 +242,7 @@ export function _nextSkillToUpgrade() {
 }
 
 /** Spends every skill point on the equipped skills (see _nextSkillToUpgrade). Returns { spent, levels }. */
+/** @this {GameEngine} */
 export function autoSpendSkillPoints() {
   soundEngine.unlock()
   let spent = 0
@@ -254,6 +266,7 @@ export function autoSpendSkillPoints() {
   return { spent, levels }
 }
 
+/** @this {GameEngine} */
 export function respecSkills() {
   soundEngine.unlock()
   let spent = 0
@@ -281,12 +294,14 @@ export function respecSkills() {
 
 // ==================== PASSIVES, CORE TALENTS & PRESETS (v6 phase B wave 2) ====================
 
+/** @this {GameEngine} */
 export function _refuse(text) {
   this._notify(text, '#ff7a95')
   return false
 }
 
 // { unlocked, canUnlock, lockReason (string or null), equippedSlot (0..2 or -1) }
+/** @this {GameEngine} */
 export function getPassiveState(id) {
   const def = PASSIVE_MAP[id]
   if (!def) return null
@@ -303,6 +318,7 @@ export function getPassiveState(id) {
 }
 
 // { unlocked, canUnlock, lockReason, equipped }
+/** @this {GameEngine} */
 export function getCoreState(id) {
   const def = CORE_TALENT_MAP[id]
   if (!def) return null
@@ -318,6 +334,7 @@ export function getCoreState(id) {
   return { unlocked, canUnlock: !unlocked && met && affordable, lockReason, equipped: this.coreTalent === id }
 }
 
+/** @this {GameEngine} */
 export function _unlockWithCost(def, label, onDone) {
   if (!this._skillUnlockMet(def)) return this._refuse(`尚未達成解鎖條件：${def.unlock.label}`)
   const cost = def.unlockCost
@@ -333,6 +350,7 @@ export function _unlockWithCost(def, label, onDone) {
 }
 
 // 2 SP + gold once the condition (level / zone boss first clear / tower floor) is met. False when refused.
+/** @this {GameEngine} */
 export function unlockPassive(id) {
   soundEngine.unlock()
   const def = PASSIVE_MAP[id]
@@ -342,6 +360,7 @@ export function unlockPassive(id) {
   })
 }
 
+/** @this {GameEngine} */
 export function unlockCoreTalent(id) {
   soundEngine.unlock()
   const def = CORE_TALENT_MAP[id]
@@ -352,6 +371,7 @@ export function unlockCoreTalent(id) {
 }
 
 // Common tail of every loadout edit: mirror into the active preset, refresh max HP (core talents), save.
+/** @this {GameEngine} */
 export function _afterLoadoutEdit() {
   this._syncActivePreset()
   this._recomputeMaxHp(false)
@@ -360,6 +380,7 @@ export function _afterLoadoutEdit() {
 
 // Puts a passive into slot 0..2, or empties the slot with id = null. A passive already in another slot
 // swaps places. Refused during combat waves. Returns false (with a notification) on refusal.
+/** @this {GameEngine} */
 export function equipPassive(slotIndex, id) {
   soundEngine.unlock()
   const slot = Number(slotIndex)
@@ -387,6 +408,7 @@ export function equipPassive(slotIndex, id) {
 
 // Equips the core talent (null = unequip). Needs the slot to be open; 孤狼 refuses while a summon-type
 // skill is in the loadout.
+/** @this {GameEngine} */
 export function equipCoreTalent(id) {
   soundEngine.unlock()
   const clearing = id === null || id === undefined || id === ''
@@ -413,6 +435,7 @@ export function equipCoreTalent(id) {
 // ---- presets: up to 3 full configurations (loadout, runes, passives, core talent) ----
 
 // The live config is the source of truth; the active preset just mirrors it.
+/** @this {GameEngine} */
 export function _syncActivePreset() {
   const p = this.presets.find((x) => x.id === this.activePresetId)
   if (!p) return
@@ -426,6 +449,7 @@ export function _syncActivePreset() {
 
 // Loads a preset into the live config (ignores the combat rule: callers check it). Anything no longer
 // valid (locked, duplicate, lone_wolf + summon) falls back instead of corrupting the loadout.
+/** @this {GameEngine} */
 export function _applyPresetConfig(preset) {
   this._syncSkillCooldowns()
   const ids = Array.isArray(preset.loadout) ? preset.loadout.slice(0, 5) : []
@@ -457,6 +481,7 @@ export function _applyPresetConfig(preset) {
 
 // Entering an explore zone ('explore') or a zone boss / tower / trial ('combat') switches to the preset
 // carrying that mark. Silent no-op when none does or it is already active.
+/** @this {GameEngine} */
 export function _autoApplyPreset(mode) {
   const p = this.presets.find((x) => x.autoApply === mode)
   if (!p || p.id === this.activePresetId) return false
@@ -467,6 +492,7 @@ export function _autoApplyPreset(mode) {
   return true
 }
 
+/** @this {GameEngine} */
 export function selectPreset(id) {
   soundEngine.unlock()
   const p = this.presets.find((x) => x.id === id)
@@ -483,6 +509,7 @@ export function selectPreset(id) {
 }
 
 // Allowed during combat (does not touch the live config). Names are trimmed to PRESET_NAME_MAX characters.
+/** @this {GameEngine} */
 export function renamePreset(id, name) {
   const p = this.presets.find((x) => x.id === id)
   if (!p) return this._refuse(LOADOUT_TEXT.presetMissing)
@@ -495,6 +522,7 @@ export function renamePreset(id, name) {
 
 // mode: 'explore' | 'combat' | null. A mode lives on one preset only: setting it clears it elsewhere.
 // Allowed during combat.
+/** @this {GameEngine} */
 export function setPresetAutoApply(id, mode) {
   const p = this.presets.find((x) => x.id === id)
   if (!p) return this._refuse(LOADOUT_TEXT.presetMissing)
@@ -506,6 +534,7 @@ export function setPresetAutoApply(id, mode) {
 }
 
 // New preset = copy of the active one (no auto-apply mark); it becomes the active preset.
+/** @this {GameEngine} */
 export function createPreset(name) {
   soundEngine.unlock()
   if (this.presets.length >= MAX_PRESETS) return this._refuse(LOADOUT_TEXT.presetMax)
@@ -531,6 +560,7 @@ export function createPreset(name) {
 }
 
 // Never the last one. Deleting the active preset switches to the first remaining one.
+/** @this {GameEngine} */
 export function deletePreset(id) {
   soundEngine.unlock()
   const idx = this.presets.findIndex((x) => x.id === id)

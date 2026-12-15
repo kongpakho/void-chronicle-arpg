@@ -2,6 +2,9 @@ import { CORE_TUNING, EXTRA_SKILLS, MANUAL_TECH_TUNING, PASSIVE_TUNING, DUAL_RUN
 import { soundEngine } from '../../audio.js'
 import { nextId, dist, pointToSegmentDist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _triggerGuardBurst(skillId, shieldLeft, scale = 1, levelMult = 1, dmgMult = 1) {
   if (this.scene !== 'combat') return
   const stats = this._computeStats()
@@ -29,6 +32,7 @@ export function _triggerGuardBurst(skillId, shieldLeft, scale = 1, levelMult = 1
   }
 }
 
+/** @this {GameEngine} */
 export function _triggerSupportShare(bonus, dur, color = '#a8f0ff') {
   this._shareSummonTimer = Math.max(this._shareSummonTimer, dur)
   this._shareSummonBonus = Math.max(this._shareSummonBonus, bonus)
@@ -50,6 +54,7 @@ export function _triggerSupportShare(bonus, dur, color = '#a8f0ff') {
   }
 }
 
+/** @this {GameEngine} */
 export function _fireTriWave(skillId, levelMult, mods, baseMult, color = '#6ceeff', extraStagger = 0) {
   this._addShake(0.24)
   this._spawnVfx({
@@ -91,6 +96,7 @@ export function _fireTriWave(skillId, levelMult, mods, baseMult, color = '#6ceef
   }
 }
 
+/** @this {GameEngine} */
 export function _queueSpellEcho(ctx, { mult = 0.65, isRuneAftershock = false } = {}) {
   const { skillId, levelMult, mods, echo } = ctx
   const delay = (isRuneAftershock ? DUAL_RUNE_TUNING.aftershockDelay : 0.55) + (echo.delay || 0)
@@ -130,6 +136,7 @@ export function _queueSpellEcho(ctx, { mult = 0.65, isRuneAftershock = false } =
   })
 }
 
+/** @this {GameEngine} */
 export function _castSlash({ skillId, skill, levelMult, rune, mods, chargeStaggerBonus, chargeGuaranteedCrit }) {
   this.hero.action = 'slash'
   this.hero.actionTimer = 0.42
@@ -173,6 +180,7 @@ export function _castSlash({ skillId, skill, levelMult, rune, mods, chargeStagge
   }
 }
 
+/** @this {GameEngine} */
 export function _castNova(ctx) {
   const { skillId, skill, levelMult, mods } = ctx
   this.hero.action = 'nova'
@@ -214,6 +222,7 @@ export function _castNova(ctx) {
   ctx.echo = { x: castX, y: castY, radius, mult: skill.mult }
 }
 
+/** @this {GameEngine} */
 export function _castShield({ skillId, skill, levelMult, rune, mods, stats }) {
   this.hero.action = 'shield'
   this.hero.actionTimer = 0.35
@@ -274,6 +283,7 @@ export function _castShield({ skillId, skill, levelMult, rune, mods, stats }) {
   }
 }
 
+/** @this {GameEngine} */
 export function _castHeal({ skillId, skill, levelMult, mods }) {
   this.hero.action = 'heal'
   this.hero.actionTimer = 0.38
@@ -316,6 +326,7 @@ export function _castHeal({ skillId, skill, levelMult, mods }) {
   }
 }
 
+/** @this {GameEngine} */
 export function _castSummon({ skillId, skill, lvl, levelMult, rune, mods, stats }) {
   this.hero.action = 'summon'
   this.hero.actionTimer = 0.44
@@ -358,6 +369,7 @@ export function _castSummon({ skillId, skill, lvl, levelMult, rune, mods, stats 
   )
 }
 
+/** @this {GameEngine} */
 export function _castBladeOrbit({ skillId, skill, lvl, levelMult, mods, stats }) {
   this.hero.action = 'summon'
   this.hero.actionTimer = 0.44
@@ -391,6 +403,7 @@ export function _castBladeOrbit({ skillId, skill, lvl, levelMult, mods, stats })
 }
 
 // 斷空突刺: straight dash of 16 units (up to 24 when full-charged), pierces everything on the line, 1 shock each.
+/** @this {GameEngine} */
 export function _castRiftPierce({ skillId, skill, levelMult, mods, target, chargeRatio, chargeStaggerBonus, chargeGuaranteedCrit }) {
   if (mods.triWaveMult > 0) {
     this.hero.action = 'slash'
@@ -466,6 +479,7 @@ export function _castRiftPierce({ skillId, skill, levelMult, mods, target, charg
 }
 
 // 旋刃風暴: 2.5 s spin (hero.whirlTimer), ticks every 0.25 s from _updateWhirl.
+/** @this {GameEngine} */
 export function _castWhirl({ skillId, skill, lvl, levelMult, mods, chargeStaggerBonus }) {
   if (mods.triWaveMult > 0) {
     this.hero.action = 'slash'
@@ -495,6 +509,7 @@ export function _castWhirl({ skillId, skill, lvl, levelMult, mods, chargeStagger
   this._spawnFloatingText('❂ 旋刃風暴！', this.hero.x, this.hero.y - 5, skill.color, 15, true, false)
 }
 
+/** @this {GameEngine} */
 export function _updateWhirl(dt) {
   const h = this.hero
   if (!(h.whirlTimer > 0)) return
@@ -535,6 +550,7 @@ export function _updateWhirl(dt) {
 }
 
 // 星隕術: mouse-targeted, lands after 1 s (auto-battle aims 0.3 s late), 2 burn.
+/** @this {GameEngine} */
 export function _castMeteor(ctx) {
   const { skillId, skill, levelMult, mods, target, opts, chargeStaggerBonus, chargeGuaranteedCrit } = ctx
   const radius = skill.range * mods.rangeMult
@@ -576,6 +592,7 @@ export function _castMeteor(ctx) {
 }
 
 // 雷鏈: up to 5 targets (7 at Lv.10), per hop, 1 shock per hop.
+/** @this {GameEngine} */
 export function _castArcChain(ctx) {
   const { skillId, skill, lvl, levelMult, mods, target } = ctx
   const jumps = 5 + (lvl >= 10 ? 2 : 0)
@@ -635,6 +652,7 @@ export function _castArcChain(ctx) {
   ctx.echo = { x: first.x, y: first.y, radius: 12 * mods.rangeMult, mult: skill.mult }
 }
 
+/** @this {GameEngine} */
 export function _castThunderField(ctx) {
   const { skillId, skill, lvl, levelMult, mods } = ctx
   this.hero.action = 'nova'
@@ -661,6 +679,7 @@ export function _castThunderField(ctx) {
   ctx.echo = { x: this.hero.x, y: this.hero.y, radius: radius * 0.6, mult: skill.mult }
 }
 
+/** @this {GameEngine} */
 export function _castGravityWell(ctx) {
   const { skillId, skill, levelMult, mods, target, opts } = ctx
   const p = this._resolveSkillAim(opts, skill.range, target)
@@ -702,6 +721,7 @@ export function _castGravityWell(ctx) {
   else spawn()
 }
 
+/** @this {GameEngine} */
 export function _castSanctuary({ skill, levelMult, mods }) {
   this.hero.action = 'heal'
   this.hero.actionTimer = 0.38
@@ -734,6 +754,7 @@ export function _castSanctuary({ skill, levelMult, mods }) {
   )
 }
 
+/** @this {GameEngine} */
 export function _castBloodFury({ skill, mods }) {
   this.hero.action = 'heal'
   this.hero.actionTimer = 0.38
@@ -749,6 +770,7 @@ export function _castBloodFury({ skill, mods }) {
 }
 
 // 反擊架式: 0.6 s stance. Cooldown drops to 3 s total if nothing was parried (see _updateParry).
+/** @this {GameEngine} */
 export function _castParry({ k, skillId, skill, lvl, levelMult, mods, cdFactor }) {
   const dur = 0.6 + (lvl >= 10 ? 0.15 : 0)
   this.hero.parryTimer = dur
@@ -773,6 +795,7 @@ export function _castParry({ k, skillId, skill, lvl, levelMult, mods, cdFactor }
   this._parryVfx = v && v.type === 'parry_stance' ? v : null
 }
 
+/** @this {GameEngine} */
 export function _updateParry(dt) {
   const h = this.hero
   if (!(h.parryTimer > 0)) return
@@ -798,6 +821,7 @@ export function _updateParry(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function _tryParry(attackerId = null) {
   if (!(this.hero.parryTimer > 0) || this.hero.isDead) return false
   const st = this._parryState
@@ -830,6 +854,7 @@ export function _tryParry(attackerId = null) {
 }
 
 // 相位分身: leaves a decoy for 4 s; mobs chase it. Explodes + 2 chill when it expires.
+/** @this {GameEngine} */
 export function _castDecoy({ skillId, skill, lvl, levelMult, mods }) {
   const life = 4 + (lvl >= 10 ? 1 : 0)
   this.hero.action = 'shield'
@@ -870,6 +895,7 @@ export function _castDecoy({ skillId, skill, lvl, levelMult, mods }) {
   this._spawnFloatingText('❖ 相位分身', this.hero.x, this.hero.y - 5, skill.color, 14, true, false)
 }
 
+/** @this {GameEngine} */
 export function _updateDecoys(dt) {
   for (let i = this.decoys.length - 1; i >= 0; i--) {
     const d = this.decoys[i]
@@ -899,6 +925,7 @@ export function _updateDecoys(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function castUltimate() {
   if (this._trialPaused()) return false
   soundEngine.unlock()

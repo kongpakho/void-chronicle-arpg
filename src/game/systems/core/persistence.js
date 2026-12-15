@@ -2,12 +2,16 @@ import { soundEngine } from '../../audio.js'
 import { normalizeItem } from '../../items.js'
 import { applySaveData, buildSavePayload, clearSave, readSave, writeSave, BACKUP_REASON_LABELS, decodeSaveText, encodeSaveCode, encodeSaveFile, getSaveSummary, listBackups, readBackup, readSaveMeta, writeBackup, writeSaveMeta } from '../../save.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
 // ==================== SAVE / LOAD & 2.0 VETERAN MIGRATION ====================
 
+/** @this {GameEngine} */
 export function _normalizeItem(item) {
   return normalizeItem(item)
 }
 
+/** @this {GameEngine} */
 export function _loadSave() {
   const { data, migratedFrom, legacyV1, corrupt, restoredFrom } = readSave()
   if (corrupt) {
@@ -45,6 +49,7 @@ export function _loadSave() {
   soundEngine.setBgmVolume?.(this.settings.bgmVolume)
 }
 
+/** @this {GameEngine} */
 export function _saveState() {
   if (this._saveBlocked) return false
   if (this._saveGuard && !this._saveGuard()) {
@@ -66,20 +71,24 @@ export function _saveState() {
 // ---------- save safety: export / import / backups / tab lock ----------
 
 /** UI hook: returns false once another tab owns the game (saves stop for good in this tab). */
+/** @this {GameEngine} */
 export function setSaveGuard(fn) {
   this._saveGuard = typeof fn === 'function' ? fn : null
 }
 
 /** Stops all saving in this tab (another tab owns the game). */
+/** @this {GameEngine} */
 export function blockSaves() {
   this._saveBlocked = true
 }
 
+/** @this {GameEngine} */
 export function isSaveBlocked() {
   return Boolean(this._saveBlocked)
 }
 
 /** Current progress as a save code + .json file text; records the export time. */
+/** @this {GameEngine} */
 export function exportSave(now = Date.now()) {
   const payload = buildSavePayload(this)
   const stamp = new Date(now)
@@ -90,6 +99,7 @@ export function exportSave(now = Date.now()) {
 }
 
 /** Validates pasted / uploaded text without touching the current save. */
+/** @this {GameEngine} */
 export function previewImportSave(text) {
   const res = decodeSaveText(text)
   if (!res.ok) return { ok: false, error: res.error, message: res.message }
@@ -98,6 +108,7 @@ export function previewImportSave(text) {
 
 // Writes `data` as the main save after backing up the current progress, then freezes saving so the
 // page can reload into it (the reload runs the normal load path, migrations included).
+/** @this {GameEngine} */
 export function _replaceSaveWith(data, backupReason) {
   if (this._saveBlocked) return { ok: false, message: '這個分頁已停止存檔（遊戲在其他分頁開啟中），無法匯入或還原。' }
   writeBackup(buildSavePayload(this), backupReason)
@@ -109,6 +120,7 @@ export function _replaceSaveWith(data, backupReason) {
   return { ok: true }
 }
 
+/** @this {GameEngine} */
 export function importSave(text) {
   const res = decodeSaveText(text)
   if (!res.ok) return { ok: false, error: res.error, message: res.message }
@@ -116,6 +128,7 @@ export function importSave(text) {
 }
 
 /** Backups newest first, without the save data itself. */
+/** @this {GameEngine} */
 export function getSaveBackups() {
   return listBackups().map((b) => ({
     key: b.key,
@@ -126,6 +139,7 @@ export function getSaveBackups() {
   }))
 }
 
+/** @this {GameEngine} */
 export function restoreSaveBackup(key) {
   const entry = readBackup(key)
   if (!entry) return { ok: false, message: '找不到這份備份。' }
@@ -134,6 +148,7 @@ export function restoreSaveBackup(key) {
   return this._replaceSaveWith(res.data, 'pre-restore')
 }
 
+/** @this {GameEngine} */
 export function getSaveSafetyInfo() {
   const meta = readSaveMeta()
   return {
@@ -144,6 +159,7 @@ export function getSaveSafetyInfo() {
   }
 }
 
+/** @this {GameEngine} */
 export function resetSave() {
   if (!this._saveBlocked) writeBackup(buildSavePayload(this), 'pre-reset')
   clearSave()

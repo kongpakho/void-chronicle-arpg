@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2022", "lib": ["ES2022", "DOM"],
-    "module": "ESNext", "moduleResolution": "bundler", "allowJs": true,
+    "module": "ESNext", "moduleResolution": "bundler", "allowJs": true, "jsx": "react-jsx",
     "strict": true, "skipLibCheck": true, "noEmit": true
   },
-  "include": ["src/three/**/*.ts"]
+  "include": ["src/three/**/*.ts", "src/**/*.js", "src/**/*.jsx", "src/game/engine-methods.d.ts"]
 }

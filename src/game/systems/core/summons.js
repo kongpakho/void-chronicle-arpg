@@ -2,6 +2,9 @@ import { DUAL_RUNE_TUNING, WORLD_BOUNDS, clamp } from '../../constants.js'
 import { soundEngine } from '../../audio.js'
 import { nextId, dist, pointToSegmentDist } from './shared.js'
 
+/** @typedef {import('../../engine.js').GameEngine} GameEngine Each exported function becomes a GameEngine method. */
+
+/** @this {GameEngine} */
 export function _updateSentinels(dt) {
   const overdrive = this._hasAspect('sentinel_overdrive')
   const dmgBoost = overdrive ? 1.28 : 1.0
@@ -88,6 +91,7 @@ export function _updateSentinels(dt) {
   }
 }
 
+/** @this {GameEngine} */
 export function _updateOrbitBlades(dt) {
   const overdrive = this._hasAspect('sentinel_overdrive')
   const dmgBoost = overdrive ? 1.28 : 1.0
