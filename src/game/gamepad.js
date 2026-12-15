@@ -5,6 +5,7 @@
 //   X (2), Y (3), B (1), LB (4), RB (5) : Skills 1..5 (supports hold-to-charge!)
 //   RT (7)             : Ultimate
 //   LT (6)             : Cycle Target
+//   L3 (10) / R3 (11)  : Hold to strike / Guard
 //   Back/Select (8)    : Toggle Auto-Battle
 
 const SKILL_BUTTONS = [
@@ -39,6 +40,7 @@ export class GamepadBridge {
       return false
     }
     const gp = pads ? Array.from(pads).find((p) => p && p.connected) : null
+    if (engine.duel) engine.duel.padHeld = Boolean(gp && !paused && this._pressed(gp, 10))
     if (!gp) {
       if (this._hadStickInput) {
         engine.setMoveVector(0, 0)
@@ -97,6 +99,7 @@ export class GamepadBridge {
     }
 
     // 3) Dash, Ult, Target, Auto
+    if (edgeDown(11)) engine.guard?.()
     if (edgeDown(0)) engine.dash()
     if (edgeDown(7)) engine.castUltimate()
     if (edgeDown(6)) engine.cycleTarget()

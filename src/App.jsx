@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { GameEngine } from './game/engine.js'
-import PixiArena from './game/PixiArena.jsx'
+import ThreeArena from './components/ThreeArena.jsx'
+import { VoyagerHud, Passages, DuelKeys } from './components/VoyagerHud.jsx'
+const PixiArena = React.lazy(() => import('./game/PixiArena.jsx'))
 import {
   ACHIEVEMENTS,
   BESTIARY_ENTRIES,
@@ -21,6 +23,7 @@ import {
   getSetResonanceTier,
   normalizeKeybindKey,
 } from './game/constants.js'
+import { EclipseEntry, EclipseDraft, EclipseScore } from './components/EclipseTrial.jsx'
 import SystemModal from './components/SystemModal.jsx'
 import {
   FarmSessionWidget,
@@ -33,7 +36,7 @@ import {
   isZoneUnlocked,
 } from './components/AfkUI.jsx'
 import { CollapsedLeftRail, LootFeed, NextGoalBar } from './components/CombatUI.jsx'
-import { IntroTitleOverlay, MobileQuickBar, OnboardingBar, TouchJoystick } from './components/OnboardingUI.jsx'
+import { Crest, IntroTitleOverlay, MobileQuickBar, OnboardingBar, TouchJoystick } from './components/OnboardingUI.jsx'
 import { claimTabLock, releaseTabLock } from './game/save.js'
 import { BossAffinityChips, StatusChips, StatusGlossary, StatusTag, getBossAffinity } from './components/StatusUI.jsx'
 import { MatIcon, MenuPanelIcon, SetIcon, SkillIcon } from './components/GameIcon.jsx'
@@ -371,13 +374,24 @@ export default function App() {
   }
   const [tabBlocked, setTabBlocked] = useState(false)
 
+  const [classic, setClassic] = useState(() => {
+    try { return localStorage.getItem('void.view') === 'classic' } catch { return false }
+  })
+  const changeView = next => {
+    try { localStorage.setItem('void.view', next ? 'classic' : '3d') } catch {}
+    setClassic(next)
+  }
+  const ArenaView = classic ? PixiArena : ThreeArena
   const [hud, setHud] = useState(() => engine.getHudSnapshot())
+  const showIntroOverlay = Boolean(hud.onboarding && !hud.onboarding.introSeen && !hud.onboarding.done && !hud.onboarding.dismissed)
   const [leftTab, setLeftTab] = useState('懸賞')
   const [logFilter, setLogFilter] = useState('all')
   const [chatInput, setChatInput] = useState('')
   const [activePanel, setActivePanel] = useState(null)
+  const [returning, setReturning] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   // Combat: left rail collapses to a narrow status strip so the arena gets the space
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [leftRailOpen, setLeftRailOpen] = useState(false)
 
   const chatLogRef = useRef(null)
@@ -461,6 +475,7 @@ export default function App() {
   // Clear stuck movement keys when opening modals/help
   useEffect(() => {
     if (activePanel || showHelp) {
+      engine.duel.held = false
       MOVEMENT_KEYS.forEach((k) => engine.setKey(k, false))
       engine.cancelSkillCharge?.()
     }
@@ -469,11 +484,13 @@ export default function App() {
   // Keyboard controls & focus-safe hotkeys (strictly ignores <input> & <textarea>)
   useEffect(() => {
     const clearMovementKeys = () => {
+      engine.duel.held = false
       MOVEMENT_KEYS.forEach((k) => engine.setKey(k, false))
       engine.cancelSkillCharge?.()
     }
 
     const onKeyDown = (event) => {
+      if (showIntroOverlay || returning || tabBlocked) return
       const activeTag = document.activeElement?.tagName
       const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || document.activeElement?.isContentEditable
 
@@ -484,13 +501,23 @@ export default function App() {
           setShowHelp(false)
         } else if (activePanelRef.current) {
           setActivePanel(null)
+        } else if (!event.repeat && engine.scene === 'combat' && engine.waveState === 'combat' && !engine._autoActive()) {
+          setShowHelp(true)
         }
         return
       }
 
-      if (isTyping || activePanelRef.current || showHelpRef.current || offlineOpenRef.current) return
+      if (isTyping || activePanelRef.current || showHelpRef.current || offlineOpenRef.current || engine.waveState === 'draft') return
 
       const lower = event.key.toLowerCase()
+      if (lower === 'e' && !event.repeat) {
+        const station = engine.nearbyStation()
+        if (station) {
+          event.preventDefault()
+          setActivePanel(station.panel)
+          return
+        }
+      }
       if (MOVEMENT_KEYS.includes(lower)) {
         event.preventDefault()
         engine.setKey(lower, true)
@@ -501,6 +528,16 @@ export default function App() {
       const normKey = normalizeKeybindKey(event.code === 'Space' ? ' ' : event.key)
       if (!normKey) return
 
+      if (engine.scene === 'combat' && engine.waveState === 'combat' && !engine._autoActive() && (normKey === kb.strike || normKey === kb.guard)) {
+        event.preventDefault()
+        if (event.repeat) return
+        if (normKey === kb.strike) {
+          engine.duel.held = true
+          engine.strike()
+        } else engine.guard()
+        syncHud()
+        return
+      }
       for (let i = 1; i <= 5; i += 1) {
         if (normKey === kb[`skill${i}`]) {
           if (event.repeat) return
@@ -553,6 +590,7 @@ export default function App() {
       const kb = engine.settings?.keybinds || DEFAULT_KEYBINDS
       const normKey = normalizeKeybindKey(event.code === 'Space' ? ' ' : event.key)
       if (!normKey) return
+      if (normKey === kb.strike) engine.duel.held = false
       for (let i = 1; i <= 5; i += 1) {
         if (normKey === kb[`skill${i}`]) {
           engine.releaseSkillInput?.(String(i))
@@ -570,7 +608,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', clearMovementKeys)
     }
-  }, [engine, syncHud])
+  }, [engine, syncHud, showIntroOverlay, returning, tabBlocked])
 
   const filteredChat = useMemo(() => {
     const list = hud.chat || []
@@ -612,7 +650,13 @@ export default function App() {
   const isHub = scene === 'hub'
   const isExplore = !isHub && stageMode.id === 'explore'
   const isTower = !isHub && stageMode.id === 'tower'
-  const isTrial = !isHub && (stageMode.id === 'survival' || stageMode.id === 'treasure' || stageMode.id === 'boss_rush')
+  const isTrial = !isHub && Boolean(TRIAL_MODE_MAP[stageMode.id])
+  const isEclipse = stageMode.id === 'eclipse'
+  const drafting = isEclipse && hud.waveState === 'draft'
+  const startEclipse = () => {
+    engine.enterTrial('eclipse')
+    syncHud()
+  }
   const isZoneBoss = !isHub && (stageMode.id === 'zone_boss' || hud.stageModeId === 'zone_boss')
   const autoAllowed = typeof hud.autoAllowed === 'boolean' ? hud.autoAllowed : isExplore
   const autoBlockedTip = '自動戰鬥只能在探索區使用；頭目討伐戰、深淵高塔與限時試煉必須親手操作。'
@@ -715,7 +759,7 @@ export default function App() {
   const quests = hud.quests || []
   const claimableQuests = quests.filter((q) => !q.claimed && q.progress >= q.goal).length
   const claimableTotal = claimableQuests + (hud.achievementsClaimable || 0)
-  const showIntroOverlay = Boolean(hud.onboarding && !hud.onboarding.introSeen && !hud.onboarding.done && !hud.onboarding.dismissed)
+
   // Progressive disclosure: hide advanced hub tabs (素材/鍛造/商店/研究) for brand-new Lv.1 players until 5 kills or Lv.2 (or toggled on)
   const beginnerSimplified =
     !hud.settings?.showAllSystems &&
@@ -751,7 +795,7 @@ export default function App() {
     isZoneBoss && (hud.waveState === 'cleared' || hud.waveState === 'failed' || hud.hero.isDead)
   const zoneBossFailed = isZoneBoss && (hud.waveState === 'failed' || hud.hero.isDead)
   const showHeroDefeated = !isHub && hud.hero.isDead && !isZoneBoss && !(isTrial && hud.waveState === 'failed')
-  const showFarmWidget = isExplore && !hud.hero.isDead
+  const showFarmWidget = isExplore && hud.auto && !hud.hero.isDead
   const leftRailCollapsed = !isHub && !leftRailOpen
   const nextGoal = hud.nextGoal || null
 
@@ -807,7 +851,7 @@ export default function App() {
   )
 
   return (
-    <main className="game-shell">
+    <main className={`game-shell ${classic?'classic':'immersive'} ${isHub ? 'sanctuary' : 'in-battle'} ${!isHub && !detailsOpen ? 'compact' : ''} ${isEclipse ? 'eclipse' : ''}`}>
       <div className="top-glow" />
 
       {tabBlocked && (
@@ -827,7 +871,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-left">
           <div className="brand">
-            <div className="brand-mark">◈</div>
+            {isHub ? <button title="返回標題" onClick={() => setReturning(true)}><Crest /></button> : <Crest />}
             <div>
               <strong>VOID CHRONICLE // 遺跡戰線</strong>
               <small>STARFALL FRONTIER</small>
@@ -837,7 +881,7 @@ export default function App() {
           <div
             className={`location-pill ${isHub ? 'hub' : 'combat'}`}
             style={{ '--loc-color': locationColor }}
-            title={isHub ? '安全整備據點，點擊場內設施或右側選單互動' : stageMode.desc}
+            title={isHub ? '安全整備據點，點擊設施即可使用' : stageMode.desc}
           >
             <span className="pulse-dot" />
             <b>{locationLabel}</b>
@@ -875,6 +919,7 @@ export default function App() {
 
         {/* Context Action Button + Audio / Help / Settings */}
         <div className="top-actions">
+          <button className="icon-btn" title="切換立體畫面（主要畫面，新內容只做在 3D）" onClick={() => changeView(false)}>3D</button>
           {isHub ? (
             <button
               type="button"
@@ -920,7 +965,7 @@ export default function App() {
           <button
             type="button"
             className={`icon-btn ${showHelp ? 'active' : ''}`}
-            title="操作指南"
+            title={!isHub && !hud.auto ? "暫停與操作指南 (Esc)" : "操作指南"}
             onClick={() => setShowHelp((prev) => !prev)}
           >
             ?
@@ -937,7 +982,8 @@ export default function App() {
       </header>
 
       {/* Non-intrusive 4-Step Beginner Onboarding Strip */}
-      <OnboardingBar hud={hud} engine={engine} onOpenPanel={setActivePanel} onSyncHud={syncHud} />
+      {(classic || isHub) && <OnboardingBar hud={hud} engine={engine} compact={!classic}
+        onOpenPanel={setActivePanel} onSyncHud={syncHud} />}
 
       {/* Mobile / Narrow-Screen Quick Bar (shown <= 880px when rails collapse) */}
       <MobileQuickBar
@@ -1277,8 +1323,16 @@ export default function App() {
 
         {/* Center Arena */}
         <section className="arena">
-          <PixiArena engine={engine} onSyncHud={syncHud} onOpenPanel={handleOpenPanel} />
-          {cpToast &&
+          {!showIntroOverlay && !returning && <React.Suspense fallback={null}><ArenaView
+            onFallback={() => { setClassic(true); engine._notify('無法啟用 3D，已切換到經典畫面') }}
+            engine={engine} onSyncHud={syncHud} onOpenPanel={handleOpenPanel}
+            menuOpen={Boolean(activePanel || showHelp || tabBlocked || hud.pendingOfflineReward)}
+          /></React.Suspense>}
+          {!classic && <VoyagerHud claimable={claimableTotal} hud={hud} engine={engine} menu={SYSTEM_MENU} sync={syncHud}
+            open={handleOpenPanel} help={()=>setShowHelp(true)} classic={()=>changeView(true)}
+            title={()=>setReturning(true)} power={cpNow} back={handleReturnToHub} />}
+          {hud.waveState === 'passage' && <Passages hud={hud} choose={id => {engine.choosePassage(id);syncHud()}} />}
+          {cpToast && (classic || isHub || activePanel) &&
             createPortal(
             <div key={cpToast.key} className={`cp-toast ${cpToast.delta > 0 ? 'up' : 'down'}`} role="status">
               <small>戰力</small>
@@ -1303,12 +1357,13 @@ export default function App() {
           {/* HUB OVERLAYS */}
           {isHub && (
             <>
+              <EclipseEntry best={hud.eclipseBest} onStart={startEclipse} />
               <div className="arena-top-left hub-header-strip">
                 <div className="area-badge hub-sanctuary-badge">
                   <i>🏰</i>
                   <span>星墜觀測據點 · 安全整備區</span>
                 </div>
-                <span className="hub-hint-pill">點擊場內光柱設施或右側選單互動</span>
+                <span className="hub-hint-pill">點擊設施即可使用</span>
               </div>
 
               {activeElixirs.length > 0 && (
@@ -1333,6 +1388,10 @@ export default function App() {
           {/* COMBAT OVERLAYS */}
           {!isHub && (
             <>
+              {drafting && <EclipseDraft hud={hud} onPick={id => {
+                engine.chooseEclipseSeal(id)
+                syncHud()
+              }} />}
               {/* Top-left Combat Header Row */}
               <div className="arena-top-left">
                 <div className="area-badge" style={{ '--mode-color': locationColor }}>
@@ -1344,11 +1403,11 @@ export default function App() {
                         ? `討伐戰 · ${activeZoneBoss?.name || '區域頭目'} · ${activeExploreZone.name}`
                         : isTower
                           ? `無盡深淵高塔 · 第 ${towerFloor} 層${towerFloor % 5 === 0 ? ' (首領層)' : ''}`
-                          : stageMode.name}
+                          : isEclipse ? `星蝕突圍 · ${hud.wave}/3` : stageMode.name}
                   </span>
                 </div>
 
-                {isExplore && hud.hazard && (
+                {(isExplore || stageMode.id === 'expedition') && hud.hazard && (
                   <div className="hazard-arena-pill" title={hud.hazard.desc}>
                     {hud.hazard.icon} {hud.hazard.name}
                   </div>
@@ -1359,7 +1418,7 @@ export default function App() {
                     <b>掛機中</b>
                   </div>
                 )}
-                {!isExplore && (
+                {!isExplore && !isEclipse && (
                   <div className="manual-only-pill" title={autoBlockedTip}>
                     ✋ 手動挑戰
                   </div>
@@ -1370,7 +1429,7 @@ export default function App() {
                     <span className="timer-icon">⏱</span>
                     <strong>{stageTimer.toFixed(1)}s</strong>
                     <span className="timer-sep">·</span>
-                    <span className="timer-kills">擊殺 {stageKills}</span>
+                    <span className="timer-kills">{isEclipse ? `完美閃避 × ${hud.eclipseDodges}` : `擊殺 ${stageKills}`}</span>
                   </div>
                 )}
 
@@ -1463,8 +1522,8 @@ export default function App() {
               })()}
 
               {/* Center-Top Alert Banner */}
-              {hud.bannerText &&
-                !showTowerBlessingDraft &&
+              {hud.bannerText && !drafting &&
+                hud.waveState !== 'passage' && !showTowerBlessingDraft &&
                 !showTowerFloorCleared &&
                 !showTrialResult &&
                 !showZoneBossResult &&
@@ -1592,7 +1651,9 @@ export default function App() {
                         ? `討伐成功！獲得專屬戰利品【${clearSummary.trophyItem.name}】並已收入背包！`
                         : '已將所有試煉結算獎勵自動收入行囊與資源庫。'}
                   </p>
-                  {hud.waveState === 'failed' && hud.lastDeath && <DeathRecap death={hud.lastDeath} />}
+                  {stageMode.id === 'expedition' && <p>深境 {hud.wave} / 4　·　險途 {hud.peril} 次</p>}
+                  {isEclipse && clearSummary?.score && <EclipseScore result={clearSummary} best={hud.eclipseBest} />}
+                  {hud.waveState === 'failed' && hud.hero.isDead && hud.lastDeath && <DeathRecap death={hud.lastDeath} />}
                   <div className="result-stats-row">
                     <div>
                       <small>擊殺敵人</small>
@@ -1626,7 +1687,7 @@ export default function App() {
                         disabled={gold < activeTrialDef.entryGold}
                         onClick={handleRetryCurrent}
                       >
-                        🔄 再次挑戰 (🪙 {activeTrialDef.entryGold} 星幣)
+                        {!activeTrialDef.entryGold ? '免費再次挑戰' : `再次挑戰（${activeTrialDef.entryGold} 星幣）`}
                       </button>
                     )}
                     <button
@@ -1914,7 +1975,7 @@ export default function App() {
                   return `WASD 移動 · ${formatKeybindLabel(kb.dash)} 閃避 · ${sKeys} 技能 · ${formatKeybindLabel(kb.ult)} 終極 · ${formatKeybindLabel(kb.target)} 切目標${isExplore ? ` · ${formatKeybindLabel(kb.auto)} 掛機` : ''}`
                 })()}
               </div>
-              <TouchJoystick engine={engine} visible={!isHub && !hud.hero?.isDead && !activePanel} />
+              <TouchJoystick engine={engine} visible={!isHub && !hud.hero?.isDead && !activePanel && !drafting && !showTrialResult} />
             </>
           )}
 
@@ -1937,6 +1998,9 @@ export default function App() {
 
         {/* Right Rail */}
         <aside className="right-rail">
+          {!isHub && <button className="rail-toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
+            {detailsOpen ? '收起戰備  ▸' : '◂ 戰備'}
+          </button>}
           {/* System Menu Grid (progressive disclosure for brand-new Lv.1 players) */}
           <section className={`panel menu-icons menu-grid-8 menu-grid-9 ${beginnerSimplified ? 'simplified' : ''}`}>
             {visibleSystemMenu.map((item) => {
@@ -1988,6 +2052,8 @@ export default function App() {
               </button>
             )}
           </section>
+
+          {isHub && <EclipseEntry best={hud.eclipseBest} onStart={startEclipse} />}
 
           {/* Active Gear Set Resonance + Elixirs / Blessings / Combat Buffs */}
           <section className="panel squad-panel">
@@ -2256,7 +2322,7 @@ export default function App() {
                   className="quick-btn return-accent"
                   onClick={handleReturnToHub}
                 >
-                  <span>🏰 撤回觀測據點</span>
+                  <span>撤回觀測據點</span>
                   <em>HUB</em>
                 </button>
               </>
@@ -2309,6 +2375,7 @@ export default function App() {
         )}
 
         <div className={`hotbar ${isHub ? 'hub-preview' : ''}`}>
+          {!isHub && hud.waveState==='combat' && <DuelKeys engine={engine} hud={hud} sync={syncHud} />}
           {/* Dash Slot (Combat) */}
           {!isHub && (
             <button
@@ -2572,7 +2639,7 @@ export default function App() {
             <header className="system-panel-head">
               <div>
                 <small>VOID CHRONICLE // GUIDE</small>
-                <h2>遺跡戰線 攻略指南</h2>
+                <h2>{!isHub && !hud.auto ? '戰鬥暫停 · 按 Esc 繼續' : '遺跡戰線 攻略指南'}</h2>
               </div>
               <button
                 type="button"
@@ -2609,7 +2676,7 @@ export default function App() {
                     <kbd>Tab</kbd>循環鎖定敵方目標
                   </div>
                   <div>
-                    <kbd>Esc</kbd>關閉視窗或取消焦點
+                    <kbd>Esc</kbd>暫停手動戰鬥或關閉視窗
                   </div>
                 </div>
               </div>
@@ -2625,7 +2692,8 @@ export default function App() {
                   <br />
                   3. <strong style={{ color: 'var(--gold-strong)' }}>素材用途</strong>：任意探索區稀有素材皆可用於定向打造全 8 大套裝；頭目戰利品用於神話鍛造與 +11 以上部位強化；商店可將 10 個常見素材兌換成 1 個稀有素材。
                   <br />
-                  4. <strong style={{ color: 'var(--cyan)' }}>手動挑戰模式</strong>：深淵高塔與限時試煉同樣必須親手操作，考驗閃避與流派爆發。
+                  按住 {formatKeybindLabel(hud.settings.keybinds.strike)} 連擊，第三擊會橫掃四周。按 {formatKeybindLabel(hud.settings.keybinds.guard)} 格擋，在命中前 0.23 秒內擋下攻擊，再用連擊鍵反擊。
+                  <br />4. <strong style={{ color: 'var(--cyan)' }}>手動挑戰模式</strong>：深淵高塔與限時試煉同樣必須親手操作，考驗閃避與流派爆發。
                 </p>
               </div>
             </div>
@@ -2654,11 +2722,12 @@ export default function App() {
       )}
 
       {/* First-Visit Title Screen (fresh saves only) */}
-      {showIntroOverlay && (
-        <IntroTitleOverlay
+      {(showIntroOverlay || returning) && !tabBlocked && (
+        <IntroTitleOverlay returning={returning} engine={engine}
           defaultName={hud.heroName || '星界行者'}
           onStart={(name) => {
-            engine.completeIntro?.(name)
+            setReturning(false)
+            if (!returning) engine.completeIntro?.(name)
             syncHud()
           }}
         />
