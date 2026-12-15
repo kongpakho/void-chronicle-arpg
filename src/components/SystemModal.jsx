@@ -889,7 +889,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                         <h3>{trial.name}</h3>
                         <div className="trial-meta-row">
                           <span>⏱ 限時 {trial.duration} 秒</span>
-                          <span className="trial-fee">🪙 門票 {trial.entryGold} 星幣</span>
+                          <span className="trial-fee">{trial.entryGold ? `門票 ${trial.entryGold} 星幣` : '免費入場'}</span>
                         </div>
                         <p className="trial-desc">{trial.desc}</p>
                         <div className="trial-reward-box">✦ {trial.rewardHint}</div>
@@ -904,7 +904,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           }}
                         >
                           {canAfford
-                            ? `🪙 支付 ${trial.entryGold} 星幣入場`
+                            ? trial.entryGold ? `🪙 支付 ${trial.entryGold} 星幣入場` : '進入星蝕突圍'
                             : `星幣不足 (需 ${trial.entryGold})`}
                         </button>
                       </article>

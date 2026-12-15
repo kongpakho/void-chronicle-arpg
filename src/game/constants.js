@@ -254,7 +254,15 @@ export const EXPLORE_ZONES = [
   },
 ]
 
+export const ECLIPSE_TRIAL = {
+  id: 'eclipse', name: '星蝕突圍', badge: 'ECLIPSE', icon: '◐', color: '#ffd79b',
+  entryGold: 0, duration: 90,
+  desc: '穿越三座戰場，逐波挑選星印。完美閃避會引落星隕，限時內消滅頭目及其援軍！',
+  rewardHint: '頭目寶箱 · 星幣與星晶 · 個人紀錄',
+}
+
 export const TRIAL_MODES = [
+  ECLIPSE_TRIAL,
   {
     id: 'survival',
     name: '30秒狂潮試煉',
@@ -291,6 +299,7 @@ export const TRIAL_MODES = [
 ]
 
 export const STAGE_MODES = {
+  eclipse: ECLIPSE_TRIAL,
   hub: { id: 'hub', name: '星墜觀測據點', badge: 'SANCTUARY', icon: '🏰', color: '#ffd670', desc: '安全整備據點' },
   explore: { id: 'explore', name: '自由探索區', badge: 'FRONTIER', icon: '🗺', color: '#71e0a0', desc: '可開啟自動戰鬥掛機，刷取區域素材與流派套裝；離線與背景分頁也會累積收益。' },
   tower: { id: 'tower', name: '無盡深淵高塔', badge: 'TOWER', icon: '🗼', color: '#b17bff', desc: '層層遞上的高壓挑戰，每 5 層鎮守頭目並掉落星淵核心！' },

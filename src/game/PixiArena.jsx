@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { Application, Assets, BlurFilter, ColorMatrixFilter, Container, Graphics, Sprite, Text } from 'pixi.js'
-import { HUB_STATIONS, WORLD_BOUNDS, clamp, getZoneTheme, RARITIES, screenToWorld, worldToScreen } from './constants'
+import { HUB_STATIONS, WORLD_BOUNDS, clamp, getZoneTheme, formatKeybindLabel, RARITIES, screenToWorld, worldToScreen } from './constants'
 import {
   drawFaultTelegraphAccent,
   drawHazards,
@@ -152,17 +152,6 @@ const RIFT_WORLD_SEEDS = [
   { wx: 34, wy: 45, len: 36, angle: 0.36, kind: 'A' },
   { wx: 73, wy: 27, len: 22, angle: -0.44, kind: 'B' },
   { wx: 27, wy: 78, len: 24, angle: -0.16, kind: 'C' },
-]
-
-const HUB_PILLAR_SEEDS = [
-  { wx: 34, wy: 24, h: 66, accent: '#72ebff' },
-  { wx: 66, wy: 24, h: 66, accent: '#72ebff' },
-  { wx: 13, wy: 35, h: 62, accent: '#ffd670' },
-  { wx: 87, wy: 35, h: 62, accent: '#ffd670' },
-  { wx: 13, wy: 62, h: 60, accent: '#ffd670' },
-  { wx: 87, wy: 62, h: 60, accent: '#ffd670' },
-  { wx: 38, wy: 84, h: 56, accent: '#ffcf76' },
-  { wx: 62, wy: 84, h: 56, accent: '#ffcf76' },
 ]
 
 class TextPool {
@@ -3666,6 +3655,21 @@ function renderWorldUi(hpG, floatPool, labelPool, w, h, engine, time) {
     })
   }
 
+  // A fixed-size pointer keeps the player visible inside dense effects.
+  if (hero && !hero.isDead && engine.waveState === 'combat') {
+    const { x, y } = worldToScreen(hero.x, hero.y, w, h, camera)
+    const ready = !engine._autoActive() && engine.cooldowns.dash <= 0 && engine._isHeroInsideTelegraph()
+    const color = ready ? 0xffe087 : 0x7df9ff
+    const top = Math.max(14, y - 86 * scaleFactor + Math.sin(time * 4) * 2)
+    hpG.poly([x - 7, top - 6, x, top - 4, x + 7, top - 6, x, top + 3])
+      .fill(color).stroke({ width: 1.5, color: 0x090e23 })
+    if (ready) {
+      const hint = w < 550 ? '閃現' : formatKeybindLabel(engine.settings.keybinds?.dash || ' ') + '  閃現'
+      labelPool.acquire(hint, x, top - 17, { fontSize: 14, fill: '#ffe087' })
+      hpG.ellipse(x, y + 4, 29 * scaleFactor, 10 * scaleFactor).stroke({ width: 2, color, alpha: .85 })
+    }
+  }
+
   // Floating damage / crit / perfect-dodge numbers
   if (showDamageNumbers) {
     const floats = engine.floatingTexts || []
@@ -3685,733 +3689,44 @@ function renderWorldUi(hpG, floatPool, labelPool, w, h, engine, time) {
 // ============================================================================
 // VOID CHRONICLE 3.0 — SAFE SANCTUARY HUB SCENE (engine.scene === 'hub')
 // ============================================================================
-function drawHubPillar(g, glowG, vfxG, pillar, sx, sy, scale, time, idx) {
-  const S = scale
-  const ph = pillar.h * S
-  const pw = 11 * S
-  const accent = pillar.accent || '#ffd670'
-  const pulse = 0.78 + Math.sin(time * 2.6 + idx * 1.4) * 0.22
-
-  // Ground shadow & stepped obsidian-gold plinth
-  g.ellipse(sx, sy + 5 * S, 18 * S, 6.5 * S).fill({ color: 0x050712, alpha: 0.62 })
-  drawPolygon(
-    g,
-    [
-      [sx - pw * 1.45, sy + 2 * S],
-      [sx - pw * 1.1, sy - 6 * S],
-      [sx + pw * 1.1, sy - 6 * S],
-      [sx + pw * 1.45, sy + 2 * S],
-      [sx + pw * 0.85, sy + 6 * S],
-      [sx - pw * 0.85, sy + 6 * S],
-    ],
-    '#14182e',
-    0.96,
-    '#c99d4e',
-    1.3 * S,
-    0.82
-  )
-
-  // Fluted dark-obsidian column
-  drawPolygon(
-    g,
-    [
-      [sx - pw * 0.72, sy - 5 * S],
-      [sx - pw * 0.56, sy - ph],
-      [sx + pw * 0.56, sy - ph],
-      [sx + pw * 0.72, sy - 5 * S],
-    ],
-    '#181d38',
-    0.96,
-    '#b88e47',
-    1.2 * S,
-    0.76
-  )
-  // Specular vertical flute & golden trim bands
-  drawPolyline(g, [[sx - pw * 0.16, sy - 8 * S], [sx - pw * 0.12, sy - ph + 4 * S]], '#5a6a9c', 1.4 * S, 0.45)
-  drawPolyline(g, [[sx - pw * 0.68, sy - ph * 0.35], [sx + pw * 0.68, sy - ph * 0.35]], '#e6be6c', 1.5 * S, 0.65)
-  drawPolyline(g, [[sx - pw * 0.62, sy - ph * 0.72], [sx + pw * 0.62, sy - ph * 0.72]], accent, 1.4 * S, 0.62 * pulse)
-
-  // Gilded capital crown
-  drawPolygon(
-    g,
-    [
-      [sx - pw * 0.95, sy - ph],
-      [sx - pw * 1.15, sy - ph - 6 * S],
-      [sx + pw * 1.15, sy - ph - 6 * S],
-      [sx + pw * 0.95, sy - ph],
-    ],
-    '#25223d',
-    0.96,
-    '#ffd67a',
-    1.3 * S,
-    0.88
-  )
-
-  // Floating starlight lantern crystal above pillar
-  const flameY = sy - ph - 16 * S + Math.sin(time * 3.1 + idx * 1.7) * 2.5 * S
-  drawPolygon(
-    g,
-    [
-      [sx, flameY - 9 * S],
-      [sx + 5.5 * S, flameY],
-      [sx, flameY + 8 * S],
-      [sx - 5.5 * S, flameY],
-    ],
-    accent,
-    0.94,
-    '#fff8dc',
-    1.1 * S,
-    0.92
-  )
-  drawFourPointStar(vfxG, sx, flameY, 10 * S * pulse, 2.5 * S, time * 0.9 + idx, '#fff6d4', 0.78 * pulse)
-  drawAdditiveGlow(glowG, sx, flameY, 44 * S * pulse, accent, 0.24 * pulse)
-  drawAdditiveGlow(glowG, sx, sy, 26 * S, '#d8ad5e', 0.1)
-}
-
-function drawHubStation(g, vfxG, glowG, st, sx, sy, scale, time, isHovered) {
-  const S = scale * (isHovered ? 1.05 : 1.0)
-  const col = st.color || '#ffd670'
-  const boost = isHovered ? 1.38 : 1.0
-  const pulse = 0.84 + Math.sin(time * 3.4 + st.x * 0.2) * 0.16
-
-  // Contact shadow
-  g.ellipse(sx, sy + 6 * S, (st.id === 'portal' ? 52 : 30) * S, (st.id === 'portal' ? 16 : 11) * S)
-    .fill({ color: 0x040612, alpha: 0.62 })
-
-  if (st.id === 'portal') {
-    // ── 星界傳送門: Grand Swirling Vertical Cyan-Violet Stargate Ring ──
-    const cx = sx
-    const cy = sy - 50 * S
-    const rx = 40 * S
-    const ry = 50 * S
-
-    // Stepped obsidian-gold stargate dais base
-    drawPolygon(
-      g,
-      [
-        [sx - 52 * S, sy + 8 * S],
-        [sx - 42 * S, sy - 6 * S],
-        [sx + 42 * S, sy - 6 * S],
-        [sx + 52 * S, sy + 8 * S],
-        [sx + 34 * S, sy + 14 * S],
-        [sx - 34 * S, sy + 14 * S],
-      ],
-      '#141933',
-      0.98,
-      isHovered ? '#fff0b2' : '#d6aa59',
-      1.8 * S,
-      0.92
-    )
-    drawPolyline(g, [[sx - 36 * S, sy + 1 * S], [sx + 36 * S, sy + 1 * S]], '#72ebff', 2 * S, 0.75)
-
-    // Flanking sculpted stargate pylons
-    for (const side of [-1, 1]) {
-      const px = sx + side * 46 * S
-      drawPolygon(
-        g,
-        [
-          [px - 7 * S, sy + 4 * S],
-          [px - 4 * S, sy - 42 * S],
-          [px + 4 * S, sy - 42 * S],
-          [px + 7 * S, sy + 4 * S],
-        ],
-        '#191e3c',
-        0.96,
-        '#d9af62',
-        1.4 * S,
-        0.85
-      )
-      const capY = sy - 49 * S + Math.sin(time * 3.2 + side) * 2.2 * S
-      drawPolygon(
-        g,
-        [[px, capY - 7 * S], [px + 4.5 * S, capY], [px, capY + 7 * S], [px - 4.5 * S, capY]],
-        '#72ebff',
-        0.95,
-        '#ffffff',
-        1 * S
-      )
-    }
-
-    // Swirling cosmic vortex interior
-    g.ellipse(cx, cy, rx * 0.86, ry * 0.86).fill({ color: 0x0b0f2c, alpha: 0.94 })
-    g.ellipse(cx, cy, rx * 0.68, ry * 0.68).fill({ color: 0x26246e, alpha: 0.68 * pulse })
-    g.ellipse(cx, cy, rx * 0.44, ry * 0.44).fill({ color: 0x4bc8f0, alpha: 0.42 * pulse })
-
-    // Swirling vortex crescent streams (additive)
-    for (let k = 0; k < 4; k += 1) {
-      const a0 = time * (2.1 + k * 0.35) + (k * Math.PI) / 2
-      const ratio = 0.78 - k * 0.14
-      const vCol = k % 2 === 0 ? '#72ebff' : '#b774ff'
-      drawCrescentArc(vfxG, cx, cy, rx * ratio, ry * ratio, a0, a0 + 2.35, 0.66, vCol, 0.66 * boost, 14)
-    }
-    drawFourPointStar(vfxG, cx, cy, 18 * S * pulse * boost, 4.5 * S, time * 1.8, '#e8fbff', 0.94)
-    drawFourPointStar(vfxG, cx, cy, 11 * S * pulse, 2.8 * S, -time * 2.6, '#d094ff', 0.88)
-
-    // Outer metallic obsidian-gold stargate ring
-    drawEllipseOutline(g, cx, cy, rx * 1.06, ry * 1.06, '#141933', 9 * S, 0.96)
-    drawEllipseOutline(g, cx, cy, rx * 1.09, ry * 1.09, isHovered ? '#ffe794' : '#d6a957', 2.4 * S, 0.94)
-    drawEllipseOutline(g, cx, cy, rx * 0.94, ry * 0.94, '#72ebff', 2 * S, 0.88)
-
-    // Rotating rune spokes around the gate ring
-    for (let k = 0; k < 8; k += 1) {
-      const a = (k * Math.PI) / 4 + time * 0.42
-      const x1 = cx + Math.cos(a) * rx * 0.88
-      const y1 = cy + Math.sin(a) * ry * 0.88
-      const x2 = cx + Math.cos(a) * rx * 1.15
-      const y2 = cy + Math.sin(a) * ry * 1.15
-      drawPolyline(g, [[x1, y1], [x2, y2]], k % 2 === 0 ? '#ffe082' : '#7cf0ff', 2.4 * S, 0.92)
-      const nx = cx + Math.cos(a) * rx * 1.04
-      const ny = cy + Math.sin(a) * ry * 1.04
-      g.circle(nx, ny, 3.2 * S).fill({ color: k % 2 === 0 ? 0x72ebff : 0xc682ff, alpha: 0.96 })
-    }
-
-    // Counter-rotating additive energy rings
-    drawSegmentedArc(vfxG, cx, cy, rx * 1.18, ry * 1.18, time * 1.2, Math.PI * 2 + time * 1.2, '#72ebff', 2.2 * S, 0.72 * boost, 24)
-    drawSegmentedArc(vfxG, cx, cy, rx * 0.82, ry * 0.82, -time * 2.1, Math.PI * 2 - time * 2.1, '#c47dff', 2 * S, 0.78 * boost, 18)
-
-    // Orbiting portal sparkles
-    for (let k = 0; k < 5; k += 1) {
-      const u = (time * 0.55 + k * 0.2) % 1
-      const a = time * 1.4 + k * 1.25
-      const spX = cx + Math.cos(a) * rx * (0.4 + u * 0.7)
-      const spY = cy + Math.sin(a) * ry * (0.4 + u * 0.6) - u * 18 * S
-      g.circle(spX, spY, 2.2 * S).fill({ color: k % 2 === 0 ? 0x9cf6ff : 0xdfb2ff, alpha: Math.sin(u * Math.PI) * 0.9 })
-    }
-
-    drawAdditiveGlow(glowG, cx, cy, 86 * S * pulse * boost, '#56dcff', 0.34 * boost)
-    drawAdditiveGlow(glowG, cx, cy, 56 * S * pulse, '#b574ff', 0.28 * boost)
-  } else if (st.id === 'blacksmith') {
-    // ── 星穹鍛造爐: Glowing Amber-Orange Forge Anvil Pedestal + Rising Embers ──
-    // Octagonal stone hearth base
-    drawPolygon(
-      g,
-      [
-        [sx - 28 * S, sy + 4 * S],
-        [sx - 21 * S, sy - 9 * S],
-        [sx + 21 * S, sy - 9 * S],
-        [sx + 28 * S, sy + 4 * S],
-        [sx + 18 * S, sy + 12 * S],
-        [sx - 18 * S, sy + 12 * S],
-      ],
-      '#1d1728',
-      0.98,
-      isHovered ? '#ffe099' : '#d88246',
-      1.8 * S,
-      0.92
-    )
-    // Glowing molten hearth trough
-    g.ellipse(sx, sy - 6 * S, 19 * S, 7 * S).fill({ color: 0xff6b2b, alpha: 0.72 * pulse })
-    g.ellipse(sx, sy - 6 * S, 11 * S, 4 * S).fill({ color: 0xffe07d, alpha: 0.88 * pulse })
-
-    // Sculpted forge anvil pedestal
-    drawPolygon(
-      g,
-      [
-        [sx - 11 * S, sy - 6 * S],
-        [sx - 8 * S, sy - 20 * S],
-        [sx + 8 * S, sy - 20 * S],
-        [sx + 11 * S, sy - 6 * S],
-      ],
-      '#282038',
-      0.98,
-      '#ff9d5c',
-      1.4 * S
-    )
-    // Anvil horn & broad striking face
-    drawPolygon(
-      g,
-      [
-        [sx - 25 * S, sy - 28 * S],
-        [sx - 12 * S, sy - 32 * S],
-        [sx + 20 * S, sy - 32 * S],
-        [sx + 23 * S, sy - 24 * S],
-        [sx + 12 * S, sy - 20 * S],
-        [sx - 12 * S, sy - 20 * S],
-      ],
-      '#312844',
-      0.98,
-      isHovered ? '#fff0b2' : '#ffab66',
-      1.8 * S,
-      0.96
-    )
-    drawPolyline(g, [[sx - 16 * S, sy - 30 * S], [sx + 18 * S, sy - 30 * S]], '#ffe4a3', 2 * S, 0.86)
-
-    // Hovering heated forged blade above anvil
-    const swordY = sy - 46 * S + Math.sin(time * 3.8) * 3 * S
-    drawPolygon(
-      g,
-      [
-        [sx - 18 * S, swordY],
-        [sx - 6 * S, swordY - 3.5 * S],
-        [sx + 14 * S, swordY - 3 * S],
-        [sx + 22 * S, swordY],
-        [sx + 14 * S, swordY + 3 * S],
-        [sx - 6 * S, swordY + 3.5 * S],
-      ],
-      '#ff9a4d',
-      0.95,
-      '#fff5cc',
-      1.3 * S
-    )
-    drawPolyline(g, [[sx - 10 * S, swordY - 7 * S], [sx - 10 * S, swordY + 7 * S]], '#ffd870', 2.4 * S, 0.95)
-
-    // Rising glowing ember sparks (additive)
-    for (let k = 0; k < 8; k += 1) {
-      const u = (time * 0.72 + k * 0.125) % 1
-      const ex = sx + Math.sin(time * 3.8 + k * 2.1) * 18 * S
-      const ey = sy - 10 * S - u * 66 * S
-      const er = (2.8 - u * 1.4) * S
-      const eAlpha = Math.sin(u * Math.PI) * 0.95 * boost
-      const eCol = k % 2 === 0 ? '#ff9d5c' : '#ffe27a'
-      drawPolygon(vfxG, [[ex, ey - er * 1.4], [ex + er, ey], [ex, ey + er * 1.4], [ex - er, ey]], eCol, eAlpha)
-    }
-
-    drawAdditiveGlow(glowG, sx, sy - 22 * S, 64 * S * pulse * boost, '#ff853d', 0.34 * boost)
-    drawAdditiveGlow(glowG, sx, sy - 38 * S, 36 * S * pulse, '#ffd670', 0.24 * boost)
-  } else if (st.id === 'merchant') {
-    // ── 星港交易所: Warm Golden Trading Kiosk Crystal Prism + Rotating Coin-Halo ──
-    // Hexagonal gilded trading kiosk pedestal
-    drawPolygon(
-      g,
-      [
-        [sx - 24 * S, sy + 4 * S],
-        [sx - 18 * S, sy - 10 * S],
-        [sx + 18 * S, sy - 10 * S],
-        [sx + 24 * S, sy + 4 * S],
-        [sx + 14 * S, sy + 11 * S],
-        [sx - 14 * S, sy + 11 * S],
-      ],
-      '#1a1a38',
-      0.98,
-      isHovered ? '#fff4bd' : '#ffd670',
-      1.8 * S,
-      0.94
-    )
-    // Ornate kiosk counter body with gold filigree
-    drawPolygon(
-      g,
-      [
-        [sx - 18 * S, sy - 8 * S],
-        [sx - 15 * S, sy - 25 * S],
-        [sx + 15 * S, sy - 25 * S],
-        [sx + 18 * S, sy - 8 * S],
-      ],
-      '#241f46',
-      0.98,
-      '#e8ba58',
-      1.6 * S
-    )
-    drawPolyline(g, [[sx - 14 * S, sy - 17 * S], [sx + 14 * S, sy - 17 * S]], '#ffd870', 1.6 * S, 0.85)
-    g.circle(sx, sy - 17 * S, 3.6 * S).fill({ color: 0x72ebff, alpha: 0.92 })
-
-    // Floating multi-faceted warm golden trading crystal prism
-    const prismY = sy - 48 * S + Math.sin(time * 3.1 + 1.2) * 3.5 * S
-    const spinW = (11 + Math.abs(Math.cos(time * 2.0)) * 5) * S
-    drawPolygon(
-      g,
-      [
-        [sx, prismY - 21 * S],
-        [sx + spinW, prismY],
-        [sx, prismY + 19 * S],
-        [sx - spinW, prismY],
-      ],
-      '#ffd15c',
-      0.95,
-      '#fff8d6',
-      1.6 * S,
-      0.96
-    )
-    drawPolygon(
-      g,
-      [
-        [sx, prismY - 17 * S],
-        [sx + spinW * 0.45, prismY - 1 * S],
-        [sx, prismY + 11 * S],
-        [sx - spinW * 0.25, prismY - 1 * S],
-      ],
-      '#fff9dc',
-      0.72
-    )
-
-    // Rotating golden coin-halo around the crystal prism
-    drawSegmentedArc(vfxG, sx, prismY + 2 * S, 28 * S, 11 * S, time * 1.8, Math.PI * 2 + time * 1.8, '#ffe07d', 1.8 * S, 0.85 * boost, 16)
-    for (let k = 0; k < 5; k += 1) {
-      const a = time * 1.9 + (k * Math.PI * 2) / 5
-      const cx = sx + Math.cos(a) * 26 * S
-      const cy = prismY + 2 * S + Math.sin(a) * 10 * S
-      const coinW = (2.6 + Math.abs(Math.cos(a * 2 + time)) * 2.4) * S
-      g.ellipse(cx, cy, coinW, 4.6 * S).fill({ color: 0xffd666, alpha: 0.95 })
-      g.ellipse(cx, cy, coinW, 4.6 * S).stroke({ color: 0xfff8d4, width: 1 * S, alpha: 0.9 })
-    }
-
-    drawAdditiveGlow(glowG, sx, prismY, 58 * S * pulse * boost, '#ffd05c', 0.34 * boost)
-  } else if (st.id === 'trainer') {
-    // ── 星靈導師: Floating Violet-Cyan Arcane Obelisk + Orbiting Star Rings ──
-    // Sacred rune plinth
-    drawPolygon(
-      g,
-      [
-        [sx - 23 * S, sy + 4 * S],
-        [sx - 17 * S, sy - 8 * S],
-        [sx + 17 * S, sy - 8 * S],
-        [sx + 23 * S, sy + 4 * S],
-        [sx + 13 * S, sy + 11 * S],
-        [sx - 13 * S, sy + 11 * S],
-      ],
-      '#171836',
-      0.98,
-      isHovered ? '#e8c4ff' : '#c47dff',
-      1.8 * S,
-      0.92
-    )
-
-    // Floating segmented arcane obelisk
-    const bob = Math.sin(time * 2.9 + 2.4) * 4 * S
-    const obY = sy - 38 * S + bob
-    drawPolygon(
-      g,
-      [
-        [sx, obY - 32 * S],
-        [sx + 12 * S, obY - 12 * S],
-        [sx + 9 * S, obY + 18 * S],
-        [sx, obY + 25 * S],
-        [sx - 9 * S, obY + 18 * S],
-        [sx - 12 * S, obY - 12 * S],
-      ],
-      '#1e1a44',
-      0.98,
-      '#c47dff',
-      2 * S,
-      0.96
-    )
-    // Cyan-violet glowing inner core crystal
-    drawPolygon(
-      g,
-      [
-        [sx, obY - 22 * S],
-        [sx + 6.5 * S, obY - 3 * S],
-        [sx, obY + 15 * S],
-        [sx - 6.5 * S, obY - 3 * S],
-      ],
-      '#9d74ff',
-      0.88,
-      '#84f2ff',
-      1.3 * S,
-      0.94
-    )
-    drawFourPointStar(vfxG, sx, obY - 3 * S, 11 * S * pulse, 3 * S, time * 1.4, '#e6fbff', 0.92)
-
-    // Floating capstone spire
-    const capY = obY - 40 * S + Math.sin(time * 4.2) * 2 * S
-    drawPolygon(
-      g,
-      [[sx, capY - 8 * S], [sx + 5 * S, capY + 2 * S], [sx, capY + 5 * S], [sx - 5 * S, capY + 2 * S]],
-      '#72ebff',
-      0.96,
-      '#ffffff',
-      1 * S
-    )
-
-    // Twin orbiting star rings (additive)
-    drawSegmentedArc(vfxG, sx, obY - 2 * S, 31 * S, 12 * S, time * 2.1, Math.PI * 2 + time * 2.1, '#c47dff', 2 * S, 0.86 * boost, 18)
-    drawSegmentedArc(vfxG, sx, obY - 2 * S, 14 * S, 32 * S, -time * 1.6, Math.PI * 2 - time * 1.6, '#72ebff', 1.8 * S, 0.82 * boost, 18)
-    for (let k = 0; k < 3; k += 1) {
-      const a = time * 2.2 + (k * Math.PI * 2) / 3
-      const ox = sx + Math.cos(a) * 31 * S
-      const oy = obY - 2 * S + Math.sin(a) * 12 * S
-      drawFourPointStar(vfxG, ox, oy, 6.2 * S, 2 * S, time * 3 + k, k % 2 === 0 ? '#8ef5ff' : '#e6b8ff', 0.95)
-    }
-
-    drawAdditiveGlow(glowG, sx, obY, 62 * S * pulse * boost, '#b572ff', 0.34 * boost)
-    drawAdditiveGlow(glowG, sx, obY - 6 * S, 36 * S * pulse, '#72ebff', 0.24 * boost)
-  } else {
-    // ── 懸賞看板: Emerald-Gold Holographic Mission Board Pillar + Pulsing Quest Badge ──
-    // Obsidian-emerald pillar base
-    drawPolygon(
-      g,
-      [
-        [sx - 26 * S, sy + 4 * S],
-        [sx - 20 * S, sy - 7 * S],
-        [sx + 20 * S, sy - 7 * S],
-        [sx + 26 * S, sy + 4 * S],
-        [sx + 16 * S, sy + 11 * S],
-        [sx - 16 * S, sy + 11 * S],
-      ],
-      '#122029',
-      0.98,
-      isHovered ? '#ffe894' : '#71e0a0',
-      1.8 * S,
-      0.92
-    )
-
-    // Twin gilded board pillars
-    for (const side of [-1, 1]) {
-      const px = sx + side * 20 * S
-      drawPolygon(
-        g,
-        [
-          [px - 3.5 * S, sy - 4 * S],
-          [px - 2.8 * S, sy - 54 * S],
-          [px + 2.8 * S, sy - 54 * S],
-          [px + 3.5 * S, sy - 4 * S],
-        ],
-        '#1b2538',
-        0.98,
-        '#d9b05c',
-        1.4 * S
-      )
-    }
-    // Top ornate gilded arch beam
-    drawPolygon(
-      g,
-      [
-        [sx - 25 * S, sy - 52 * S],
-        [sx - 18 * S, sy - 59 * S],
-        [sx + 18 * S, sy - 59 * S],
-        [sx + 25 * S, sy - 52 * S],
-      ],
-      '#222a40',
-      0.98,
-      '#ffd670',
-      1.6 * S
-    )
-
-    // Emerald-gold holographic mission board screen
-    const holoPulse = 0.8 + Math.sin(time * 4.5) * 0.2
-    drawPolygon(
-      g,
-      [
-        [sx - 17 * S, sy - 14 * S],
-        [sx - 17 * S, sy - 50 * S],
-        [sx + 17 * S, sy - 50 * S],
-        [sx + 17 * S, sy - 14 * S],
-      ],
-      '#155e49',
-      0.66 * holoPulse,
-      '#74f5b4',
-      1.8 * S,
-      0.94
-    )
-    // Holographic bounty cards & scan lines
-    for (let c = -1; c <= 1; c += 1) {
-      const cardX = sx + c * 10 * S
-      const cardY = sy - 33 * S + (c === 0 ? -2 * S : 2 * S)
-      drawPolygon(
-        g,
-        [
-          [cardX - 4 * S, cardY - 8 * S],
-          [cardX + 4 * S, cardY - 8 * S],
-          [cardX + 4 * S, cardY + 7 * S],
-          [cardX - 4 * S, cardY + 7 * S],
-        ],
-        c === 0 ? '#ffe082' : '#96ffca',
-        0.42 + (isHovered ? 0.22 : 0),
-        '#d6ffea',
-        0.9 * S,
-        0.82
-      )
-      drawPolyline(g, [[cardX - 2.5 * S, cardY - 3 * S], [cardX + 2.5 * S, cardY - 3 * S]], '#ffffff', 1.1 * S, 0.78)
-      drawPolyline(g, [[cardX - 2.5 * S, cardY + 1.5 * S], [cardX + 2 * S, cardY + 1.5 * S]], '#ffe899', 1.1 * S, 0.72)
-    }
-    // Sweeping horizontal hologram scan bar
-    const scanU = (time * 0.7) % 1
-    const scanY = sy - 49 * S + scanU * 34 * S
-    drawPolyline(vfxG, [[sx - 16 * S, scanY], [sx + 16 * S, scanY]], '#a6ffcf', 2 * S, 0.72 * boost)
-
-    // Pulsing golden-emerald Quest Badge hovering above top arch
-    const badgeY = sy - 70 * S + Math.sin(time * 4.8) * 3.2 * S
-    const badgeScale = 1 + Math.sin(time * 6) * 0.08
-    drawPolygon(
-      g,
-      [
-        [sx, badgeY - 10 * S * badgeScale],
-        [sx + 9 * S * badgeScale, badgeY],
-        [sx, badgeY + 10 * S * badgeScale],
-        [sx - 9 * S * badgeScale, badgeY],
-      ],
-      '#ffd666',
-      0.96,
-      '#fffbe0',
-      1.5 * S
-    )
-    // Exclamation glyph inside quest badge
-    drawPolyline(g, [[sx, badgeY - 5 * S], [sx, badgeY + 1.5 * S]], '#162822', 2.4 * S, 0.96)
-    g.circle(sx, badgeY + 4.8 * S, 1.4 * S).fill({ color: 0x162822, alpha: 0.96 })
-    drawFourPointStar(vfxG, sx, badgeY, 15 * S * badgeScale, 3.5 * S, time * 1.2, '#a8ffd0', 0.65 * boost)
-
-    drawAdditiveGlow(glowG, sx, sy - 34 * S, 60 * S * pulse * boost, '#68e8a8', 0.3 * boost)
-    drawAdditiveGlow(glowG, sx, badgeY, 34 * S * pulse, '#ffd670', 0.28 * boost)
-  }
-
-  // Hover highlight celebratory sparkles around station
-  if (isHovered) {
-    for (let k = 0; k < 4; k += 1) {
-      const u = (time * 1.1 + k * 0.25) % 1
-      const a = time * 2.4 + (k * Math.PI) / 2
-      const rx = (st.id === 'portal' ? 52 : 30) * S
-      const spX = sx + Math.cos(a) * rx
-      const spY = sy - u * 64 * S + Math.sin(a) * 10 * S
-      drawFourPointStar(vfxG, spX, spY, 6 * S, 1.8 * S, time * 4 + k, col, Math.sin(u * Math.PI) * 0.95)
-    }
-  }
-}
-
 function renderHubScene(bgG, telegraphG, glowG, actorG, vfxG, spritePool, textures, labelPool, width, height, engine, time) {
   spritePool.beginFrame()
   const camera = engine.camera || { x: 50, y: 50 }
   const scaleFactor = clamp(Math.min(width, height) / 760, 0.72, 1.35)
   const depthScale = (sy) => (0.86 + clamp(sy / height) * 0.24) * scaleFactor
-  const pxShift = (50 - camera.x) * (width / 100) * 0.18
-  const pyShift = (50 - camera.y) * (height / 100) * 0.18
-
-  // ── 1. Warm Obsidian-Gold Cosmic Sky & Starfield (bgG) ──
-  bgG.rect(0, 0, width, height).fill({ color: 0x080a17, alpha: 1 })
-  const maxDim = Math.max(width, height)
-  bgG.ellipse(width * 0.5 + pxShift * 0.5, height * 0.42 + pyShift * 0.5, maxDim * 0.58, maxDim * 0.42)
-    .fill({ color: 0x1c2246, alpha: 0.38 })
-  bgG.ellipse(width * 0.34 + pxShift * 0.4, height * 0.54 + pyShift * 0.4, maxDim * 0.38, maxDim * 0.28)
-    .fill({ color: 0x4b311a, alpha: 0.28 })
-  bgG.ellipse(width * 0.68 - pxShift * 0.35, height * 0.32 + pyShift * 0.35, maxDim * 0.34, maxDim * 0.24)
-    .fill({ color: 0x184359, alpha: 0.22 })
-  bgG.ellipse(width * 0.5 + pxShift * 0.25, height * 0.22 + pyShift * 0.25, maxDim * 0.28, maxDim * 0.18)
-    .fill({ color: 0x3b2a5c, alpha: 0.24 })
-
-  // Twinkling cosmic starfield
-  for (let i = 0; i < STAR_SEEDS.length; i += 1) {
-    const s = STAR_SEEDS[i]
-    const sx = (s.x * width + pxShift * 0.32 + width) % width
-    const sy = (s.y * height + pyShift * 0.32 + height) % height
-    const twinkle = 0.24 + (Math.sin(time * s.speed + i) + 1) * 0.34
-    const col = i % 3 === 0 ? '#ffe196' : i % 4 === 0 ? '#84f0ff' : '#e6ecff'
-    if (s.sparkle) {
-      drawFourPointStar(bgG, sx, sy, s.size * 3.2, s.size * 0.78, time * 0.35 + i, col, twinkle)
-    } else {
-      bgG.circle(sx, sy, s.size).fill({ color: parseColor(col), alpha: twinkle })
-    }
-  }
-
-  // ── 2. Grand Circular Obsidian-Gold Sanctuary Plaza Platform (upgraded drawDais) ──
-  const plaza = worldToScreen(50, 52, width, height, camera)
-  const plazaRx = (43 / 100) * width
-  const plazaRy = (39 / 100) * height
-
-  // Deep drop shadow & stepped outer obsidian ring
-  bgG.ellipse(plaza.x, plaza.y + 10 * scaleFactor, plazaRx * 1.03, plazaRy * 1.03).fill({ color: 0x03050d, alpha: 0.78 })
-  bgG.ellipse(plaza.x, plaza.y, plazaRx, plazaRy).fill({ color: 0x101427, alpha: 0.94 })
-  drawEllipseOutline(bgG, plaza.x, plaza.y, plazaRx, plazaRy, '#c99c4e', 2.8 * scaleFactor, 0.78)
-  drawEllipseOutline(bgG, plaza.x, plaza.y, plazaRx * 0.975, plazaRy * 0.975, '#72ebff', 1.2 * scaleFactor, 0.36)
-
-  // Concentric marble-obsidian tile terraces
-  bgG.ellipse(plaza.x, plaza.y, plazaRx * 0.92, plazaRy * 0.92).fill({ color: 0x151a31, alpha: 0.92 })
-  bgG.ellipse(plaza.x, plaza.y, plazaRx * 0.76, plazaRy * 0.76).fill({ color: 0x111529, alpha: 0.92 })
-  bgG.ellipse(plaza.x, plaza.y, plazaRx * 0.56, plazaRy * 0.56).fill({ color: 0x171c36, alpha: 0.92 })
-  bgG.ellipse(plaza.x, plaza.y, plazaRx * 0.33, plazaRy * 0.33).fill({ color: 0x10152a, alpha: 0.96 })
-
-  // Radial marble masonry joints & inlaid antique-gold rings
-  for (let i = 0; i < 16; i += 1) {
-    const a = (i * Math.PI) / 8
-    const isCardinal = i % 2 === 0
-    drawPolyline(
-      bgG,
-      [
-        [plaza.x + Math.cos(a) * plazaRx * 0.33, plaza.y + Math.sin(a) * plazaRy * 0.33],
-        [plaza.x + Math.cos(a) * plazaRx * 0.92, plaza.y + Math.sin(a) * plazaRy * 0.92],
-      ],
-      isCardinal ? '#cfa356' : '#586894',
-      (isCardinal ? 1.4 : 1.0) * scaleFactor,
-      isCardinal ? 0.32 : 0.16
-    )
-  }
-  drawSegmentedArc(bgG, plaza.x, plaza.y, plazaRx * 0.92, plazaRy * 0.92, time * 0.06, Math.PI * 2 + time * 0.06, '#e2b766', 1.8 * scaleFactor, 0.52, 36)
-  drawEllipseOutline(bgG, plaza.x, plaza.y, plazaRx * 0.76, plazaRy * 0.76, '#cfa356', 1.3 * scaleFactor, 0.35)
-  drawSegmentedArc(bgG, plaza.x, plaza.y, plazaRx * 0.56, plazaRy * 0.56, -time * 0.09, Math.PI * 2 - time * 0.09, '#72ebff', 1.4 * scaleFactor, 0.38, 28)
-
-  // Warm Golden Compass Rose at the heart of the Sanctuary Dais
-  const compRx = plazaRx * 0.31
-  const compRy = plazaRy * 0.31
-  drawSegmentedArc(bgG, plaza.x, plaza.y, compRx, compRy, time * 0.16, Math.PI * 2 + time * 0.16, '#ffd670', 2.2 * scaleFactor, 0.76, 28)
-  drawSegmentedArc(bgG, plaza.x, plaza.y, compRx * 0.76, compRy * 0.76, -time * 0.26, Math.PI * 2 - time * 0.26, '#72ebff', 1.6 * scaleFactor, 0.68, 20)
-  // 8-point compass rose star (4 gold cardinal needles + 4 cyan diagonal needles)
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i * Math.PI) / 4
-    const isMajor = i % 2 === 0
-    const lenMul = isMajor ? 0.92 : 0.64
-    const sideW = isMajor ? 0.13 : 0.09
-    const tipX = plaza.x + Math.cos(a) * compRx * lenMul
-    const tipY = plaza.y + Math.sin(a) * compRy * lenMul
-    const lX = plaza.x + Math.cos(a - Math.PI * 0.5) * compRx * sideW
-    const lY = plaza.y + Math.sin(a - Math.PI * 0.5) * compRy * sideW
-    const rX = plaza.x + Math.cos(a + Math.PI * 0.5) * compRx * sideW
-    const rY = plaza.y + Math.sin(a + Math.PI * 0.5) * compRy * sideW
-    drawPolygon(bgG, [[plaza.x, plaza.y], [lX, lY], [tipX, tipY]], isMajor ? '#f4ca6c' : '#6ae4f5', isMajor ? 0.52 : 0.4)
-    drawPolygon(bgG, [[plaza.x, plaza.y], [rX, rY], [tipX, tipY]], isMajor ? '#9c7334' : '#357b99', isMajor ? 0.45 : 0.34)
-  }
-  bgG.ellipse(plaza.x, plaza.y, compRx * 0.22, compRy * 0.22).fill({ color: 0x161c38, alpha: 0.96 })
-  drawEllipseOutline(bgG, plaza.x, plaza.y, compRx * 0.22, compRy * 0.22, '#ffe08a', 1.8 * scaleFactor, 0.85)
-  drawFourPointStar(bgG, plaza.x, plaza.y, 12 * scaleFactor, 4 * scaleFactor, time * 0.35, '#fff3cc', 0.82)
-  drawAdditiveGlow(glowG, plaza.x, plaza.y, 96 * scaleFactor, '#ffd670', 0.14)
-  drawAdditiveGlow(glowG, plaza.x, plaza.y, 58 * scaleFactor, '#72ebff', 0.11)
-
-  // ── 3. Interactive Energy Conduits & Station Ground Selection Rings (Hover Highlight!) ──
-  const pointerWorld = engine.pointerWorld
   const hero = engine.hero
-  const hoveredMap = new Map()
-
-  for (let i = 0; i < HUB_STATIONS.length; i += 1) {
-    const st = HUB_STATIONS[i]
-    const sp = worldToScreen(st.x, st.y, width, height, camera)
-    const isHovered = pointerWorld
-      ? Math.hypot(pointerWorld.x - st.x, pointerWorld.y - st.y) <= (st.radius || 7.5) + 2.5
-      : false
-    const nearHero = hero ? Math.hypot(hero.x - st.x, hero.y - st.y) <= (st.radius || 7.5) + 4 : false
-    hoveredMap.set(st.id, isHovered)
-
-    // Illuminated energy conduit from central compass rose to station
-    drawPolyline(
-      bgG,
-      [[plaza.x, plaza.y], [sp.x, sp.y]],
-      st.color || '#ffd670',
-      (isHovered ? 3.2 : 1.6) * scaleFactor,
-      isHovered ? 0.55 : 0.2
-    )
-    if (isHovered) {
-      drawPolyline(vfxG, [[plaza.x, plaza.y], [sp.x, sp.y]], '#fff4cc', 1.4 * scaleFactor, 0.52)
+  const hovered = engine.hubStationAt(engine.pointerWorld?.x, engine.pointerWorld?.y)
+  bgG.rect(0, 0, width, height).fill(0x0c1026)
+  for (const station of HUB_STATIONS) {
+    const { x, y } = worldToScreen(station.x, station.y, width, height, camera)
+    const active = hovered === station
+    const portal = station.id === 'portal'
+    const color = parseColor(station.color)
+    const pulse = Math.sin(time * 2.4 + station.x)
+    const size = Math.min(width * .19, height * .174) * (portal ? 1.22 : 1) * (active ? 1.055 : 1)
+    const foot = y + size * .18
+    telegraphG.ellipse(x, foot, size * .47, size * .14).fill({ color: 0x020514, alpha: .55 })
+    if (active || portal) {
+      drawSegmentedArc(telegraphG, x, foot, size * .48, size * .16, time, time + Math.PI * 2,
+        station.color, 1.6, .7 + pulse * .25, 32)
     }
-
-    // Ground selection ring & hover highlight
-    const rx = Math.max(38 * scaleFactor, ((st.radius || 7.5) / 100) * width)
-    const ry = Math.max(20 * scaleFactor, ((st.radius || 7.5) / 100) * height * 0.62)
-    const ringPulse = 1 + Math.sin(time * (isHovered ? 7 : 2.6) + i) * (isHovered ? 0.05 : 0.025)
-    const activeAlpha = isHovered ? 0.96 : nearHero ? 0.72 : 0.44
-
-    telegraphG.ellipse(sp.x, sp.y + 4 * scaleFactor, rx * ringPulse, ry * ringPulse)
-      .fill({ color: parseColor(st.color), alpha: isHovered ? 0.22 : nearHero ? 0.11 : 0.06 })
-    drawSegmentedArc(
-      telegraphG,
-      sp.x,
-      sp.y + 4 * scaleFactor,
-      rx * ringPulse,
-      ry * ringPulse,
-      time * (isHovered ? 2.2 : 0.75) + i,
-      Math.PI * 2 + time * (isHovered ? 2.2 : 0.75) + i,
-      st.color,
-      (isHovered ? 3.0 : 1.8) * scaleFactor,
-      activeAlpha,
-      24
-    )
-    drawEllipseOutline(
-      telegraphG,
-      sp.x,
-      sp.y + 4 * scaleFactor,
-      rx * 0.76 * ringPulse,
-      ry * 0.76 * ringPulse,
-      isHovered ? '#fff6d4' : st.color,
-      (isHovered ? 1.8 : 1.1) * scaleFactor,
-      isHovered ? 0.88 : 0.34
-    )
-    if (isHovered) {
-      drawAdditiveGlow(glowG, sp.x, sp.y + 4 * scaleFactor, rx * 0.95, st.color, 0.32)
+    const tex = textures[station.id]
+    if (tex) {
+      const scale = size / tex.height
+      spritePool.acquire(tex, x, foot, scale, scale, .5, .86, station.y)
     }
+    drawAdditiveGlow(glowG, x, y - size * .28, size * .56, station.color, (active ? .34 : .17) + pulse * .06)
+    for (let i = 0; i < 7; i++) {
+      const t = (time * .5 + i * .31) % 1
+      const sx = x + Math.sin(i * 4 + time) * size * .28
+      vfxG.circle(sx, foot - size * t, 1.4).fill({ color, alpha: Math.sin(t * Math.PI) * .87 })
+    }
+    const fontSize = Math.round(clamp(width / 60, 11, 16))
+    const half = fontSize * 3.5
+    const ly = foot + size * .11 + fontSize
+    vfxG.roundRect(x - half, ly - fontSize, half * 2, fontSize * 2, 4)
+      .fill({color: 0x090b20, alpha: .92}).stroke({ color, width: 1, alpha: active ? 1 : .55 })
+    labelPool.acquire(station.name, x, ly, { fill: active ? '#fff' : station.color, fontSize })
   }
 
   // Hub click-to-walk waypoint marker
@@ -4428,7 +3743,7 @@ function renderHubScene(bgG, telegraphG, glowG, actorG, vfxG, spritePool, textur
     drawEllipseOutline(telegraphG, mp.x, mp.y, 9.5 * pulse, 4.8 * pulse, '#8ef5ff', 1.2, fade * 0.75)
   }
 
-  // ── 4. Hero Sprite (with Walking Stride Animation in Hub!) ──
+  // Hero stride and idle pose
   if (hero && !hero.isDead) {
     const hp = worldToScreen(hero.x, hero.y, width, height, camera)
     const s = depthScale(hp.y)
@@ -4486,37 +3801,12 @@ function renderHubScene(bgG, telegraphG, glowG, actorG, vfxG, spritePool, textur
     }
   }
 
-  // ── 5. Y-Sorted Perimeter Pillars, 5 Interactive Stations, Relaxing Allies & Fallback Hero ──
-  const entries = []
-  for (let i = 0; i < HUB_PILLAR_SEEDS.length; i += 1) {
-    entries.push({ type: 'pillar', y: HUB_PILLAR_SEEDS[i].wy, data: HUB_PILLAR_SEEDS[i], idx: i })
-  }
-  for (let i = 0; i < HUB_STATIONS.length; i += 1) {
-    entries.push({ type: 'station', y: HUB_STATIONS[i].y, data: HUB_STATIONS[i], idx: i })
-  }
   if (hero && !hero.isDead && !textures.hero) {
-    entries.push({ type: 'heroFallback', y: hero.y, data: hero, idx: 0 })
+    const p = worldToScreen(hero.x, hero.y, width, height, camera)
+    drawHero(actorG, hero, p.x, p.y, width, height, camera, depthScale(p.y), time, false, 1)
   }
 
-  entries.sort((a, b) => a.y - b.y)
-
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i]
-    if (entry.type === 'pillar') {
-      const p = worldToScreen(entry.data.wx, entry.data.wy, width, height, camera)
-      drawHubPillar(actorG, glowG, vfxG, entry.data, p.x, p.y, depthScale(p.y), time, entry.idx)
-    } else if (entry.type === 'station') {
-      const st = entry.data
-      const p = worldToScreen(st.x, st.y, width, height, camera)
-      const isHovered = Boolean(hoveredMap.get(st.id))
-      drawHubStation(actorG, vfxG, glowG, st, p.x, p.y, depthScale(p.y), time, isHovered)
-    } else if (entry.type === 'heroFallback') {
-      const p = worldToScreen(entry.data.x, entry.data.y, width, height, camera)
-      drawHero(actorG, entry.data, p.x, p.y, width, height, camera, depthScale(p.y), time, false, 1)
-    }
-  }
-
-  // ── 6. Warm Drifting Sanctuary Starlight Motes & Hub Particles (vfxG) ──
+  // Sanctuary starlight motes
   for (let i = 0; i < MOTE_SEEDS.length; i += 1) {
     const m = MOTE_SEEDS[i]
     const mx = (m.x * width + Math.sin(time * m.speed + m.phase) * 18 + width) % width
@@ -4539,50 +3829,22 @@ function renderHubScene(bgG, telegraphG, glowG, actorG, vfxG, spritePool, textur
     }
   }
 
-  // ── 7. Crisp Station Labels & Relaxing Guild Ally Names (labelPool) ──
-  for (let i = 0; i < HUB_STATIONS.length; i += 1) {
-    const st = HUB_STATIONS[i]
-    const sp = worldToScreen(st.x, st.y, width, height, camera)
-    const s = depthScale(sp.y)
-    const isHovered = Boolean(hoveredMap.get(st.id))
-    const labelText = st.id === 'portal'
-      ? `${st.icon} ${st.name} (點擊出擊)`
-      : `${st.icon} ${st.name}`
-    const labelOffset = st.id === 'bounty' ? 88 * s : 84 * s
-    const hoverLift = isHovered ? -4 * s : 0
-    const labelY = st.id === 'portal'
-      ? sp.y + 26 * s + hoverLift
-      : Math.max(46 * scaleFactor, sp.y - labelOffset + hoverLift)
-
-    labelPool.acquire(labelText, sp.x, labelY, {
-      fill: isHovered ? '#ffffff' : st.color,
-      fontSize: isHovered ? 14 : (st.id === 'portal' ? 13.5 : 12.5),
-      alpha: 1,
-      scale: isHovered ? 1.06 : 1,
-    })
-    if (st.sub) {
-      labelPool.acquire(st.sub, sp.x, labelY + 16 * scaleFactor, {
-        fill: isHovered ? '#ffeaa8' : '#b8c8e6',
-        fontSize: 9.8,
-        alpha: isHovered ? 0.96 : 0.72,
-      })
-    }
-  }
-
 }
 
 // ============================================================================
 // REACT COMPONENT
 // ============================================================================
-export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
+export default function PixiArena({ engine, onSyncHud, onOpenPanel, menuOpen }) {
   const hostRef = useRef(null)
   const engineRef = useRef(engine)
   const syncHudRef = useRef(onSyncHud)
   const openPanelRef = useRef(onOpenPanel)
+  const menuOpenRef = useRef(menuOpen)
 
   engineRef.current = engine
   syncHudRef.current = onSyncHud
   openPanelRef.current = onOpenPanel
+  menuOpenRef.current = menuOpen
 
   useEffect(() => {
     const host = hostRef.current
@@ -4698,13 +3960,13 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         if (!eng) return
 
         const dt = Math.min(0.05, app.ticker.deltaMS / 1000)
-        const modalOpen = Boolean(document.querySelector('.modal-backdrop, .intro-overlay-backdrop'))
-        gamepadBridge.poll(eng, { paused: modalOpen })
-        if (typeof eng.update === 'function') {
-          eng.update(dt)
-        }
+        const modalOpen = menuOpenRef.current
+        gamepadBridge.poll(eng, { paused: modalOpen || eng.waveState === 'draft' })
+        // Keep AFK exploration running, including while inspecting loot or editing the build.
+        const manual = eng.scene === 'combat' && !eng._autoActive()
+        if (!(manual && (modalOpen || document.hidden))) eng.update(dt)
 
-        const sceneKey = `${eng.scene}:${eng.stageModeId}:${eng.activeZoneId || ''}`
+        const sceneKey = `${eng.scene}:${eng.stageModeId}:${eng.activeZoneId || ''}:${eng.zoneThemeIndex}`
         if (sceneKey !== lastSceneKey) {
           lastSceneKey = sceneKey
           anim.reset()
@@ -4753,7 +4015,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         hpBarGraphics.clear()
 
         if (eng.scene === 'hub') {
-          floorTexLayer.hide()
+          floorTexLayer.paint(textures.sanctuary, width, height, eng.camera, true)
           decalLayer.hide()
           atmosphereLayer.hide()
           particleFxLayer.hideAll()
@@ -4790,9 +4052,14 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           const theme = getZoneTheme(eng.zoneThemeIndex || eng.riftDepth || 1)
           const sf = clamp(Math.min(width, height) / 760, 0.65, 1.3)
           const cam = eng.camera || { x: 50, y: 50 }
-          renderBackground(bgGraphics, width, height, eng, time, sceneryGraphics)
-          floorTexLayer.update(textures, theme, width, height, cam, sf)
-          decalLayer.update(eng, theme, width, height, sf, time)
+          if (floorTexLayer.paint(textures[theme.id], width, height, cam)) {
+            decalLayer.hide()
+            drawZoneAmbient(sceneryGraphics, theme, width, height, time)
+          } else {
+            renderBackground(bgGraphics, width, height, eng, time, sceneryGraphics)
+            floorTexLayer.update(textures, theme, width, height, cam, sf)
+            decalLayer.update(eng, theme, width, height, sf, time)
+          }
           atmosphereLayer.update(textures, eng, theme, width, height, cam, time, sf)
           if (eng.stageModeId === 'zone_boss') {
             renderZoneBossFloor(sceneryGraphics, width, height, eng, time)
@@ -4874,10 +4141,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
     const { x: wx, y: wy } = screenToWorld(sx, sy, rect.width, rect.height, eng.camera)
     eng.setPointerWorld?.(wx, wy)
     const hit = eng.hitTestArena?.(wx, wy)
-    let isInteractive = hit != null
-    if (!isInteractive && eng.scene === 'hub') {
-      isInteractive = HUB_STATIONS.some((st) => Math.hypot(wx - st.x, wy - st.y) <= (st.radius || 7.5) + 2.5)
-    }
+    const isInteractive = hit != null
     host.style.cursor = isInteractive ? 'pointer' : (eng.scene === 'hub' ? 'default' : 'crosshair')
   }
 

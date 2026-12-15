@@ -62,3 +62,7 @@
   - **MAGICALxSPIRAL（CC0）**：`Thunder2`（雷鏈）、`Thunder3`（超載反應）、`MagicArea`（星靈聖域）、`IcicleBroken`（碎裂反應）
   - **NextSoft01（CC0）**：`MagicShield`（虛空盾）、`MagicHeal2`（靈能脈衝）、`MagicThunder`（雷暴場）、`MagicCold`（相位分身冰爆）、`MagicDark`（重力井）
   - **AndrewFM01（CC0）**：`actionLines_shockwave`（虛空閃現）、`hit_eff`（命中打擊）、`blue_laser`（貫穿光束）
+
+## v8.0 星蝕突圍
+
+[標題、觀測據點、四區戰場與五座設施圖集](docs/ECLIPSE_ART.md) 使用 OpenAI 內建 image_gen 生成。主角設計參考專案既有的 `public/sprites/hero.png`。

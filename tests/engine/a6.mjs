@@ -103,6 +103,8 @@ const reactionVfx = (e, r) => e.vfx.filter((v) => v.type === 'reaction' && (!r |
 // ---------------------------------------------------------------- chill: slow + freeze
 {
   const e = fresh()
+  // Compare chill alone. A random bog on either path independently slows that crawler.
+  e.hazards = []
   e.hero.x = 20; e.hero.y = 20
   const m = mob(e, 'crawler', 80, 80)
   const m2 = mob(e, 'crawler', 80, 20)

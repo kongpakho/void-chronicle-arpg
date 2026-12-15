@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-const SPRITE_BASE = `${import.meta.env.BASE_URL || '/'}sprites/`
+import './title.css'
 
 // Phones / tablets get touch wording instead of keyboard keys.
 function isTouchUi() {
@@ -8,66 +8,79 @@ function isTouchUi() {
   return window.matchMedia('(hover: none) and (pointer: coarse)').matches || window.innerWidth <= 880
 }
 
-/**
- * First-visit Title / Start overlay shown only for fresh saves (!onboarding.introSeen).
- * Returning saves with existing progress automatically skip straight into the Hub.
- */
-export function IntroTitleOverlay({ defaultName = '星界行者', onStart }) {
-  const [name, setName] = useState(defaultName)
-
-  const submit = (e) => {
-    e.preventDefault()
-    onStart?.(name.trim() || defaultName)
-  }
-
+export function Crest() {
   return (
-    <div className="intro-overlay" role="dialog" aria-modal="true" aria-label="VOID CHRONICLE 遺跡戰線">
-      <div className="intro-card">
-        <div className="intro-hero-art" aria-hidden="true">
-          <div className="intro-aura" />
-          <img src={`${SPRITE_BASE}hero.png`} alt="" draggable="false" />
-        </div>
-        <div className="intro-copy">
-          <span className="intro-kicker">STARFALL FRONTIER · SINGLE-PLAYER ARPG</span>
-          <h1>VOID CHRONICLE</h1>
-          <h2>遺跡戰線</h2>
-          <p className="intro-lore">
-            星際裂縫撕開了四座失落星域。從觀測據點出發——在邊境探索區自動掛機淬鍊戰備、構築專屬技能與元素連鎖，再親手討伐盤據裂隙深處的區域頭目與無盡深淵高塔。
-          </p>
-          <div className="intro-pillars">
-            <div>
-              <b>🗺 探索掛機</b>
-              <small>支援背景與離線收益（最長 12 小時）</small>
-            </div>
-            <div>
-              <b>⚔ 親手討伐</b>
-              <small>預警閃避、破韌處刑、蓄力連攜操作</small>
-            </div>
-            <div>
-              <b>✦ 自由流派</b>
-              <small>16 技能 × 24 符文 × 8 大套裝共鳴</small>
-            </div>
-          </div>
-          <form className="intro-form" onSubmit={submit}>
-            <label>
-              <span>行者代號</span>
-              <input
-                type="text"
-                maxLength={16}
-                value={name}
-                placeholder="輸入角色名稱"
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => e.stopPropagation()}
-                onKeyUp={(e) => e.stopPropagation()}
-              />
-            </label>
-            <button type="submit" className="intro-start-btn">
-              ✦ 踏入遺跡戰線
-            </button>
-          </form>
-        </div>
+    <svg className="crest" viewBox="0 0 140 90" aria-hidden="true" fill="none" stroke="currentColor">
+      <circle cx="70" cy="45" r="28" strokeDasharray="52 7 22 7" />
+      <path d="M70 3 75 37 124 45 75 50 70 87 65 50 16 45 65 37Z M70 14 94 45 70 76 46 45Z" />
+      <path fill="currentColor" stroke="none" d="M70 17 73 41 97 45 73 48 70 73 67 48 43 45 67 41Z M38 21 58 36 48 32Z M102 21 82 36 92 32Z M50 65 60 52 57 60Z M90 65 80 52 83 60Z" />
+      <path d="M4 45h9m114 0h9M54 27a24 24 0 0 1 32 0M47 52q5 14 18 16m10 0q13-2 18-16" />
+    </svg>
+  )
+}
+
+export function IntroTitleOverlay({ defaultName = '星界行者', onStart, engine, returning }) {
+  const [name, setName] = useState(defaultName)
+  const [guide, setGuide] = useState(false)
+  const guideButton = useRef(null)
+  const dialog = useRef(null)
+  useEffect(() => {
+    const el = dialog.current
+    el.showModal()
+    el.focus()
+    return () => el.close()
+  }, [])
+  const hideGuide = () => {
+    setGuide(false)
+    requestAnimationFrame(() => guideButton.current?.focus())
+  }
+  const sound = engine.settings.sfx
+  return (
+    <dialog ref={dialog} className="intro-overlay" aria-label="VOID CHRONICLE 遺跡戰線"
+      onCancel={e => { e.preventDefault(); if (guide) hideGuide() }}
+      onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()}>
+      <div className="stardust" aria-hidden="true">
+        {Array.from({ length: 42 }, (_, i) => <i key={i} style={{
+          left: (i * 37 % 100) + '%', top: (i * 67 % 108) + '%',
+          animationDelay: -(i * 1.53) + 's', animationDuration: 6 + i % 9 + 's',
+        }} />)}
       </div>
-    </div>
+      <div className="title-menu" inert={guide}>
+        <Crest />
+        <h1>VOID <span>CHRONICLE</span></h1>
+        <h2>遺跡戰線</h2>
+        <form onSubmit={e => { e.preventDefault(); onStart(name.trim() || defaultName) }}>
+          <label className="callsign">
+            <span>行者代號</span>
+            <input readOnly={returning} maxLength={16} value={name} placeholder="輸入角色名稱"
+              onFocus={e => e.target.select()} onChange={e => setName(e.target.value)} />
+            {!returning && <svg viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4M13 20h8"/></svg>}
+          </label>
+          <button type="submit" className="intro-start-btn"><span>{returning ? '繼續冒險' : '開始冒險'}</span></button>
+          <button className="title-guide" ref={guideButton} type="button" onClick={() => setGuide(true)}>
+            <svg viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg>
+            遊戲指南
+          </button>
+        </form>
+      </div>
+      <footer inert={guide}>
+        <small>STARFALL FRONTIER <i/> V.8.0</small>
+        <button type="button" aria-label="音效" aria-pressed={sound} onClick={() => engine.updateSetting('sfx', !sound)}>
+          <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z"/>
+            <path d={sound ? 'M16 8q4 4 0 8M19 5q7 7 0 14' : 'M16 9l6 6m0-6-6 6'}/></svg>
+          音效{sound ? '開啟' : '關閉'}
+        </button>
+      </footer>
+      {guide && <div className="title-guide-sheet" onClick={hideGuide}>
+        <article onClick={e => e.stopPropagation()}>
+          <Crest/><h3>行者指南</h3>
+          <p><b>探索荒野</b>從據點出發，靠近敵人便會自動攻擊。按 T 或點 AUTO 可自動探索，離線最多累積 12 小時收益。</p>
+          <p><b>躲開紅圈</b>用 WASD、搖桿或點擊移動。按 1–5 或點技能施放，在紅圈內按空白鍵或點閃現可完美閃避。共鳴充滿後按 R 施放終極技。</p>
+          <p><b>挑戰星蝕</b>想直接試身手？在據點選「星蝕突圍」，每波之間挑選一種星印，在 90 秒內擊敗頭目。</p>
+          <button type="button" autoFocus onClick={hideGuide}>返回標題</button>
+        </article>
+      </div>}
+    </dialog>
   )
 }
 
@@ -76,7 +89,7 @@ export function IntroTitleOverlay({ defaultName = '星界行者', onStart }) {
  */
 export function OnboardingBar({ hud, engine, onOpenPanel, onSyncHud }) {
   const ob = hud?.onboarding
-  if (!ob || ob.done || ob.dismissed || !ob.introSeen) return null
+  if (hud.activeTrialId || !ob || ob.done || ob.dismissed || !ob.introSeen) return null
   if (hud.zoneProgress?.frontier_obsidian?.cleared) return null
 
   const kills = ob.kills || 0
