@@ -45,7 +45,7 @@ BOSS_SIZE = 512
 # Hero gear looks: overlay layers that recolour one region of the hero sprite, drawn on top of
 # the original in game (see render/heroLook.js). Region = hue window (+ blade: right of x=280).
 # Looks missing here (blade 'legendary', glow 'rare', cloth with no set) are the original art.
-HERO_POSES = ["", "windup", "attack"]
+HERO_POSES = ["", "windup", "attack", "hurt"]
 HERO_REGIONS = {
     "blade": {"centre": 35, "half": 40, "smin": 0.25, "vmin": 0.45, "xmin": 280},
     "cloth": {"centre": 272, "half": 26, "smin": 0.3, "vmin": 0.15, "xmin": 0},

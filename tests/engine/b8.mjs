@@ -59,7 +59,7 @@ const statsOf = (opts) => build(opts)._computeStats()
   assert(C.PASSIVE_LIBRARY.every((p) => p.name && p.icon && cats.includes(p.category) && typeof p.afkOnly === 'boolean' && p.desc && p.unlock && p.unlock.label && p.unlockCost.sp === 2 && p.unlockCost.gold > 0), 'every passive has the B5 fields (2 SP unlock)')
   assert(C.CORE_TALENTS.every((t) => t.name && t.icon && t.desc && t.cost && t.unlock && t.unlock.label && t.unlockCost.sp === 2 && t.unlockCost.gold > 0), 'every core talent has the B5 fields (desc + cost text)')
   assert(C.PASSIVE_LIBRARY.filter((p) => p.afkOnly).map((p) => p.id).join() === 'automation,scavenger', 'afkOnly: automation + scavenger')
-  assert(C.PASSIVE_MAP.chain_master.desc.includes('D 期') && C.PASSIVE_MAP.focus.desc.includes('D 期'), 'chain_master / focus descriptions flag phase D')
+  assert(!C.PASSIVE_MAP.chain_master.desc.includes('D 期') && !C.PASSIVE_MAP.focus.desc.includes('D 期'), 'chain_master / focus are live: no phase-D tag left in their descriptions (v7.4)')
   const u = (id) => C.PASSIVE_MAP[id].unlock
   assert(u('ember').value === 6 && u('conductor').value === 12 && u('undying').value === 8 && u('rejuvenate').value === 16 && u('scavenger').value === 10 && u('brand').kind === 'start' && u('shield_convert').kind === 'start' && u('automation').kind === 'start', 'passive level / start unlocks (§5.5)')
   assert(u('permafrost').value === 'frontier_obsidian' && u('chain_master').value === 'frontier_azure' && u('executioner').value === 'frontier_crimson' && u('commander').value === 'frontier_emerald', 'passive zone-boss unlocks')

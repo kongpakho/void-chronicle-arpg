@@ -1,19 +1,27 @@
 {
   "_base": [
     "archer",
-    "warden"
+    "warden",
+    "spore_nest",
+    "bomber",
+    "sniper",
+    "charger",
+    "treasure_imp"
   ],
   "hero": [
     "windup",
-    "attack"
+    "attack",
+    "hurt"
   ],
   "crawler": [
     "windup",
+    "attack",
     "hurt"
   ],
   "hound": [
     "windup",
-    "attack"
+    "attack",
+    "hurt"
   ],
   "guardian": [
     "windup",

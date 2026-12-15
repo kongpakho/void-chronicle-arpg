@@ -48,6 +48,7 @@ import {
   CORE_TALENT_MAP,
   CORE_TUNING,
   DEFAULT_AI_STRATEGY,
+  DEFAULT_KEYBINDS,
   ECONOMY,
   EXPLORE_DROPS,
   EXPLORE_WAVE_EVENTS,
@@ -97,6 +98,7 @@ import {
   SKILL_LIBRARY,
   SKILL_MAP,
   SKILL_RUNES,
+  ACHIEVEMENTS,
   SKILL_TUNING,
   STAGE_MODES,
   STATUS_DEFS,
@@ -118,6 +120,7 @@ import {
   SET_CP_NEEDS,
   SET_CP_VALUE,
   getZoneTheme,
+  normalizeKeybindKey,
   rollRandomAspect,
 } from './constants.js'
 import { soundEngine } from './audio.js'
@@ -167,6 +170,9 @@ import {
   writeBackup,
   writeSaveMeta,
 } from './save.js'
+import { HAZARD_ATTACKS, buildDeathRecap } from './systems/deathRecap.js'
+import { evaluateAchievements } from './systems/achievements.js'
+import { buildCpReport, buildSetLoadouts } from './systems/cpReport.js'
 
 const NO_MODS = Object.freeze({})
 const REACTION_ORDER = ['shatter', 'detonate', 'overload', 'melt']
@@ -175,44 +181,6 @@ const MAX_FLOATING_TEXTS = 44
 const MAX_LOOT_FEED = 8
 // Level design: deaths on the same explore wave before the run is pulled back, and by how much
 const EXPLORE_PULLBACK = { deaths: 2, waves: 2 }
-// Death recap: field hazards are named by their attack kind
-const HAZARD_ATTACKS = { faultEruption: '斷層噴發', ventEruption: '岩漿裂口', podBlast: '不穩定殘骸艙' }
-const DEATH_ATTACK_LABELS = {
-  bite: '撲咬',
-  houndDash: '衝刺撲擊',
-  slam: '重擊',
-  archerAim: '連射箭矢',
-  projectile: '彈幕',
-  beam: '光束',
-  sniperBeam: '貫穿光束',
-  chargerRush: '直線衝鋒',
-  bomberBlast: '自爆',
-  deathBurst: '死亡爆裂',
-  wardenOrb: '虛空法球',
-  bossMelee: '頭目重擊',
-  ringNova: '環形新星',
-  meteor: '隕星',
-  storm: '風暴',
-  vortexBurst: '漩渦爆發',
-  phaseShock: '相位衝擊',
-  volley: '彈幕齊射',
-  faultEruption: '斷層噴發',
-  ventEruption: '岩漿噴發',
-  podBlast: '殘骸艙爆炸',
-}
-const DEATH_TIPS = {
-  sniperBeam: '狙擊手瞄準線出現後 1.35 秒發射：橫向閃開，或躲到其他怪物後面',
-  chargerRush: '衝鋒者會直線衝到牆邊：往側面閃，撞牆暈眩時必定暴擊',
-  bomberBlast: '爆裂爬獸的引信圈出現就離開，或在引爆前擊殺它',
-  archerAim: '射手的箭會沿預警線飛來：拉開角度或用虛空盾擋',
-  houndDash: '獵犬蓄力後直線撲擊：預警出現時往側邊閃現',
-  bossMelee: '頭目重擊有明顯前搖：預警出現時用閃現躲開，或練習完美閃避',
-  ringNova: '環形新星的安全區在環內或環外，看清預警再移動',
-  faultEruption: '斷層噴發會從牆到牆：看到預警線就橫向離開',
-  ventEruption: '岩漿裂口輪流爆發：避開正在發光的裂口',
-  podBlast: '靠近殘骸艙會啟動引信：繞開或引怪過去炸',
-  deathBurst: '某些怪物死亡時會爆裂：擊殺後先退開',
-}
 const LOOT_FEED_TTL = 6
 const BASE_MAX_INVENTORY = 120
 const MAX_CHAT = 60
@@ -282,7 +250,7 @@ export class GameEngine {
     this._loadSave()
     this._recomputeMaxHp(true)
     this._enterHubState(false)
-    this._pushChat('系統', '歡迎來到 VOID CHRONICLE 4.0。探索區可開啟自動戰鬥掛機刷素材；討伐戰與高塔需親手挑戰。輸入 /help 查看指令。', 'system')
+    this._pushChat('系統', '歡迎來到 VOID CHRONICLE // 遺跡戰線。探索區可開啟自動戰鬥掛機刷素材；討伐戰與高塔需親手挑戰。', 'system')
     this._applyLoadedSaveMeta()
     if (this._pendingVeteranNotice) {
       this._pendingVeteranNotice = false
@@ -395,6 +363,27 @@ export class GameEngine {
     this.combo = 0
     this._comboTimer = 0
 
+    this.heroName = '星界行者'
+    this.onboarding = {
+      introSeen: false,
+      enteredExplore: false,
+      equippedOrSpent: false,
+      dismissed: false,
+      done: false,
+    }
+    this.bestiary = {}
+    this.claimedAchievements = {}
+    this.victorySeen = false
+    this._trialFailPending = false
+    this._bagRev = 0
+    this._gearRev = 0
+    this._inTick = false
+    this._tickStatsCache = null
+    this._tickStatsKey = ''
+    this._cameraZoomPulse = 0
+    this.mythicCraftPity = 0
+    this._analogMove = { x: 0, y: 0 }
+
     this.settings = {
       effects: true,
       numbers: true,
@@ -404,6 +393,12 @@ export class GameEngine {
       shake: true,
       cinematic: true, // renderer: bloom, colour grade, fog, hero light (off for slow machines)
       autoSellRarity: 'off', // 'off' | 'common' | 'rare'
+      autoDisposeMode: 'sell', // 'sell' (gold) | 'salvage' (crystals)
+      masterVolume: 0.85,
+      sfxVolume: 0.8,
+      bgmVolume: 0.45,
+      showAllSystems: false,
+      keybinds: { ...DEFAULT_KEYBINDS },
     }
 
     this.equipment = createStarterEquipment()
@@ -616,6 +611,9 @@ export class GameEngine {
     }
     soundEngine.setSfxEnabled(this.settings.sfx)
     soundEngine.setBgmEnabled(this.settings.bgm)
+    soundEngine.setMasterVolume?.(this.settings.masterVolume)
+    soundEngine.setSfxVolume?.(this.settings.sfxVolume)
+    soundEngine.setBgmVolume?.(this.settings.bgmVolume)
   }
 
   _saveState() {
@@ -1225,101 +1223,12 @@ export class GameEngine {
 
   /**
    * CP system v2: where the CP comes from and the best next steps to raise it.
-   * parts: stat contributions scaled to statCp plus the set share; advice: concrete actions
-   * (equip a bag item, enhance a slot, finish a set) ranked by CP gain, each marked affordable.
    */
   getCpReport() {
-    const s = this._computeStats()
-    const raw = [
-      { id: 'atk', label: '攻擊', color: '#ff8a5c', value: s.atk * 3.4 },
-      { id: 'hp', label: '生命', color: '#ff5f7a', value: s.maxHp * 0.42 },
-      { id: 'def', label: '防禦', color: '#7fb0ff', value: s.def * 3.0 },
-      { id: 'crit', label: '暴擊', color: '#ffd670', value: s.critChance * 14 + (s.critMult - 1) * 120 },
-      { id: 'haste', label: '急速', color: '#6df2b0', value: s.haste * 10 },
-    ]
-    const rawSum = raw.reduce((a, p) => a + p.value, 0) || 1
-    const parts = raw.map((p) => ({ ...p, value: Math.round((p.value / rawSum) * s.statCp) }))
-    const setValue = s.cp - s.statCp
-    if (setValue > 0) parts.push({ id: 'set', label: '套裝', color: '#c47dff', value: setValue })
-
-    const advice = []
-    // 1) best bag upgrade per slot (whole-build CP, sets included)
-    const previews = this.getEquipCpPreviews()
-    const bestBySlot = {}
-    for (const pv of Object.values(previews)) {
-      if (pv.delta <= 0) continue
-      if (!bestBySlot[pv.slot] || pv.delta > bestBySlot[pv.slot].delta) bestBySlot[pv.slot] = pv
-    }
-    for (const pv of Object.values(bestBySlot)) {
-      const item = this.inventory.find((it) => it.id === pv.itemId)
-      advice.push({
-        type: 'equip',
-        id: `equip-${pv.itemId}`,
-        itemId: pv.itemId,
-        slot: pv.slot,
-        gain: pv.delta,
-        affordable: true,
-        title: `換上 ${item?.name || '背包裝備'}`,
-        detail: pv.setChanges?.some((c) => c.gained) ? '會啟動新的套裝效果' : pv.setChanges?.some((c) => c.lost) ? '注意：會拆掉已啟動的套裝' : '背包裡有更好的裝備',
-      })
-    }
-    // 2) next slot enhancement per slot (simulated +1)
-    for (const slotDef of EQUIP_SLOTS) {
-      const info = this.getEnhanceInfo(slotDef.key)
-      if (!info || info.isMax) continue
-      const prev = this.slotEnhance[slotDef.key] || 0
-      this.slotEnhance[slotDef.key] = prev + 1
-      let after
-      try {
-        after = this._computeStats().cp
-      } finally {
-        this.slotEnhance[slotDef.key] = prev
-      }
-      const gain = after - s.cp
-      if (gain <= 0) continue
-      advice.push({
-        type: 'enhance',
-        id: `enh-${slotDef.key}`,
-        slot: slotDef.key,
-        gain,
-        affordable: Boolean(info.canAfford),
-        successRate: info.successRate,
-        title: `${slotDef.label}部位強化到 +${prev + 1}`,
-        detail: `${info.costGold.toLocaleString()} 星幣 · ${info.costCrystals} 星晶${info.costCores ? ` · ${info.costCores} 核心` : ''}${info.successRate < 100 ? ` · 成功率 ${info.successRate}%` : ''}`,
-      })
-    }
-    // 3) sets one piece away from their next threshold
-    const counts = this._getGearSetCounts()
-    for (const def of GEAR_SET_LIST) {
-      const c = counts[def.id] || 0
-      if (c === 1 || c === 3) {
-        advice.push({
-          type: 'set',
-          id: `set-${def.id}`,
-          setId: def.id,
-          gain: 0,
-          affordable: false,
-          title: `再 1 件${def.short}啟動 ${c + 1} 件效果`,
-          detail: '去探索區刷，或到鍛造定向打造這個套裝',
-        })
-      }
-    }
-    advice.sort((a, b) => (b.affordable === a.affordable ? b.gain - a.gain : b.affordable ? 1 : -1))
-    return {
-      cp: s.cp,
-      statCp: s.statCp,
-      setPct: Math.round((s.setCpBonus || 0) * 100),
-      parts,
-      advice: advice.slice(0, 6),
-      upgradeCount: Object.keys(bestBySlot).length,
-    }
+    return buildCpReport(this)
   }
 
   // ---- set loadouts: one-click "wear this set" builds -------------------------------------
-  // For each set, searches equipped + bag items for the highest whole-build CP that wears 4
-  // pieces of it (or as many as owned, at least 2), filling the other slots with the best loose
-  // pieces or a 2-piece of another set (4+2). "loose" ignores sets and takes the best stats.
-  // ~1k CP evaluations at most (8 sets x 15 slot picks x 8 fillers); call on demand, not per frame.
 
   _loadoutCandidates() {
     const bySlot = {}
@@ -1343,96 +1252,7 @@ export class GameEngine {
   }
 
   getSetLoadouts() {
-    const cand = this._loadoutCandidates()
-    const slots = EQUIP_SLOTS.map((d) => d.key)
-    const power = (it) => getItemPower(it)
-    const best = (slot, pred = () => true) => {
-      let pick = null
-      for (const it of cand[slot]) if (pred(it) && (!pick || power(it) > power(pick))) pick = it
-      return pick
-    }
-    const current = this._computeStats().cp
-    const describe = (map) => {
-      const counts = {}
-      for (const it of Object.values(map)) if (it?.setId) counts[it.setId] = (counts[it.setId] || 0) + 1
-      return counts
-    }
-    const pack = (id, kind, map, cp) => {
-      const counts = describe(map)
-      const sets = Object.entries(counts)
-        .filter(([, c]) => c >= 2)
-        // the set this build is for comes first, then by piece count
-        .sort((a, b) => (a[0] === id ? -1 : b[0] === id ? 1 : b[1] - a[1]))
-        .map(([setId, c]) => ({ setId, count: c, short: GEAR_SETS[setId]?.short, color: GEAR_SETS[setId]?.color }))
-      const swaps = slots.filter((k) => map[k] && map[k] !== this.equipment[k]).length
-      return {
-        id,
-        kind,
-        setId: kind === 'set' ? id : null,
-        label: kind === 'loose' ? '散裝' : sets.map((x) => `${x.short} ${x.count}`).join(' + '),
-        sets,
-        cp,
-        delta: cp - current,
-        swaps,
-        items: Object.fromEntries(slots.map((k) => [k, map[k]?.id || null])),
-      }
-    }
-
-    const options = []
-    // loose: best stats per slot, sets ignored
-    const loose = {}
-    for (const k of slots) {
-      const it = best(k)
-      if (it) loose[k] = it
-    }
-    options.push(pack('loose', 'loose', loose, this._evalLoadoutCp(loose)))
-
-    const combos = (arr, n) => {
-      if (n === 0) return [[]]
-      if (arr.length < n) return []
-      const [head, ...rest] = arr
-      return [...combos(rest, n - 1).map((c) => [head, ...c]), ...combos(rest, n)]
-    }
-    for (const def of GEAR_SET_LIST) {
-      const A = def.id
-      const slotsA = slots.filter((k) => cand[k].some((it) => it.setId === A))
-      if (slotsA.length < 2) continue
-      const k = Math.min(4, slotsA.length)
-      let top = null
-      for (const pick of combos(slotsA, k)) {
-        const base = {}
-        for (const sk of pick) base[sk] = best(sk, (it) => it.setId === A)
-        const rest = slots.filter((sk) => !pick.includes(sk))
-        const fillers = [null, ...GEAR_SET_LIST.map((d) => d.id).filter((id) => id !== A)]
-        for (const B of fillers) {
-          const map = { ...base }
-          let ok = true
-          if (B) {
-            const bSlots = rest.filter((sk) => cand[sk].some((it) => it.setId === B))
-            if (bSlots.length < 2) continue
-            // best two B slots by power, the rest loose
-            const ranked = bSlots
-              .map((sk) => ({ sk, it: best(sk, (it) => it.setId === B) }))
-              .sort((x, y) => power(y.it) - power(x.it))
-              .slice(0, 2)
-            for (const r of ranked) map[r.sk] = r.it
-          }
-          for (const sk of rest) {
-            if (map[sk]) continue
-            // loose filler: prefer not to add stray pieces of A (that would change the count we asked for)
-            map[sk] = best(sk, (it) => it.setId !== A) || best(sk)
-            if (!map[sk]) ok = false
-          }
-          if (!ok && Object.keys(map).length === 0) continue
-          const cp = this._evalLoadoutCp(map)
-          if (!top || cp > top.cp) top = { map, cp }
-        }
-      }
-      if (top) options.push(pack(A, 'set', top.map, top.cp))
-    }
-    const bestCp = Math.max(...options.map((o) => o.cp))
-    for (const o of options) o.best = o.cp === bestCp
-    return { current, options }
+    return buildSetLoadouts(this)
   }
 
   /** Wear a loadout from getSetLoadouts(): { slot: itemId }. Returns { swaps, gain }. */
@@ -1569,7 +1389,49 @@ export class GameEngine {
 
   // ==================== GROUNDED 3.0 ARPG STATS & TRADE-OFFS ====================
 
+  _computeStatsTickKey() {
+    const h = this.hero
+    const lowHp = h.maxHp > 0 ? (h.hp < h.maxHp * 0.55 ? 2 : h.hp < h.maxHp * 0.7 ? 1 : 0) : 0
+    const inSanc = this._isHeroInSanctuary()
+    let sancMult = 0
+    if (inSanc) {
+      const sz = this.zones.find((z) => z.kind === 'sanctuary' && dist(h.x, h.y, z.x, z.y) <= z.radius)
+      sancMult = sz?._powerMult || 1
+    }
+    const bits =
+      (lowHp & 3) |
+      ((h.shield > 0 ? 1 : 0) << 2) |
+      ((inSanc ? 1 : 0) << 3) |
+      ((this._bloodFuryTimer > 0 ? 1 : 0) << 4) |
+      ((this._furyShrineTimer > 0 ? 1 : 0) << 5) |
+      ((this._chronoUltBuffTimer > 0 ? 1 : 0) << 6) |
+      ((this._critBuffTimer > 0 ? 1 : 0) << 7) |
+      ((this._dashCritTimer > 0 ? 1 : 0) << 8) |
+      ((this._flameThornsTimer > 0 && this._thornsLegacy ? 1 : 0) << 9) |
+      ((this._swiftGuardTimer > 0 ? 1 : 0) << 10) |
+      ((h.speedBoostTimer > 0 ? 1 : 0) << 11) |
+      ((h.whirlTimer > 0 ? 1 : 0) << 12) |
+      ((this._chargeState ? 1 : 0) << 13) |
+      ((this._decoyHasteTimer > 0 ? 1 : 0) << 14) |
+      ((this._heroInBog ? 1 : 0) << 15) |
+      ((this._shadowVulnTimer > 0 ? 1 : 0) << 16) |
+      ((this._shareSummonTimer > 0 ? 1 : 0) << 17)
+    return `${this.level}|${this._gearRev}|${bits}|${sancMult}|${this._bloodFuryPowerMult || 1}|${this._swiftGuardBonus || 0}|${this._shareSummonBonus || 0}`
+  }
+
   _computeStats() {
+    if (this._inTick && !this._rawCpOnly) {
+      const key = this._computeStatsTickKey()
+      if (this._tickStatsCache && this._tickStatsKey === key) return this._tickStatsCache
+      const res = this._computeStatsUncached()
+      this._tickStatsCache = res
+      this._tickStatsKey = key
+      return res
+    }
+    return this._computeStatsUncached()
+  }
+
+  _computeStatsUncached() {
     let eqAtk = 0
     let eqHp = 0
     let eqDef = 0
@@ -2098,6 +1960,7 @@ export class GameEngine {
     this._resetHeroForScene(true)
 
 
+    soundEngine.setTheme?.('hub')
     soundEngine.setBossIntensity(false)
     if (showBanner) {
       this._setBanner('星墜觀測據點｜SANCTUARY', '安全整備區・鍛造強化、交易補給、配置符文後再次出擊！', 2.4)
@@ -2122,11 +1985,15 @@ export class GameEngine {
       return false
     }
     this._autoApplyPreset('explore') // the preset marked 探索區自動套用
+    if (this.onboarding && !this.onboarding.enteredExplore) {
+      this.onboarding.enteredExplore = true
+    }
     this.scene = 'combat'
     this.stageModeId = 'explore'
     this.activeZoneId = zone.id
     this.activeTrialId = null
     this.zoneThemeIndex = zone.themeIndex
+    soundEngine.setTheme?.(getZoneTheme(this.zoneThemeIndex).id)
     this.riftDepth = zone.dropTier
     this.anomalyId = 'none'
     const prog = this.zoneProgress[zone.id] || { unlocked: true, cleared: false, clears: 0, wave: 1 }
@@ -2171,6 +2038,7 @@ export class GameEngine {
     this.activeTrialId = null
     this.riftDepth = targetFloor
     this.zoneThemeIndex = (Math.floor((targetFloor - 1) / 3) % 4) + 1
+    soundEngine.setTheme?.(getZoneTheme(this.zoneThemeIndex).id)
     this.wave = 1
     this.maxWave = 2
     this.waveState = 'combat'
@@ -2238,7 +2106,8 @@ export class GameEngine {
     soundEngine.playCoin()
     this._autoApplyPreset('combat')
 
-    const trialTier = Math.max(1, this.highestTowerFloor + 1)
+    const trialTier = this._getTrialTier()
+    this._trialFailPending = false
     this.scene = 'combat'
     this.stageModeId = trial.id
     this.farmSession = null
@@ -2246,6 +2115,7 @@ export class GameEngine {
     this.activeZoneId = null
     this.riftDepth = trialTier
     this.zoneThemeIndex = trial.id === 'survival' ? 2 : trial.id === 'treasure' ? 4 : 3
+    soundEngine.setTheme?.(getZoneTheme(this.zoneThemeIndex).id)
     this.anomalyId = 'none'
     this.wave = 1
     this.maxWave = 1
@@ -2455,18 +2325,48 @@ export class GameEngine {
     }
   }
 
-  // Never salvages locked items or something better than what is equipped in that slot.
-  _storeItemOrSalvage(item) {
+  _getProgressDropTier() {
+    const towerTier = Math.max(1, Math.floor(this.highestTowerFloor / 2) + 1)
+    const cleared = this._highestClearedZone()
+    return Math.max(towerTier, cleared ? cleared.dropTier : 1)
+  }
+
+  _getTrialTier() {
+    const cleared = this._highestClearedZone()
+    const zoneEquiv = cleared ? Math.max(1, cleared.dropTier * 2 - 1) : 1
+    return Math.max(1, this.highestTowerFloor + 1, zoneEquiv)
+  }
+
+  _isDevCommandsAllowed() {
+    if (typeof window === 'undefined') return true
+    try {
+      return Boolean(import.meta.env?.DEV)
+    } catch {
+      return false
+    }
+  }
+
+  // Never salvages locked items, mythic/protected rewards, or something that upgrades CP / slot power.
+  _storeItemOrSalvage(item, { protectRare = false } = {}) {
     if (!item) return { stored: false, salvaged: false, crystals: 0 }
     if (this.inventory.length < this.maxInventory) {
       this.inventory.unshift(item)
+      this._bagRev += 1
       return { stored: true, salvaged: false, crystals: 0 }
     }
     const isUpgrade = (it) => {
       const eq = this.equipment[it.slot]
-      return !eq || getItemPower(it) > getItemPower(eq)
+      if (!eq || getItemPower(it) > getItemPower(eq)) return true
+      // Also check full set-aware CP gain if the item carries a set
+      if (it.setId && typeof this._evalEquipmentDelta === 'function') {
+        try {
+          if (this._evalEquipmentDelta(it) > 0) return true
+        } catch {}
+      }
+      return false
     }
-    if (!isUpgrade(item)) {
+    const isProtected = Boolean(protectRare) || item.rarity === 'mythic'
+    if (!isProtected && !isUpgrade(item)) {
       const c = this._getItemSalvageCrystals(item)
       this.crystals += c
       return { stored: false, salvaged: true, crystals: c }
@@ -2474,7 +2374,7 @@ export class GameEngine {
     let worstIdx = -1
     let worstScore = Infinity
     this.inventory.forEach((it, idx) => {
-      if (!it || it.locked || isUpgrade(it)) return
+      if (!it || it.locked || it.rarity === 'mythic' || isUpgrade(it)) return
       const score = (RARITIES[it.rarity]?.rank || 1) * 100000 + getItemPower(it)
       if (score < worstScore) {
         worstScore = score
@@ -2482,6 +2382,13 @@ export class GameEngine {
       }
     })
     if (worstIdx < 0) {
+      // Protected / Mythic rewards temporarily overflow bag rather than silently vanishing!
+      if (isProtected) {
+        this.inventory.unshift(item)
+        this._bagRev += 1
+        this._notify(`⚠ 背包已滿，已暫時保留高價值戰利品【${item.name}】，請儘快清理背包`, '#ffd670')
+        return { stored: true, salvaged: false, crystals: 0, overflowed: true }
+      }
       // Bag is full of locked items / upgrades: keep the bag as is.
       const c = this._getItemSalvageCrystals(item)
       this.crystals += c
@@ -2491,7 +2398,18 @@ export class GameEngine {
     const c = this._getItemSalvageCrystals(removed)
     this.crystals += c
     this.inventory.unshift(item)
+    this._bagRev += 1
     return { stored: true, salvaged: true, crystals: c, removed }
+  }
+
+  _evalEquipmentDelta(item) {
+    if (!item || !item.slot) return 0
+    const curCp = this._computeStats().cp
+    const prev = this.equipment[item.slot]
+    this.equipment[item.slot] = item
+    const nextCp = this._computeStats().cp
+    this.equipment[item.slot] = prev
+    return nextCp - curCp
   }
 
   // { resist: [{status,label,desc}], weak: [{status,label,desc}] } for a boss affinity id (or empty lists)
@@ -2545,6 +2463,7 @@ export class GameEngine {
     this.activeZoneId = zone.id
     this.activeTrialId = null
     this.zoneThemeIndex = zone.themeIndex
+    soundEngine.setTheme?.(getZoneTheme(this.zoneThemeIndex).id)
     this.riftDepth = zone.dropTier
     this.anomalyId = 'none'
     this.wave = 1
@@ -2628,7 +2547,7 @@ export class GameEngine {
 
     // v7: zone boss trophy drops uniformly across all 8 sets at zone.dropTier + 1 legendary quality
     const trophyItem = generateItem(zone.dropTier + 1, 'legendary', null, 0.1, null)
-    this._storeItemOrSalvage(trophyItem)
+    this._storeItemOrSalvage(trophyItem, { protectRare: true })
 
     let unlockedZoneId = null
     const next = EXPLORE_ZONES.find((z) => z.unlockAfter === zone.id)
@@ -2641,12 +2560,14 @@ export class GameEngine {
       }
     }
 
+    const campaignCleared = firstClear && zone.id === 'frontier_emerald'
     const runeDrop = this._rollEffectRune(zone.id)
 
     this.lastClearSummary = {
       mode: 'zone_boss',
       zoneId: zone.id,
       firstClear,
+      campaignCleared,
       failed: false,
       gold,
       crystals,
@@ -2697,6 +2618,29 @@ export class GameEngine {
     }
     this._setBanner('討伐失敗｜英雄倒下', '討伐印記已消耗・撤回據點強化後再次挑戰', 4.5, true)
     this._notify('區域討伐失敗，請撤回據點強化裝備後再挑戰！', '#ff5f7a')
+    this._saveState()
+  }
+
+  _failTrial(modeId) {
+    this._trialFailPending = false
+    for (const m of this.mobs) m.alive = false
+    this.telegraphs = []
+    this.projectiles = []
+    this._vortexPull = null
+    this.waveState = 'failed'
+    soundEngine.setBossIntensity(false)
+    const trialDef = TRIAL_MODES.find((t) => t.id === modeId)
+    this.lastClearSummary = {
+      mode: modeId,
+      failed: true,
+      gold: 0,
+      crystals: 0,
+      cores: 0,
+      kills: this.stageKills,
+    }
+    const label = trialDef ? trialDef.name : '限時試煉'
+    this._setBanner(`${label}失敗｜星穹核心受損`, this.lastDeath?.tip || '請撤回據點強化裝備與流派後再次挑戰！', 4.5, true)
+    this._notify(`${label}挑戰失敗！`, '#ff5f7a')
     this._saveState()
   }
 
@@ -3032,9 +2976,9 @@ export class GameEngine {
       guardActive: tpl.kind === 'guardian',
       guardAngle: Math.PI,
       guardArc: MOB_ATTACKS.guardian.frontArc,
-      wardShield: 0,
-      wardShieldMax: 0,
-      wardShieldTimer: 0,
+      wardShield: affix === 'shielded' ? Math.round(maxHp * 0.3) : 0,
+      wardShieldMax: affix === 'shielded' ? Math.round(maxHp * 0.3) : 0,
+      wardShieldTimer: affix === 'shielded' ? 8.0 : 0,
       wardShieldSourceId: null,
       brokenTimer: 0,
       brokenDuration: MOB_ATTACKS.boss.brokenDuration,
@@ -3162,6 +3106,14 @@ export class GameEngine {
         } else if (event.id === 'charge_line') {
           for (let i = 0; i < 3; i++) this.mobs.push(this._spawnEdgeMob('charger', i * 2, 6, { scaleMode: 'explore' }))
           spawnNormal(2)
+        } else if (event.id === 'crimson_snipers') {
+          for (let i = 0; i < 2; i++) this.mobs.push(this._spawnEdgeMob('sniper', i * 3, 6, { scaleMode: 'explore', rollAffix: i === 0 }))
+          this.mobs.push(this._spawnEdgeMob('warden', 2, 6, { scaleMode: 'explore' }))
+          spawnNormal(2)
+        } else if (event.id === 'void_phalanx') {
+          for (let i = 0; i < 2; i++) this.mobs.push(this._spawnEdgeMob('guardian', i * 2, 6, { scaleMode: 'explore', rollAffix: true }))
+          this.mobs.push(this._spawnEdgeMob('warden', 3, 6, { scaleMode: 'explore' }))
+          this.mobs.push(this._spawnEdgeMob('sniper', 5, 6, { scaleMode: 'explore' }))
         } else {
           spawnNormal(count)
         }
@@ -3482,11 +3434,16 @@ export class GameEngine {
     const anomSuffix = anom.id !== 'none' ? ` · 異常：${anom.name}` : ''
 
     if (this.wave === 1) {
-      const pack = this.towerFloor >= 4
-        ? ['crawler', 'crawler', 'hound', 'hound', 'guardian']
-        : ['crawler', 'crawler', 'crawler', 'hound', 'hound']
+      const pack =
+        this.towerFloor >= 12
+          ? ['hound', 'guardian', 'archer', 'warden', 'sniper', 'charger']
+          : this.towerFloor >= 7
+            ? ['crawler', 'hound', 'guardian', 'archer', 'warden', 'bomber']
+            : this.towerFloor >= 4
+              ? ['crawler', 'hound', 'archer', 'guardian', 'bomber']
+              : ['crawler', 'crawler', 'hound', 'archer', 'hound']
       pack.forEach((k, i) => {
-        const rollAffix = this.towerFloor >= 3 && (k === 'guardian' || Math.random() < 0.25)
+        const rollAffix = this.towerFloor >= 3 && (k === 'guardian' || k === 'charger' || Math.random() < 0.25)
         this.mobs.push(this._spawnEdgeMob(k, i, pack.length, { scaleMode: 'tower', floor: this.towerFloor, rollAffix }))
       })
       soundEngine.setBossIntensity(false)
@@ -3514,7 +3471,7 @@ export class GameEngine {
         })
       )
       this.mobs.push(
-        this._spawnMob('hound', bossX + 12, bossY - 10, {
+        this._spawnMob(this.towerFloor >= 10 ? 'warden' : 'hound', bossX + 12, bossY - 10, {
           scaleMode: 'tower',
           floor: this.towerFloor,
           rollAffix: this.towerFloor >= 10,
@@ -3531,9 +3488,14 @@ export class GameEngine {
         true
       )
     } else {
-      const pack = ['crawler', 'hound', 'hound', 'guardian', 'guardian']
+      const pack =
+        this.towerFloor >= 10
+          ? ['guardian', 'charger', 'warden', 'sniper', 'bomber']
+          : this.towerFloor >= 5
+            ? ['hound', 'guardian', 'archer', 'warden', 'charger']
+            : ['crawler', 'hound', 'archer', 'guardian', 'guardian']
       pack.forEach((k, i) => {
-        const rollAffix = k === 'guardian' || (this.towerFloor >= 4 && Math.random() < 0.35)
+        const rollAffix = k === 'guardian' || k === 'charger' || (this.towerFloor >= 4 && Math.random() < 0.35)
         this.mobs.push(this._spawnEdgeMob(k, i, pack.length, { scaleMode: 'tower', floor: this.towerFloor, rollAffix }))
       })
       if (Math.random() < 0.25) {
@@ -4217,6 +4179,7 @@ export class GameEngine {
       soundEngine.playBossRoar()
       this._flashScreen(mob.color, 0.34)
       this._addShake(0.8)
+      this._cameraZoomPulse = Math.max(this._cameraZoomPulse || 0, 0.65)
       // Phase shift: brief invulnerability, a telegraphed shockwave, then the new phase
       mob.invulnTimer = BA.phaseShiftInvuln
       mob.stunTimer = 0
@@ -4243,8 +4206,16 @@ export class GameEngine {
       const scaleOpts = this._isZoneScaledMode()
         ? { scaleMode: this.stageModeId }
         : { scaleMode: 'tower', floor: this.towerFloor || this.riftDepth }
-      this.mobs.push(this._spawnMob('crawler', mob.x - 10, mob.y + 8, scaleOpts))
-      this.mobs.push(this._spawnMob('crawler', mob.x + 10, mob.y - 8, scaleOpts))
+      const phaseAdds =
+        mob.bossId === 'flagship'
+          ? ['sniper', 'archer']
+          : mob.bossId === 'devourer'
+            ? ['bomber', 'crawler']
+            : mob.bossId === 'arbiter'
+              ? ['archer', 'hound']
+              : ['bomber', 'crawler']
+      this.mobs.push(this._spawnMob(phaseAdds[0], mob.x - 10, mob.y + 8, scaleOpts))
+      this.mobs.push(this._spawnMob(phaseAdds[1], mob.x + 10, mob.y - 8, scaleOpts))
     }
 
     this.combo += 1
@@ -4371,9 +4342,14 @@ export class GameEngine {
           this.telegraphs = this.telegraphs.filter((t) => t.ownerId !== mob.id)
           this._spawnFloatingText('⚡ 破韌！頭目倒地', mob.x, mob.y - mob.radius - 3.5, '#72ebff', 18, true, true, 'status')
           this._notify('頭目破韌！4 秒內承受傷害 +50%，此時施放終極技威力 +50%！', '#72ebff')
+          this._flashScreen('#72ebff', 0.28)
+          this._cameraZoomPulse = Math.max(this._cameraZoomPulse || 0, 1.0)
+          soundEngine.playBreak?.(true)
         } else {
           mob.stunTimer = 2.1 * this._computeStats().downTimeMult
           this._spawnFloatingText('⚡ 護韌擊破！', mob.x, mob.y - mob.radius - 3.5, '#72ebff', 17, true, true, 'status')
+          this._cameraZoomPulse = Math.max(this._cameraZoomPulse || 0, 0.42)
+          soundEngine.playBreak?.(false)
         }
         this._spawnParticles(mob.x, mob.y, 18, '#72ebff', 'diamond', 24)
         this._addShake(0.45)
@@ -4460,6 +4436,7 @@ export class GameEngine {
     const x = mob.x
     const y = mob.y
     const common = { isSkill: true, isProc: true, isReaction: true, color: def.color }
+    soundEngine.playReaction?.(rid)
     let radius = 8
 
     if (rid === 'shatter') {
@@ -4665,6 +4642,10 @@ export class GameEngine {
     mob.alive = false
     this.statsTotals.totalKills += 1
     this.stageKills += 1
+    if (this.bestiary) {
+      const bKey = mob.kind === 'boss' && !mob._isZoneElite && mob.bossId ? `boss_${mob.bossId}` : mob.kind
+      this.bestiary[bKey] = (this.bestiary[bKey] || 0) + 1
+    }
     this._incrementQuest('slay_mobs', 1)
     this._onDeathPassives(mob)
     if (mob.kind === 'spore_nest') {
@@ -5029,10 +5010,24 @@ export class GameEngine {
         this._zoneBossFailPending = true
         return
       }
+      if (this.stageModeId === 'survival' || this.stageModeId === 'treasure' || this.stageModeId === 'boss_rush') {
+        this._trialFailPending = true
+        this._reviveTimer = 0
+        return
+      }
+      if (this.stageModeId === 'tower') {
+        // Tower forbids free auto-revive corpse-running; player retries the floor or returns to hub
+        this._reviveTimer = 0
+        const rec = this.lastDeath
+        this._setBanner(`高塔落敗｜${rec.byText}`, rec.tip, 4.5, true)
+        this._pushChat('系統', `於深淵高塔第 ${this.towerFloor} 層落敗：${rec.byText}`, 'combat')
+        return
+      }
       if (this.farmSession && this.stageModeId === 'explore') this.farmSession.deaths += 1
       this._reviveTimer = 4.5
       const rec = this.lastDeath
       const pullback = this.stageModeId === 'explore' ? this._noteExploreDeath() : null
+      if (pullback) rec.pullbackText = pullback
       this._setBanner(
         `意識中斷｜${rec.byText}`,
         `${rec.tip}${pullback ? `　·　${pullback}` : ''}　·　4.5 秒後重塑`,
@@ -5044,33 +5039,7 @@ export class GameEngine {
   }
 
   _buildDeathRecap(source, lethalDmg) {
-    const hits = (this._recentHits || []).filter((h) => this.time - h.time < 5)
-    const total = hits.reduce((a, h) => a + h.dmg, 0)
-    const src = source || {}
-    const attackName = DEATH_ATTACK_LABELS[src.attack] || '攻擊'
-    const who = src.kind === 'hazard' ? src.name : src.name ? `${src.elite ? '菁英 ' : ''}${src.name}` : null
-    const byText = who ? `被【${who}】的「${attackName}」擊倒（-${lethalDmg}）` : `被「${attackName}」擊倒（-${lethalDmg}）`
-    // biggest contributor in the last 5 s
-    const byName = {}
-    for (const h of hits) {
-      const key = h.kind === 'hazard' ? h.name : h.name || DEATH_ATTACK_LABELS[h.attack] || '攻擊'
-      byName[key] = (byName[key] || 0) + h.dmg
-    }
-    const top = Object.entries(byName).sort((a, b) => b[1] - a[1])[0] || null
-    const tip = DEATH_TIPS[src.attack] || (hits.length >= 4 ? '同時被多個敵人圍攻：先閃現拉開距離，再用範圍技能清場' : '注意紅色預警範圍，看到預警就閃避或拉開距離')
-    return {
-      byText,
-      by: who,
-      attack: attackName,
-      attackId: src.attack || null,
-      lethal: lethalDmg,
-      burst: total,
-      hits: hits.length,
-      topSource: top ? { name: top[0], dmg: top[1] } : null,
-      tip,
-      wave: this.wave || 0,
-      stage: this.stageModeId,
-    }
+    return buildDeathRecap(this, source, lethalDmg)
   }
 
   // Level design: an explore wave the hero keeps dying on is a wall, not a challenge.
@@ -5119,13 +5088,21 @@ export class GameEngine {
       const rarityInfo = RARITIES[item.rarity] || RARITIES.common
       this._trackFarm('items', 1)
 
-      // Auto-Sell Filter
+      // Auto-Sell / Auto-Salvage Filter
       if (isAutoSold(item, this.settings.autoSellRarity)) {
-        const gain = this._getItemSellGold(item)
-        this.gold += gain
-        this._trackFarm('gold', gain)
-        soundEngine.playCoin()
-        this._pushLootFeed(`自動出售 ${item.name} +${gain}G`, '#ffd670', item.rarity)
+        if (this.settings.autoDisposeMode === 'salvage') {
+          const gain = this._getItemSalvageCrystals(item)
+          this.crystals += gain
+          this._trackFarm('crystals', gain)
+          soundEngine.playLoot('rare')
+          this._pushLootFeed(`自動分解 ${item.name} +${gain} 星晶`, '#72ebff', item.rarity)
+        } else {
+          const gain = this._getItemSellGold(item)
+          this.gold += gain
+          this._trackFarm('gold', gain)
+          soundEngine.playCoin()
+          this._pushLootFeed(`自動出售 ${item.name} +${gain}G`, '#ffd670', item.rarity)
+        }
         return
       }
 
@@ -5516,6 +5493,41 @@ export class GameEngine {
     this._notify(`${SKILL_MAP[k].name} 提升至 Lv.${this.skillLevels[k]}`, '#ffd870')
     this._saveState()
     return true
+  }
+
+  // Skill points: which equipped skill to raise next. Below Lv.5 the lowest level goes first (Lv.5
+  // also cuts the cooldown 10%), then the lowest level overall; ties keep the loadout order.
+  _nextSkillToUpgrade() {
+    const ids = this.loadout.filter((id) => id && SKILL_MAP[id] && this.unlockedSkills[id] && (this.skillLevels[id] || 1) < 10)
+    if (ids.length === 0) return null
+    const lv = (id) => this.skillLevels[id] || 1
+    const below5 = ids.filter((id) => lv(id) < 5)
+    const pool = below5.length ? below5 : ids
+    return pool.reduce((best, id) => (lv(id) < lv(best) ? id : best), pool[0])
+  }
+
+  /** Spends every skill point on the equipped skills (see _nextSkillToUpgrade). Returns { spent, levels }. */
+  autoSpendSkillPoints() {
+    soundEngine.unlock()
+    let spent = 0
+    const levels = {}
+    while (this.skillPoints > 0) {
+      const id = this._nextSkillToUpgrade()
+      if (!id) break
+      this.skillPoints -= 1
+      this.skillLevels[id] = (this.skillLevels[id] || 1) + 1
+      levels[id] = this.skillLevels[id]
+      spent += 1
+    }
+    if (spent > 0) {
+      soundEngine.playLevelUp()
+      const parts = Object.entries(levels).map(([id, l]) => `${SKILL_MAP[id].name} Lv.${l}`)
+      this._notify(`已分配 ${spent} 技能點：${parts.join('、')}`, '#ffd870')
+      this._saveState()
+    } else {
+      this._notify(this.skillPoints > 0 ? '已裝備的技能都已滿級' : '沒有可分配的技能點', '#c4bddb')
+    }
+    return { spent, levels }
   }
 
   respecSkills() {
@@ -6142,6 +6154,11 @@ export class GameEngine {
     cost.setId = validSet
     cost.materials = materials
     cost.requiresBossClear = requiresBossClear
+    if (guaranteedMythic) {
+      const pity = clamp(Math.floor(this.mythicCraftPity || 0), 0, 3)
+      cost.mythicPity = pity
+      cost.mythicRate = Math.min(100, 40 + pity * 20)
+    }
     cost.canAfford =
       !requiresBossClear &&
       this.gold >= cost.gold &&
@@ -6187,13 +6204,22 @@ export class GameEngine {
     this.crystals -= cost.crystals
     this.cores -= cost.cores
 
-    const rarity = guaranteedMythic
-      ? Math.random() < 0.4
-        ? 'mythic'
-        : 'legendary'
-      : Math.random() < 0.25
-        ? 'legendary'
-        : 'epic'
+    let rarity
+    let pityNote = ''
+    if (guaranteedMythic) {
+      const rate = (cost.mythicRate ?? 40) / 100
+      if (Math.random() < rate) {
+        rarity = 'mythic'
+        this.mythicCraftPity = 0
+      } else {
+        rarity = 'legendary'
+        this.mythicCraftPity = Math.min(3, (this.mythicCraftPity || 0) + 1)
+        const nextRate = Math.min(100, 40 + this.mythicCraftPity * 20)
+        pityNote = `（神話保底累進 → 下次 ${nextRate}%）`
+      }
+    } else {
+      rarity = Math.random() < 0.25 ? 'legendary' : 'epic'
+    }
 
     const validSetId = setId && GEAR_SETS[setId] ? setId : null
     const item = generateItem(cost.tier, rarity, slotKey, 0, validSetId)
@@ -6207,10 +6233,11 @@ export class GameEngine {
     }
 
     this.inventory.unshift(item)
+    this._bagRev = (this._bagRev || 0) + 1
     soundEngine.playForge(true)
     soundEngine.playLoot(item.rarity)
     const rInfo = RARITIES[item.rarity]
-    this._notify(`⚒ 打造成功！獲得 [${rInfo.label}] ${item.name}`, rInfo.color)
+    this._notify(`⚒ 打造成功！獲得 [${rInfo.label}] ${item.name}${pityNote}`, rInfo.color)
     this._saveState()
     return item
   }
@@ -6309,18 +6336,18 @@ export class GameEngine {
     }
 
     if (itemDef.kind === 'box') {
-      const tier = Math.max(1, Math.floor(this.highestTowerFloor / 2) + 1)
+      const tier = this._getProgressDropTier()
       const roll = Math.random()
       const rarity = roll < 0.1 ? 'mythic' : roll < 0.48 ? 'legendary' : 'epic'
       const gear = generateItem(tier, rarity, null, 0.15, null)
       if (!gear.setId && !gear.aspect) {
         gear.aspect = rollRandomAspect()
       }
-      this.inventory.unshift(gear)
+      this._storeItemOrSalvage(gear, { protectRare: true })
       soundEngine.playChest()
       soundEngine.playLoot(gear.rarity)
       const rInfo = RARITIES[gear.rarity]
-      this._notify(`🎁 開出 [${rInfo.label}] ${gear.name}！`, rInfo.color)
+      this._notify(`🎁 開出 T${tier} [${rInfo.label}] ${gear.name}！`, rInfo.color)
       this._saveState()
       return gear
     }
@@ -6364,6 +6391,9 @@ export class GameEngine {
     if (prev) {
       this.inventory.splice(idx, 0, prev)
     }
+    this._bagRev += 1
+    this._gearRev += 1
+    if (this.onboarding) this.onboarding.equippedOrSpent = true
     this._recomputeMaxHp(false)
     if (this._quietEquip) return true
     soundEngine.playEquip()
@@ -6384,6 +6414,7 @@ export class GameEngine {
     }
     if (!target) return false
     target.locked = !target.locked
+    this._bagRev += 1
     soundEngine.playUiClick()
     this._notify(`${target.name} ${target.locked ? '🔒 已鎖定' : '🔓 已解鎖'}`, target.locked ? '#ffd670' : '#c4bddb')
     this._saveState()
@@ -6400,6 +6431,7 @@ export class GameEngine {
       return false
     }
     this.inventory.splice(idx, 1)
+    this._bagRev += 1
     const gain = this._getItemSellGold(item)
     this.gold += gain
     soundEngine.playCoin()
@@ -6418,6 +6450,7 @@ export class GameEngine {
       return false
     }
     this.inventory.splice(idx, 1)
+    this._bagRev += 1
     const gain = this._getItemSalvageCrystals(item)
     this.crystals += gain
     soundEngine.playUiClick()
@@ -6426,8 +6459,16 @@ export class GameEngine {
     return true
   }
 
+  // An unlocked bag item that would raise the item power of its slot over what is worn now.
+  _isGearUpgrade(item) {
+    if (!item?.slot) return false
+    return getItemPower(item) > getItemPower(this.equipment[item.slot])
+  }
+
   _matchBulkDispose(item, { maxRarity = 'rare', obsoleteOnly = false } = {}) {
     if (!item || item.locked) return false
+    // One-click clean-up never throws away an upgrade over the worn piece (v7.4).
+    if (this._isGearUpgrade(item)) return false
     const itemRank = RARITIES[item.rarity]?.rank || 1
     const withinRarity =
       maxRarity === 'all' || !maxRarity
@@ -6440,6 +6481,16 @@ export class GameEngine {
       return isObsolete && withinRarity
     }
     return withinRarity
+  }
+
+  _countProtectedUpgrades(maxRarity) {
+    let n = 0
+    for (const item of this.inventory) {
+      if (!item || item.locked || !this._isGearUpgrade(item)) continue
+      const rank = RARITIES[item.rarity]?.rank || 1
+      if (maxRarity === 'all' || !maxRarity || rank <= (RARITIES[maxRarity]?.rank || 2)) n += 1
+    }
+    return n
   }
 
   previewBulkDispose({ mode = 'sell', maxRarity = 'rare', obsoleteOnly = false } = {}) {
@@ -6458,6 +6509,7 @@ export class GameEngine {
       maxRarity,
       obsoleteOnly,
       count,
+      protectedUpgrades: obsoleteOnly ? 0 : this._countProtectedUpgrades(maxRarity),
       gold: mode === 'sell' ? gold : 0,
       crystals: mode === 'salvage' ? crystals : 0,
     }
@@ -6482,15 +6534,18 @@ export class GameEngine {
       return true
     })
 
+    const kept = obsoleteOnly ? 0 : this._countProtectedUpgrades(maxRarity)
+    const keptTxt = kept > 0 ? `（保留 ${kept} 件可提升戰力的裝備）` : ''
     if (count > 0) {
+      this._bagRev += 1
       if (mode === 'sell') {
         this.gold += gold
         soundEngine.playCoin()
-        this._notify(`批量販售 ${count} 件裝備，獲得 +${gold} 星幣`, '#ffd670')
+        this._notify(`批量販售 ${count} 件裝備，獲得 +${gold} 星幣${keptTxt}`, '#ffd670')
       } else {
         this.crystals += crystals
         soundEngine.playUiClick()
-        this._notify(`批量分解 ${count} 件裝備，獲得 +${crystals} 星晶`, '#72ebff')
+        this._notify(`批量分解 ${count} 件裝備，獲得 +${crystals} 星晶${keptTxt}`, '#72ebff')
       }
       this._saveState()
     } else {
@@ -8156,6 +8211,17 @@ export class GameEngine {
     if (key === 'autoSellRarity') {
       const valid = ['off', 'common', 'rare']
       this.settings.autoSellRarity = valid.includes(value) ? value : 'off'
+    } else if (key === 'autoDisposeMode') {
+      const valid = ['sell', 'salvage']
+      this.settings.autoDisposeMode = valid.includes(value) ? value : 'sell'
+    } else if (key === 'masterVolume' || key === 'sfxVolume' || key === 'bgmVolume') {
+      const v = clamp(Number(value), 0, 1)
+      this.settings[key] = Number.isFinite(v) ? Number(v.toFixed(2)) : 0.8
+      if (key === 'masterVolume') soundEngine.setMasterVolume?.(this.settings.masterVolume)
+      if (key === 'sfxVolume') soundEngine.setSfxVolume?.(this.settings.sfxVolume)
+      if (key === 'bgmVolume') soundEngine.setBgmVolume?.(this.settings.bgmVolume)
+      this._saveState()
+      return
     } else {
       this.settings[key] = Boolean(value)
       if (key === 'sfx') soundEngine.setSfxEnabled(this.settings.sfx)
@@ -8165,6 +8231,103 @@ export class GameEngine {
     this._saveState()
   }
 
+  updateKeybind(action, rawKey) {
+    if (!(action in DEFAULT_KEYBINDS)) return false
+    const nk = normalizeKeybindKey(rawKey)
+    if (!nk) return false
+    const kb = { ...DEFAULT_KEYBINDS, ...(this.settings.keybinds || {}) }
+    const prevKey = kb[action]
+    if (prevKey === nk) return true
+    for (const [other, val] of Object.entries(kb)) {
+      if (other !== action && val === nk) {
+        kb[other] = prevKey
+      }
+    }
+    kb[action] = nk
+    this.settings.keybinds = kb
+    soundEngine.playUiClick()
+    this._saveState()
+    return true
+  }
+
+  resetKeybinds() {
+    this.settings.keybinds = { ...DEFAULT_KEYBINDS }
+    soundEngine.playUiClick()
+    this._notify('按鍵綁定已還原為預設值', '#72ebff')
+    this._saveState()
+    return true
+  }
+
+  setMoveVector(dx, dy) {
+    const x = Number.isFinite(dx) ? clamp(dx, -1, 1) : 0
+    const y = Number.isFinite(dy) ? clamp(dy, -1, 1) : 0
+    const mag = Math.hypot(x, y)
+    if (mag > 1) {
+      this._analogMove = { x: x / mag, y: y / mag }
+    } else if (mag < 0.08) {
+      this._analogMove = { x: 0, y: 0 }
+    } else {
+      this._analogMove = { x, y }
+    }
+  }
+
+  setHeroName(rawName) {
+    const cleaned = String(rawName || '').trim().slice(0, 16)
+    if (!cleaned) return false
+    this.heroName = cleaned
+    soundEngine.playUiClick()
+    this._notify(`角色名稱已更新為「${cleaned}」`, '#72ebff')
+    this._saveState()
+    return true
+  }
+
+  completeIntro(heroName = null) {
+    soundEngine.unlock()
+    if (heroName && String(heroName).trim()) {
+      this.heroName = String(heroName).trim().slice(0, 16)
+    }
+    this.onboarding.introSeen = true
+    this._saveState()
+    return true
+  }
+
+  dismissOnboarding() {
+    this.onboarding.introSeen = true
+    this.onboarding.dismissed = true
+    this.onboarding.done = true
+    this._saveState()
+    return true
+  }
+
+  markVictorySeen() {
+    this.victorySeen = true
+    this._saveState()
+  }
+
+  getAchievementList() {
+    return evaluateAchievements(this)
+  }
+
+  claimAchievement(id) {
+    soundEngine.unlock()
+    const item = this.getAchievementList().find((a) => a.id === id)
+    if (!item || !item.claimable) return false
+    this.claimedAchievements[id] = true
+    const r = item.reward || {}
+    if (r.gold) this.gold += r.gold
+    if (r.crystals) this.crystals += r.crystals
+    if (r.cores) this.cores += r.cores
+    soundEngine.playBlessing()
+    const parts = []
+    if (r.gold) parts.push(`+${r.gold.toLocaleString()} 星幣`)
+    if (r.crystals) parts.push(`+${r.crystals.toLocaleString()} 星晶`)
+    if (r.cores) parts.push(`+${r.cores} 星淵核心`)
+    this._notify(`🏆 達成成就【${item.name}】：${parts.join('、')}`, item.color || '#ffd670')
+    this._pushChat('系統', `已領取成就【${item.name}】獎勵（${parts.join('、')}）。`, 'system')
+    this._saveState()
+    return true
+  }
+
   sendChat(text, channel = 'system') {
     soundEngine.unlock()
     const msg = String(text || '').trim()
@@ -8172,62 +8335,69 @@ export class GameEngine {
 
     if (msg.startsWith('/')) {
       const cmd = msg.toLowerCase().split(/\s+/)[0]
+      const devAllowed = this._isDevCommandsAllowed()
       if (cmd === '/help') {
         this._pushChat(
           '系統',
-          '可用指令：/help (指令說明)、/hub (返回據點)、/heal (恢復生命)、/chest (戰鬥中召喚秘寶箱)、/gift (補給禮包)、/mats (測試：補充素材)、/clear (清除紀錄)',
+          devAllowed
+            ? '可用指令：/help (指令說明)、/hub (返回據點)、/clear (清除紀錄)；開發指令：/heal、/chest、/gift、/mats、/runes'
+            : '可用指令：/help (指令說明)、/hub (返回據點)、/clear (清除紀錄)',
           'system'
         )
       } else if (cmd === '/hub') {
         this.returnToHub()
-      } else if (cmd === '/chest') {
-        if (this.scene !== 'combat') {
-          this._pushChat('系統', '請先進入探索區、高塔或試煉戰鬥後再召喚秘寶箱！', 'system')
-        } else {
-          this._spawnChest(this.hero.x + 8, this.hero.y, 'legendary')
-          this._pushChat('系統', '已在英雄身旁召喚一座黃金秘寶箱！', 'system')
-        }
-      } else if (cmd === '/heal') {
-        this.hero.isDead = false
-        this.hero.hp = this.hero.maxHp
-        this._gainResonance(25)
-        soundEngine.playHeal()
-        this._spawnFloatingText('系統完全恢復！', this.hero.x, this.hero.y - 5, '#71e0a0', 15, true, false)
-        this._pushChat('系統', '英雄生命值已完全恢復，共鳴 +25。', 'system')
       } else if (cmd === '/clear') {
         this.chat = []
         this._pushChat('系統', '已清除戰鬥紀錄。', 'system')
-      } else if (cmd === '/mats') {
-        const zone = this._getZone(this.activeZoneId) || EXPLORE_ZONES.find((z) => this._isZoneUnlocked(z.id) && !this.zoneProgress[z.id]?.cleared) || EXPLORE_ZONES[0]
-        this._addMaterials({ [zone.commonMaterial]: 200, [zone.rareMaterial]: 20 })
-        this._pushChat('系統', `測試補給：${MATERIALS[zone.commonMaterial].name} +200、${MATERIALS[zone.rareMaterial].name} +20。`, 'system')
-        this._saveState()
-      } else if (cmd === '/runes') {
-        const allUnlocked = DUAL_RUNE_LIST.every((r) => this.getDualRuneRank(r.id) >= 1)
-        for (const r of DUAL_RUNE_LIST) {
-          const cur = this.getDualRuneRank(r.id)
-          this.unlockedDualRunes[r.id] = allUnlocked ? Math.min(RUNE_MAX_RANK, cur + 1) : Math.max(1, cur)
+      } else if (cmd === '/chest' || cmd === '/heal' || cmd === '/mats' || cmd === '/runes' || cmd === '/gift') {
+        if (!devAllowed) {
+          this._pushChat('系統', `指令 ${cmd} 為開發測試專用，正式版已停用。`, 'system')
+          return
         }
-        this._notify(allUnlocked ? '測試補給：全部 24 顆符文階級 +1！' : '測試補給：已解鎖全部 24 顆雙槽符文（1 階）！', '#d49cff')
-        this._pushChat('系統', allUnlocked ? '測試補給：全部 24 顆雙槽符文已升階（上限 3 階）。' : '測試補給：已解鎖全部 24 顆雙槽符文（1 階）。', 'system')
-        this._saveState()
-      } else if (cmd === '/gift') {
-        this.gold += 300
-        this.crystals += 60
-        this.cores += 1
-        const tier = Math.max(1, Math.floor(this.highestTowerFloor / 2) + 1)
-        const bonusItem = generateItem(tier, Math.random() < 0.35 ? 'legendary' : 'epic', null, 0.1)
-        if (this.inventory.length < this.maxInventory) {
-          this.inventory.unshift(bonusItem)
+        if (cmd === '/chest') {
+          if (this.scene !== 'combat') {
+            this._pushChat('系統', '請先進入探索區、高塔或試煉戰鬥後再召喚秘寶箱！', 'system')
+          } else {
+            this._spawnChest(this.hero.x + 8, this.hero.y, 'legendary')
+            this._pushChat('系統', '已在英雄身旁召喚一座黃金秘寶箱！', 'system')
+          }
+        } else if (cmd === '/heal') {
+          if (this.hero.isDead && this.stageModeId === 'zone_boss') {
+            this._pushChat('系統', '區域討伐戰陣亡後無法以指令復活。', 'system')
+            return
+          }
+          this.hero.isDead = false
+          this.hero.hp = this.hero.maxHp
+          this._gainResonance(25)
+          soundEngine.playHeal()
+          this._spawnFloatingText('系統完全恢復！', this.hero.x, this.hero.y - 5, '#71e0a0', 15, true, false)
+          this._pushChat('系統', '英雄生命值已完全恢復，共鳴 +25。', 'system')
+        } else if (cmd === '/mats') {
+          const zone = this._getZone(this.activeZoneId) || EXPLORE_ZONES.find((z) => this._isZoneUnlocked(z.id) && !this.zoneProgress[z.id]?.cleared) || EXPLORE_ZONES[0]
+          this._addMaterials({ [zone.commonMaterial]: 200, [zone.rareMaterial]: 20 })
+          this._pushChat('系統', `測試補給：${MATERIALS[zone.commonMaterial].name} +200、${MATERIALS[zone.rareMaterial].name} +20。`, 'system')
+          this._saveState()
+        } else if (cmd === '/runes') {
+          const allUnlocked = DUAL_RUNE_LIST.every((r) => this.getDualRuneRank(r.id) >= 1)
+          for (const r of DUAL_RUNE_LIST) {
+            const cur = this.getDualRuneRank(r.id)
+            this.unlockedDualRunes[r.id] = allUnlocked ? Math.min(RUNE_MAX_RANK, cur + 1) : Math.max(1, cur)
+          }
+          this._notify(allUnlocked ? '測試補給：全部 24 顆符文階級 +1！' : '測試補給：已解鎖全部 24 顆雙槽符文（1 階）！', '#d49cff')
+          this._pushChat('系統', allUnlocked ? '測試補給：全部 24 顆雙槽符文已升階（上限 3 階）。' : '測試補給：已解鎖全部 24 顆雙槽符文（1 階）。', 'system')
+          this._saveState()
+        } else if (cmd === '/gift') {
+          this.gold += 300
+          this.crystals += 60
+          this.cores += 1
+          const tier = this._getProgressDropTier()
+          const bonusItem = generateItem(tier, Math.random() < 0.35 ? 'legendary' : 'epic', null, 0.1)
+          this._storeItemOrSalvage(bonusItem, { protectRare: true })
           soundEngine.playLoot(bonusItem.rarity)
           this._notify(`補給禮包：+300G、+60 星晶、+1 核心與 [${bonusItem.name}]！`, '#ffd870')
           this._pushChat('系統', `已發放據點補給：+300 星幣、+60 星晶、+1 星淵核心與 ${bonusItem.name}！`, 'system')
-        } else {
-          this.gold += this._getItemSellGold(bonusItem)
-          soundEngine.playCoin()
-          this._notify('背包已滿！補給裝備已自動轉化為星幣', '#ffd870')
+          this._saveState()
         }
-        this._saveState()
       } else {
         this._pushChat('系統', `未知指令：${cmd}，輸入 /help 查看說明。`, 'system')
       }
@@ -8241,8 +8411,8 @@ export class GameEngine {
   revive() {
     soundEngine.unlock()
     if (!this.hero.isDead) return
-    if (this.stageModeId === 'zone_boss') {
-      this._notify('討伐戰無法復活，請撤回據點整備後再次挑戰', '#ff7a95')
+    if (this.stageModeId !== 'explore') {
+      this._notify('手動挑戰模式無法原地復活，請重新挑戰或返回據點整備', '#ff7a95')
       return
     }
     this.hero.isDead = false
@@ -8277,6 +8447,21 @@ export class GameEngine {
   update(rawDt) {
     const dtReal = clamp(rawDt || 0, 0, 0.08)
     if (dtReal <= 0) return
+
+    this._inTick = true
+    this._tickStatsCache = null
+    try {
+      this._updateTick(dtReal)
+    } finally {
+      this._inTick = false
+      this._tickStatsCache = null
+    }
+  }
+
+  _updateTick(dtReal) {
+    if (this._cameraZoomPulse > 0) {
+      this._cameraZoomPulse = Math.max(0, this._cameraZoomPulse - dtReal * 2.4)
+    }
 
     if (this.timeScale < 1.0) {
       this.timeScale = Math.min(1.0, this.timeScale + dtReal * 1.75)
@@ -8496,11 +8681,17 @@ export class GameEngine {
     let vy = 0
     const kx = (this.keys.d || this.keys.arrowright ? 1 : 0) - (this.keys.a || this.keys.arrowleft ? 1 : 0)
     const ky = (this.keys.s || this.keys.arrowdown ? 1 : 0) - (this.keys.w || this.keys.arrowup ? 1 : 0)
+    const ax = this._analogMove?.x || 0
+    const ay = this._analogMove?.y || 0
 
     if (kx !== 0 || ky !== 0) {
       const len = Math.hypot(kx, ky)
       vx = (kx / len) * baseSpeed
       vy = (ky / len) * baseSpeed
+      this.moveMarker = null
+    } else if (ax !== 0 || ay !== 0) {
+      vx = ax * baseSpeed
+      vy = ay * baseSpeed
       this.moveMarker = null
     } else if (this.moveMarker) {
       this.moveMarker.life -= dt
@@ -8727,7 +8918,7 @@ export class GameEngine {
     this._updateManualTech(dt)
 
     if (this.hero.isDead) {
-      if (this.stageModeId === 'zone_boss') return
+      if (this.stageModeId !== 'explore') return
       this._reviveTimer -= dt
       if (this._reviveTimer <= 0) {
         this.revive()
@@ -8757,12 +8948,19 @@ export class GameEngine {
 
     const kx = (this.keys.d || this.keys.arrowright ? 1 : 0) - (this.keys.a || this.keys.arrowleft ? 1 : 0)
     const ky = (this.keys.s || this.keys.arrowdown ? 1 : 0) - (this.keys.w || this.keys.arrowup ? 1 : 0)
+    const ax = this._analogMove?.x || 0
+    const ay = this._analogMove?.y || 0
 
     if (kx !== 0 || ky !== 0) {
       const len = Math.hypot(kx, ky)
       vx = (kx / len) * baseSpeed
       vy = (ky / len) * baseSpeed
       manualMove = true
+    } else if (ax !== 0 || ay !== 0) {
+      vx = ax * baseSpeed
+      vy = ay * baseSpeed
+      manualMove = true
+      this.moveMarker = null
     } else if (this.moveMarker) {
       this.moveMarker.life -= dt
       const dx = this.moveMarker.x - this.hero.x
@@ -9435,10 +9633,20 @@ export class GameEngine {
         mob.vy = 0
       }
 
-      if (mob.affix === 'vortex' || mob.affix === 'storm') {
+      if (mob.affix === 'vortex' || mob.affix === 'storm' || mob.affix === 'shielded') {
         mob._affixTimer -= dt
         if (mob._affixTimer <= 0) {
-          if (mob.affix === 'vortex' && d <= 26) {
+          if (mob.affix === 'shielded') {
+            mob._affixTimer = 8.0
+            if (mob.wardShield <= 0) {
+              const amt = Math.max(1, Math.round(mob.maxHp * 0.28))
+              mob.wardShield = amt
+              mob.wardShieldMax = Math.max(mob.wardShieldMax || 0, amt)
+              mob.wardShieldTimer = 6.5
+              this._spawnVfx({ type: 'shield', x: mob.x, y: mob.y, radius: mob.radius * 2.2, color: '#8ef5ff', duration: 0.45 })
+              this._spawnFloatingText('🛡護盾再生', mob.x, mob.y - mob.radius - 3, '#8ef5ff', 12, false, false, 'status')
+            }
+          } else if (mob.affix === 'vortex' && d <= 26) {
             mob._affixTimer = 4.8
             this._vortexPull = { x: mob.x, y: mob.y, timer: 0.65, strength: 10 }
             this._spawnVfx({ type: 'ring', x: mob.x, y: mob.y, radius: 14, color: '#c07dff', duration: 0.45 })
@@ -9733,6 +9941,9 @@ export class GameEngine {
       else if (name === 'homingOrbs') w = d > 14 ? 1.4 : 0.8
       else if (name === 'spiralBarrage') w = boss.phase === 2 ? 1.5 : 0.9
       else if (name === 'vortexBurst') w = d < 18 ? 1.6 : 0.6
+      else if (name === 'orbitalSweep') w = d > 15 ? 1.5 : 0.9
+      else if (name === 'coreOverload') w = hpPct < 0.75 ? 1.3 : 0.5
+      else if (name === 'turretBarrage') w = boss.phase === 2 ? 1.4 : 1.0
       if (name === boss._lastPattern) w *= 0.25
       return w
     }
@@ -9799,6 +10010,37 @@ export class GameEngine {
           _life: 3.8,
         })
       }
+    } else if (patternName === 'turretBarrage') {
+      boss.attackAnim = 0.6
+      boss.attackDuration = 0.6
+      const pods = boss.phase === 2 ? 4 : 3
+      for (let p = 0; p < pods; p++) {
+        const podAng = (p / pods) * Math.PI * 2 + this.time * 0.7
+        const px = clamp(boss.x + Math.cos(podAng) * 15, WORLD_BOUNDS.minX + 4, WORLD_BOUNDS.maxX - 4)
+        const py = clamp(boss.y + Math.sin(podAng) * 12, WORLD_BOUNDS.minY + 4, WORLD_BOUNDS.maxY - 4)
+        this._spawnVfx({ type: 'ring', x: px, y: py, radius: 5.5, color: '#56e8a6', duration: 0.55 })
+        const aim = Math.atan2(this.hero.y - py, this.hero.x - px)
+        for (const offset of [-0.26, 0.26]) {
+          const a = aim + offset
+          const spd = 15.5
+          this.projectiles.push({
+            id: nextId('proj'),
+            x: px,
+            y: py,
+            prevX: px,
+            prevY: py,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd,
+            color: '#56e8a6',
+            size: 2.3,
+            friendly: false,
+            trail: [],
+            _dmg: boss._baseAtk * 0.55,
+            _life: 3.2,
+          })
+        }
+      }
+      soundEngine.playLightning()
     }
   }
 
@@ -9952,6 +10194,77 @@ export class GameEngine {
         _kind: 'vortexBurst',
       })
       this._spawnFloatingText('⚠ 引力吞噬！快閃現逃離！', boss.x, boss.y - 6, '#d58aff', 15, true, true)
+    } else if (patternName === 'orbitalSweep') {
+      // Flagship signature 1: twin flanking orbital beams + central focus beam in phase 2
+      const ang = Math.atan2(this.hero.y - boss.y, this.hero.x - boss.x)
+      const len = 56
+      const dur = boss.phase === 2 ? 1.25 : 1.45
+      const offsets = boss.phase === 2 ? [-0.36, 0, 0.36] : [-0.32, 0.32]
+      for (const off of offsets) {
+        const a = ang + off
+        this.telegraphs.push({
+          id: nextId('tel'),
+          shape: 'line',
+          x: boss.x,
+          y: boss.y,
+          x2: boss.x + Math.cos(a) * len,
+          y2: boss.y + Math.sin(a) * len,
+          angle: a,
+          length: len,
+          radius: len,
+          width: 5.2,
+          elapsed: 0,
+          duration: dur,
+          color: '#56e8a6',
+          ownerId: boss.id,
+          _dmg: boss._baseAtk * 1.35,
+          _kind: 'orbitalSweep',
+        })
+      }
+      this._spawnFloatingText('⚠ 軌道雙光束鎖定！', boss.x, boss.y - 7, '#56e8a6', 15, true, true)
+    } else if (patternName === 'coreOverload') {
+      // Flagship signature 2: safe pocket overload
+      const ang = Math.random() * Math.PI * 2
+      const sx = clamp(this.hero.x + Math.cos(ang) * 14, WORLD_BOUNDS.minX + 12, WORLD_BOUNDS.maxX - 12)
+      const sy = clamp(this.hero.y + Math.sin(ang) * 12, WORLD_BOUNDS.minY + 12, WORLD_BOUNDS.maxY - 12)
+      const dur = boss.phase === 2 ? 1.9 : 2.2
+      boss.windupTimer = dur
+      boss.windupDuration = dur
+      this.telegraphs.push({
+        id: nextId('tel'),
+        shape: 'safezone',
+        x: sx,
+        y: sy,
+        radius: 10.0,
+        elapsed: 0,
+        duration: dur,
+        color: '#56e8a6',
+        ownerId: boss.id,
+        _dmg: boss._baseAtk * 1.75,
+        _kind: 'coreOverload',
+      })
+      this._spawnFloatingText('⚠ 星核超載！快進翡翠安全區！', sx, sy - 6, '#56e8a6', 16, true, true)
+    } else if (patternName === 'turretBarrage') {
+      // Flagship signature 3: deploy orbital turret nodes that unleash coordinated volleys
+      const charge = boss.phase === 2 ? 0.65 : 0.8
+      boss.windupTimer = charge
+      boss.windupDuration = charge
+      this.telegraphs.push({
+        id: nextId('tel'),
+        shape: 'circle',
+        x: boss.x,
+        y: boss.y,
+        radius: boss.radius + 5.5,
+        elapsed: 0,
+        duration: charge,
+        color: '#ffd670',
+        ownerId: boss.id,
+        noDamage: true,
+        _dmg: 0,
+        _kind: 'volley',
+        _volley: 'turretBarrage',
+      })
+      this._spawnFloatingText('⚠ 艦載炮陣展開！', boss.x, boss.y - 7, '#ffd670', 15, true, true)
     }
   }
 
@@ -10356,12 +10669,21 @@ export class GameEngine {
           }
         }
       } else if (this.stageModeId === 'survival') {
+        if (this._trialFailPending || this.hero.isDead) {
+          this._failTrial('survival')
+          return
+        }
         this.stageTimer = Math.max(0, this.stageTimer - dt)
         this._survivalSpawnTimer -= dt
-        const trialTier = Math.max(1, this.highestTowerFloor + 1)
+        const trialTier = this._getTrialTier()
         if (this.stageTimer > 0 && aliveCount < 7 && this._survivalSpawnTimer <= 0) {
           this._survivalSpawnTimer = 0.85
-          const pool = ['crawler', 'crawler', 'hound', 'hound', 'guardian']
+          const pool =
+            trialTier >= 10
+              ? ['hound', 'guardian', 'archer', 'warden', 'bomber', 'sniper', 'charger']
+              : trialTier >= 5
+                ? ['crawler', 'hound', 'guardian', 'archer', 'bomber', 'charger']
+                : ['crawler', 'crawler', 'hound', 'archer', 'guardian']
           const need = Math.min(3, 7 - aliveCount)
           for (let i = 0; i < need; i++) {
             const k = pool[Math.floor(Math.random() * pool.length)]
@@ -10399,6 +10721,10 @@ export class GameEngine {
           this._saveState()
         }
       } else if (this.stageModeId === 'treasure') {
+        if (this._trialFailPending || this.hero.isDead) {
+          this._failTrial('treasure')
+          return
+        }
         this.stageTimer = Math.max(0, this.stageTimer - dt)
         const aliveImps = aliveMobs.filter((m) => m.kind === 'treasure_imp').length
         const unopenedChests = this.chests.length
@@ -10430,10 +10756,14 @@ export class GameEngine {
           this._saveState()
         }
       } else if (this.stageModeId === 'boss_rush') {
+        if (this._trialFailPending || this.hero.isDead) {
+          this._failTrial('boss_rush')
+          return
+        }
         this.stageTimer = Math.max(0, this.stageTimer - dt)
         const bossAlive = aliveMobs.some((m) => m.kind === 'boss')
         if (!bossAlive && aliveCount === 0) {
-          const trialTier = Math.max(1, this.highestTowerFloor + 1)
+          const trialTier = this._getTrialTier()
           const bonusGold = 4000 + trialTier * 500
           const bonusCrystals = 500 + trialTier * 100
           const coreReward = 2
@@ -10441,15 +10771,11 @@ export class GameEngine {
           this.crystals += bonusCrystals
           this.cores += coreReward
 
-          // Guaranteed Legendary/Mythic drop directly on victory
-          const dropTier = Math.max(1, Math.floor(trialTier / 2) + 1)
+          // Guaranteed Legendary/Mythic drop directly on victory (protected from silent salvage/sell)
+          const dropTier = this._getProgressDropTier()
           const rarity = Math.random() < 0.35 ? 'mythic' : 'legendary'
           const trophyItem = generateItem(dropTier, rarity, null, 0.2, null)
-          if (this.inventory.length < this.maxInventory) {
-            this.inventory.unshift(trophyItem)
-          } else {
-            this.gold += this._getItemSellGold(trophyItem)
-          }
+          this._storeItemOrSalvage(trophyItem, { protectRare: true })
 
           this.waveState = 'cleared'
           this.telegraphs = []
@@ -10664,6 +10990,7 @@ export class GameEngine {
       combatElixirs: [...this.combatElixirs],
       shopPurchases: { ...this.shopPurchases },
       enhancePity: { ...this.enhancePity },
+      mythicCraftPity: this.mythicCraftPity || 0,
       enhanceInfo,
       reforgeCosts,
       craftCosts: {
@@ -10845,7 +11172,7 @@ export class GameEngine {
       guildBuffLevels: { ...this.guildBuffLevels },
       quests: this.quests.map((q) => ({ ...q })),
       chat: [...this.chat],
-      settings: { ...this.settings },
+      settings: { ...this.settings, keybinds: { ...DEFAULT_KEYBINDS, ...(this.settings.keybinds || {}) } },
       notifications: this.notifications.map(({ id, text, color, time }) => ({ id, text, color, time })),
       // v4
       materials: { ...this.materials },
@@ -10891,6 +11218,18 @@ export class GameEngine {
       // v5
       lootFeed: this.lootFeed.map(({ id, text, color, rarity, kind, ttl }) => ({ id, text, color, rarity, kind, ttl: Number(ttl.toFixed(1)) })),
       nextGoal: this._getNextGoal(stats.cp),
+      // v7.2 polish: custom name, cache revisions, onboarding, achievements & bestiary
+      heroName: this.heroName || '星界行者',
+      bagRev: this._bagRev || 0,
+      gearRev: this._gearRev || 0,
+      onboarding: {
+        ...this.onboarding,
+        kills: this.statsTotals?.totalKills || 0,
+        allCleared: EXPLORE_ZONES.every((z) => this.zoneProgress[z.id]?.cleared),
+      },
+      achievementsClaimable: this.getAchievementList().filter((a) => a.claimable).length,
+      victorySeen: Boolean(this.victorySeen),
+      bestiary: { ...(this.bestiary || {}) },
     }
   }
 }

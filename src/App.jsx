@@ -3,7 +3,10 @@ import { createPortal } from 'react-dom'
 import { GameEngine } from './game/engine.js'
 import PixiArena from './game/PixiArena.jsx'
 import {
+  ACHIEVEMENTS,
+  BESTIARY_ENTRIES,
   BLESSINGS,
+  DEFAULT_KEYBINDS,
   EXPLORE_ZONES,
   EXTRA_SKILLS,
   GEAR_SETS,
@@ -14,7 +17,9 @@ import {
   SHOP_ITEMS,
   STAGE_MODES,
   TRIAL_MODES,
+  formatKeybindLabel,
   getSetResonanceTier,
+  normalizeKeybindKey,
 } from './game/constants.js'
 import SystemModal from './components/SystemModal.jsx'
 import {
@@ -28,6 +33,7 @@ import {
   isZoneUnlocked,
 } from './components/AfkUI.jsx'
 import { CollapsedLeftRail, LootFeed, NextGoalBar } from './components/CombatUI.jsx'
+import { IntroTitleOverlay, MobileQuickBar, OnboardingBar, TouchJoystick } from './components/OnboardingUI.jsx'
 import { claimTabLock, releaseTabLock } from './game/save.js'
 import { BossAffinityChips, StatusChips, StatusGlossary, StatusTag, getBossAffinity } from './components/StatusUI.jsx'
 import { MatIcon, MenuPanelIcon, SetIcon, SkillIcon } from './components/GameIcon.jsx'
@@ -105,12 +111,12 @@ const TARGET_SPRITE_MAP = {
   archer: `${SPRITE_BASE}archer.png`,
   warden: `${SPRITE_BASE}warden.png`,
   boss: `${SPRITE_BASE}boss.png`,
-  treasure_imp: `${SPRITE_BASE}hound.png`,
-  // derived art (scripts/make_mob_art.py)
-  bomber: `${SPRITE_BASE}derived/bomber.webp`,
-  charger: `${SPRITE_BASE}derived/charger.webp`,
-  sniper: `${SPRITE_BASE}derived/sniper.webp`,
-  spore_nest: `${SPRITE_BASE}derived/spore_nest.webp`,
+  treasure_imp: `${SPRITE_BASE}treasure_imp.png`,
+  turret: `${SPRITE_BASE}sentinel.png`,
+  bomber: `${SPRITE_BASE}bomber.png`,
+  charger: `${SPRITE_BASE}charger.png`,
+  sniper: `${SPRITE_BASE}sniper.png`,
+  spore_nest: `${SPRITE_BASE}spore_nest.png`,
 }
 
 const CHANNEL_TAG_MAP = {
@@ -386,25 +392,22 @@ export default function App() {
     setHud(engine.getHudSnapshot())
   }, [engine])
 
-  // ~15 Hz HUD snapshot polling
+  // Smooth rAF HUD sync while holding a chargeable skill; pause 15Hz polling while charging to avoid double ticks
+  const isCharging = Boolean(hud.charge)
   useEffect(() => {
+    if (isCharging) {
+      let rafId = 0
+      const tick = () => {
+        setHud(engine.getHudSnapshot())
+        rafId = requestAnimationFrame(tick)
+      }
+      rafId = requestAnimationFrame(tick)
+      return () => cancelAnimationFrame(rafId)
+    }
     const timer = setInterval(() => {
       setHud(engine.getHudSnapshot())
     }, 66)
     return () => clearInterval(timer)
-  }, [engine])
-
-  // Smooth rAF HUD sync while holding a chargeable skill
-  const isCharging = Boolean(hud.charge)
-  useEffect(() => {
-    if (!isCharging) return undefined
-    let rafId = 0
-    const tick = () => {
-      setHud(engine.getHudSnapshot())
-      rafId = requestAnimationFrame(tick)
-    }
-    rafId = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(rafId)
   }, [engine, isCharging])
 
   // Tab lock: claim on start, heartbeat every 4 s; losing it stops saving in this tab for good
@@ -494,37 +497,47 @@ export default function App() {
         return
       }
 
-      if (['1', '2', '3', '4', '5'].includes(lower)) {
-        if (event.repeat) return
-        if (typeof engine.beginSkillInput === 'function') {
-          engine.beginSkillInput(lower)
-        } else {
-          engine.castSkill(lower)
+      const kb = engine.settings?.keybinds || DEFAULT_KEYBINDS
+      const normKey = normalizeKeybindKey(event.code === 'Space' ? ' ' : event.key)
+      if (!normKey) return
+
+      for (let i = 1; i <= 5; i += 1) {
+        if (normKey === kb[`skill${i}`]) {
+          if (event.repeat) return
+          if (normKey === ' ' || normKey === 'Tab') event.preventDefault()
+          const slotStr = String(i)
+          if (typeof engine.beginSkillInput === 'function') {
+            engine.beginSkillInput(slotStr)
+          } else {
+            engine.castSkill(slotStr)
+          }
+          syncHud()
+          return
         }
-        syncHud()
-        return
       }
 
-      if (event.code === 'Space' || event.key === ' ') {
+      if (normKey === kb.dash) {
         event.preventDefault()
         engine.dash()
         syncHud()
         return
       }
 
-      if (lower === 'r') {
+      if (normKey === kb.ult) {
+        if (normKey === ' ' || normKey === 'Tab') event.preventDefault()
         engine.castUltimate()
         syncHud()
         return
       }
 
-      if (lower === 't') {
+      if (normKey === kb.auto) {
+        if (normKey === ' ' || normKey === 'Tab') event.preventDefault()
         engine.toggleAuto()
         syncHud()
         return
       }
 
-      if (event.key === 'Tab') {
+      if (normKey === kb.target) {
         event.preventDefault()
         engine.cycleTarget()
         syncHud()
@@ -537,9 +550,15 @@ export default function App() {
         engine.setKey(lower, false)
         return
       }
-      if (['1', '2', '3', '4', '5'].includes(lower)) {
-        engine.releaseSkillInput?.(lower)
-        syncHud()
+      const kb = engine.settings?.keybinds || DEFAULT_KEYBINDS
+      const normKey = normalizeKeybindKey(event.code === 'Space' ? ' ' : event.key)
+      if (!normKey) return
+      for (let i = 1; i <= 5; i += 1) {
+        if (normKey === kb[`skill${i}`]) {
+          engine.releaseSkillInput?.(String(i))
+          syncHud()
+          return
+        }
       }
     }
 
@@ -695,6 +714,19 @@ export default function App() {
 
   const quests = hud.quests || []
   const claimableQuests = quests.filter((q) => !q.claimed && q.progress >= q.goal).length
+  const claimableTotal = claimableQuests + (hud.achievementsClaimable || 0)
+  const showIntroOverlay = Boolean(hud.onboarding && !hud.onboarding.introSeen && !hud.onboarding.done && !hud.onboarding.dismissed)
+  // Progressive disclosure: hide advanced hub tabs (素材/鍛造/商店/研究) for brand-new Lv.1 players until 5 kills or Lv.2 (or toggled on)
+  const beginnerSimplified =
+    !hud.settings?.showAllSystems &&
+    !hud.onboarding?.done &&
+    hud.level <= 1 &&
+    (hud.onboarding?.kills || 0) < 5 &&
+    !hud.zoneProgress?.frontier_obsidian?.cleared
+  const CORE_BEGINNER_TABS = new Set(['傳送門', '角色', '背包', '技能', '懸賞'])
+  const visibleSystemMenu = beginnerSimplified
+    ? SYSTEM_MENU.filter((m) => CORE_BEGINNER_TABS.has(m.id))
+    : SYSTEM_MENU
   const hpPct = Math.max(0, Math.min(100, (hud.hero.hp / Math.max(1, hud.hero.maxHp)) * 100))
   const shieldDenom = Math.max(1, hud.hero.maxShield || hud.hero.maxHp)
   const shieldPct = Math.max(0, Math.min(100, (hud.hero.shield / shieldDenom) * 100))
@@ -713,12 +745,12 @@ export default function App() {
   const showTowerFloorCleared =
     !isHub && !hud.hero.isDead && isTower && hud.waveState === 'cleared' && pendingBlessings.length === 0
   const showTrialResult =
-    !isHub && !hud.hero.isDead && isTrial && (hud.waveState === 'cleared' || hud.waveState === 'failed')
+    !isHub && isTrial && (hud.waveState === 'cleared' || hud.waveState === 'failed')
   // Zone boss: death ends the fight as failed (no revive) — one result card for win / loss
   const showZoneBossResult =
     isZoneBoss && (hud.waveState === 'cleared' || hud.waveState === 'failed' || hud.hero.isDead)
   const zoneBossFailed = isZoneBoss && (hud.waveState === 'failed' || hud.hero.isDead)
-  const showHeroDefeated = !isHub && hud.hero.isDead && !isZoneBoss
+  const showHeroDefeated = !isHub && hud.hero.isDead && !isZoneBoss && !(isTrial && hud.waveState === 'failed')
   const showFarmWidget = isExplore && !hud.hero.isDead
   const leftRailCollapsed = !isHub && !leftRailOpen
   const nextGoal = hud.nextGoal || null
@@ -797,15 +829,15 @@ export default function App() {
           <div className="brand">
             <div className="brand-mark">◈</div>
             <div>
-              <strong>VOID CHRONICLE // 據點紀元</strong>
-              <small>4.0 FARM &amp; CONQUER</small>
+              <strong>VOID CHRONICLE // 遺跡戰線</strong>
+              <small>STARFALL FRONTIER</small>
             </div>
           </div>
 
           <div
             className={`location-pill ${isHub ? 'hub' : 'combat'}`}
             style={{ '--loc-color': locationColor }}
-            title={isHub ? '安全整備據點，點擊場內 NPC 或下方設施互動' : stageMode.desc}
+            title={isHub ? '安全整備據點，點擊場內設施或右側選單互動' : stageMode.desc}
           >
             <span className="pulse-dot" />
             <b>{locationLabel}</b>
@@ -904,6 +936,19 @@ export default function App() {
         </div>
       </header>
 
+      {/* Non-intrusive 4-Step Beginner Onboarding Strip */}
+      <OnboardingBar hud={hud} engine={engine} onOpenPanel={setActivePanel} onSyncHud={syncHud} />
+
+      {/* Mobile / Narrow-Screen Quick Bar (shown <= 880px when rails collapse) */}
+      <MobileQuickBar
+        hud={hud}
+        hpPct={hpPct}
+        shieldPct={shieldPct}
+        activePanel={activePanel}
+        onOpenPanel={setActivePanel}
+        claimableTotal={claimableTotal}
+      />
+
       {/* Main 3-Column Layout */}
       <section className={`game-grid ${leftRailCollapsed ? 'left-collapsed' : ''}`}>
         {/* Left Rail (collapsible in combat) */}
@@ -935,7 +980,7 @@ export default function App() {
                 <img src={`${SPRITE_BASE}hero.png`} alt="曙光劍士" className="portrait-img" />
               </div>
               <div className="profile-identity">
-                <b>mumu</b>
+                <b>{hud.heroName || '星界行者'}</b>
                 <small>Lv.{hud.level} 曙光劍士</small>
               </div>
               <button
@@ -1153,6 +1198,30 @@ export default function App() {
                     <span>完美閃避</span>
                     <b>{hud.stats?.perfectDodges || 0} 次</b>
                   </div>
+                  <div className="kv-row">
+                    <span>閃現取消</span>
+                    <b>{hud.statsTotals?.dashCancels || 0} 次</b>
+                  </div>
+                  <div className="kv-row">
+                    <span>套裝共鳴</span>
+                    <b>
+                      {hud.setResonanceTier > 0
+                        ? SET_RESONANCE_TIERS.find((t) => t.tier === hud.setResonanceTier)?.name || `階 ${hud.setResonanceTier}`
+                        : `未覺醒 (+${hud.totalSlotEnhance || 0})`}
+                    </b>
+                  </div>
+                  <div className="kv-row">
+                    <span>成就完成</span>
+                    <b>
+                      {engine.getAchievementList().filter((a) => a.unlocked).length} / {ACHIEVEMENTS.length}
+                    </b>
+                  </div>
+                  <div className="kv-row">
+                    <span>怪物圖鑑</span>
+                    <b>
+                      {BESTIARY_ENTRIES.filter((b) => (hud.bestiary?.[b.kind] || 0) > 0).length} / {BESTIARY_ENTRIES.length}
+                    </b>
+                  </div>
                 </div>
               )}
             </div>
@@ -1344,11 +1413,19 @@ export default function App() {
               <LootFeed feed={hud.lootFeed} />
 
               {/* Top-center Boss Status Bar */}
-              {hud.bossMob && (
+              {hud.bossMob && (() => {
+                const zIdx = hud.zoneThemeIndex || 1
+                const bossThumbSrc = zIdx >= 2 && zIdx <= 4 ? `${SPRITE_BASE}derived/boss_z${zIdx}.webp` : `${SPRITE_BASE}boss.png`
+                return (
                 <div className="boss-bar-wrap">
                   <div className="boss-head">
                     <div className="boss-name-group">
-                      <img src={`${SPRITE_BASE}boss.png`} alt={hud.bossMob.name} className="boss-thumb" />
+                      <img
+                        src={bossThumbSrc}
+                        onError={(e) => { e.currentTarget.src = `${SPRITE_BASE}boss.png` }}
+                        alt={hud.bossMob.name}
+                        className="boss-thumb"
+                      />
                       <strong>
                         {hud.bossMob.name} · Lv.{hud.bossMob.level}
                       </strong>
@@ -1382,7 +1459,8 @@ export default function App() {
                   </div>
                   <StatusChips mob={hud.bossMob} className="boss-status-chips" />
                 </div>
-              )}
+                )
+              })()}
 
               {/* Center-Top Alert Banner */}
               {hud.bannerText &&
@@ -1507,11 +1585,14 @@ export default function App() {
                   </h3>
                   <p>
                     {hud.waveState === 'failed'
-                      ? '未能於限時內擊倒目標，可撤回據點強化裝備與流派後再次挑戰！'
+                      ? hud.hero.isDead
+                        ? '挑戰中星穹核心受損！請檢視下方死因提示並強化裝備後再戰。'
+                        : '未能於限時內擊倒目標，可撤回據點強化裝備與流派後再次挑戰！'
                       : clearSummary?.trophyItem
                         ? `討伐成功！獲得專屬戰利品【${clearSummary.trophyItem.name}】並已收入背包！`
                         : '已將所有試煉結算獎勵自動收入行囊與資源庫。'}
                   </p>
+                  {hud.waveState === 'failed' && hud.lastDeath && <DeathRecap death={hud.lastDeath} />}
                   <div className="result-stats-row">
                     <div>
                       <small>擊殺敵人</small>
@@ -1571,10 +1652,20 @@ export default function App() {
                   <p>
                     {zoneBossFailed
                       ? '討伐印記已消耗。回到探索區掛機補足素材、強化裝備後再來挑戰！'
-                      : clearSummary?.unlockedZoneId || clearSummary?.firstClear
-                        ? '首次討伐！已解鎖下一個探索區，頭目戰利品與保底傳說裝備已入庫。'
-                        : '頭目戰利品與保底傳說裝備已收入素材庫與背包。'}
+                      : clearSummary?.campaignCleared
+                        ? '👑 恭喜！你已擊破全 4 區頭目，制霸【遺跡戰線】全星域！終局挑戰「無盡深淵高塔」與成就圖鑑已全面開放。'
+                        : clearSummary?.unlockedZoneId || clearSummary?.firstClear
+                          ? '首次討伐！已解鎖下一個探索區，頭目戰利品與保底傳說裝備已入庫。'
+                          : '頭目戰利品與保底傳說裝備已收入素材庫與背包。'}
                   </p>
+                  {!zoneBossFailed && clearSummary?.campaignCleared && (
+                    <div className="campaign-clear-ribbon">
+                      <b>🏆 遺跡戰線 · 全區域制霸通關</b>
+                      <small>
+                        累計擊殺 {(hud.statsTotals?.totalKills || 0).toLocaleString()} · 完美閃避 {hud.statsTotals?.perfectDodges || 0} · 最高連擊 {hud.statsTotals?.maxCombo || 0} · 目前戰力 {(hud.stats?.cp || 0).toLocaleString()}
+                      </small>
+                    </div>
+                  )}
                   {zoneBossFailed && hud.lastDeath && <DeathRecap death={hud.lastDeath} />}
                   <BossAffinityChips
                     className="result-affinity"
@@ -1658,9 +1749,12 @@ export default function App() {
                   <h3>星穹核心受損</h3>
                   <p>
                     {isTower
-                      ? `於深淵高塔第 ${towerFloor} 層暫時落敗。可返航據點強化裝備，或重新挑戰本層！`
-                      : '英雄於戰鬥中暫時倒下，可立即重整戰線或返回據點進行強化整備。'}
+                      ? `於深淵高塔第 ${towerFloor} 層落敗（高塔無法原地復活）。可返航據點強化裝備，或重新挑戰本層！`
+                      : hud.lastDeath?.pullbackText
+                        ? `${hud.lastDeath.pullbackText}。4.5 秒後將自動重塑，或立即手動重戰。`
+                        : '英雄於戰鬥中暫時倒下，可立即重整戰線或返回據點進行強化整備。'}
                   </p>
+                  {hud.lastDeath && <DeathRecap death={hud.lastDeath} />}
                   <div className="result-actions-stack">
                     <button
                       type="button"
@@ -1814,8 +1908,13 @@ export default function App() {
 
               {/* Bottom-center Sleek Control Legend */}
               <div className="control-legend">
-                WASD 移動 · SPACE 完美閃避 · 1-5 技能 · R 終極 · TAB 切目標{isExplore ? ' · T 掛機' : ''}
+                {(() => {
+                  const kb = hud.settings?.keybinds || DEFAULT_KEYBINDS
+                  const sKeys = [1, 2, 3, 4, 5].map((n) => formatKeybindLabel(kb[`skill${n}`])).join('/')
+                  return `WASD 移動 · ${formatKeybindLabel(kb.dash)} 閃避 · ${sKeys} 技能 · ${formatKeybindLabel(kb.ult)} 終極 · ${formatKeybindLabel(kb.target)} 切目標${isExplore ? ` · ${formatKeybindLabel(kb.auto)} 掛機` : ''}`
+                })()}
               </div>
+              <TouchJoystick engine={engine} visible={!isHub && !hud.hero?.isDead && !activePanel} />
             </>
           )}
 
@@ -1838,9 +1937,9 @@ export default function App() {
 
         {/* Right Rail */}
         <aside className="right-rail">
-          {/* 8 System Menu Buttons (2×4 Grid) */}
-          <section className="panel menu-icons menu-grid-8 menu-grid-9">
-            {SYSTEM_MENU.map((item) => {
+          {/* System Menu Grid (progressive disclosure for brand-new Lv.1 players) */}
+          <section className={`panel menu-icons menu-grid-8 menu-grid-9 ${beginnerSimplified ? 'simplified' : ''}`}>
+            {visibleSystemMenu.map((item) => {
               let badge = null
               let badgeClass = ''
               if (item.id === '技能' && hud.skillPoints > 0) {
@@ -1851,8 +1950,8 @@ export default function App() {
                 badge = `${(hud.inventory || []).length}/${maxInventory}`
                 badgeClass = (hud.inventory || []).length >= maxInventory * 0.85 ? 'warn' : 'muted'
               }
-              if (item.id === '懸賞' && claimableQuests > 0) {
-                badge = claimableQuests
+              if (item.id === '懸賞' && claimableTotal > 0) {
+                badge = claimableTotal
                 badgeClass = 'emerald'
               }
 
@@ -1874,6 +1973,20 @@ export default function App() {
                 </button>
               )
             })}
+            {beginnerSimplified && (
+              <button
+                type="button"
+                className="menu-icon-btn expand-all-btn"
+                title="展開鍛造、商店、素材、研究等進階系統（達 Lv.2 或 5 殺亦會自動展開）"
+                onClick={() => {
+                  engine.updateSetting?.('showAllSystems', true)
+                  syncHud()
+                }}
+              >
+                <span className="menu-icon-glyph">⋯</span>
+                <small>進階 +4</small>
+              </button>
+            )}
           </section>
 
           {/* Active Gear Set Resonance + Elixirs / Blessings / Combat Buffs */}
@@ -2207,7 +2320,7 @@ export default function App() {
                 syncHud()
               }}
             >
-              <span className="skill-key">SPACE</span>
+              <span className="skill-key">{formatKeybindLabel((hud.settings?.keybinds || DEFAULT_KEYBINDS).dash)}</span>
               {hud.canCancel && <span className="skill-cancel-badge">取消</span>}
               <span className="skill-glyph">
                 <SkillIcon skill={{ id: 'dash', icon: EXTRA_SKILLS.dash.icon }} />
@@ -2238,7 +2351,7 @@ export default function App() {
                     if (isHub) setActivePanel('技能')
                   }}
                 >
-                  <span className="skill-key">{key}</span>
+                  <span className="skill-key">{formatKeybindLabel((hud.settings?.keybinds || DEFAULT_KEYBINDS)[`skill${key}`])}</span>
                   <span className="skill-glyph">＋</span>
                 </button>
               )
@@ -2307,7 +2420,7 @@ export default function App() {
                   }
                 }}
               >
-                <span className="skill-key">{key}</span>
+                <span className="skill-key">{formatKeybindLabel((hud.settings?.keybinds || DEFAULT_KEYBINDS)[`skill${key}`])}</span>
                 {hasDual ? (
                   <span className="skill-rune-dots" aria-hidden="true">
                     {dual.form && (
@@ -2419,7 +2532,7 @@ export default function App() {
               }
             }}
           >
-            <span className="ult-hotkey">R</span>
+            <span className="ult-hotkey">{formatKeybindLabel((hud.settings?.keybinds || DEFAULT_KEYBINDS).ult)}</span>
             <div className="ult-orb-inner">
               <span>
                 <SkillIcon skill={{ id: 'ult', icon: EXTRA_SKILLS.ult.icon }} />
@@ -2430,7 +2543,7 @@ export default function App() {
               <strong>
                 {EXTRA_SKILLS.ult.name} (Lv.{ultLevel})
               </strong>
-              <span>終極共鳴技能 · 需 100% 共鳴</span>
+              <span>終極共鳴技能 · 需 {ultCost}% 共鳴</span>
               <p>{EXTRA_SKILLS.ult.desc}</p>
             </div>
           </button>
@@ -2458,8 +2571,8 @@ export default function App() {
           >
             <header className="system-panel-head">
               <div>
-                <small>VOID CHRONICLE 4.0 // GUIDE</small>
-                <h2>據點紀元 4.0 攻略指南</h2>
+                <small>VOID CHRONICLE // GUIDE</small>
+                <h2>遺跡戰線 攻略指南</h2>
               </div>
               <button
                 type="button"
@@ -2537,6 +2650,17 @@ export default function App() {
           canResume={Boolean(hud.canResumeAfk) && isHub}
           onClaim={() => handleClaimOffline(false)}
           onClaimResume={() => handleClaimOffline(true)}
+        />
+      )}
+
+      {/* First-Visit Title Screen (fresh saves only) */}
+      {showIntroOverlay && (
+        <IntroTitleOverlay
+          defaultName={hud.heroName || '星界行者'}
+          onStart={(name) => {
+            engine.completeIntro?.(name)
+            syncHud()
+          }}
         />
       )}
     </main>

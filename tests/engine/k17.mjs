@@ -188,5 +188,26 @@ function explore(wave = 1) {
   assert(e._computeStats().cp === back.cp, 'switching to loose gives its previewed CP')
 }
 
+// ---------------------------------------------------------------- auto-spend skill points
+{
+  store.clear()
+  const e = new GameEngine()
+  e.skillPoints = 12
+  const equipped = e.loadout.filter(Boolean)
+  const res = e.autoSpendSkillPoints()
+  assert(res.spent === 12 && e.skillPoints === 0, 'every skill point is spent')
+  const lv = equipped.map((id) => e.skillLevels[id] || 1)
+  assert(Math.max(...lv) - Math.min(...lv) <= 1, `levels stay even across the loadout (${lv.join('/')})`)
+  assert(Object.keys(e.skillLevels).every((id) => equipped.includes(id) || (e.skillLevels[id] || 1) === 1), 'only equipped skills are raised')
+  e.skillPoints = 40
+  e.autoSpendSkillPoints()
+  const lv2 = equipped.map((id) => e.skillLevels[id] || 1)
+  assert(lv2.every((l) => l >= 5), 'every equipped skill reaches the Lv.5 cooldown breakpoint first')
+  assert(lv2.every((l) => l <= 10), 'never past Lv.10')
+  e.skillPoints = 500
+  e.autoSpendSkillPoints()
+  assert(equipped.every((id) => e.skillLevels[id] === 10) && e.skillPoints > 0, 'stops at max level and keeps leftover points')
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : 'all passed'} (${passed} passed)`)
 if (failed) process.exit(1)

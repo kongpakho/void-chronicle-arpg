@@ -147,7 +147,7 @@ function dummy(e, kind, x, y) {
   const impHp = imp.hp
   const eliteHp = elite.hp
   e._hazardTimer = 999
-  run(e, H.frontier_azure.windup + 0.05)
+  run(e, H.frontier_azure.windup + 0.25)
   assert(e.hero.hp + e.hero.shield < hp0, 'standing on the fault line hurts the hero')
   assert(onHp - on.hp === Math.round(on.maxHp * H.frontier_azure.mobPct), 'mobs on the line lose 25% max HP')
   assert(off.hp === offHp, 'mobs off the line are untouched')

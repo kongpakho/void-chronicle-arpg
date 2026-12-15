@@ -17,7 +17,8 @@ import CpAnalysis from './CpAnalysis.jsx'
 import LoadoutPicker from './LoadoutPicker.jsx'
 import { getHeroLook } from '../game/items.js'
 import SkillsPanel from './SkillsPanel.jsx'
-import SaveManager from './SaveManager.jsx'
+import SettingsPanel from './SettingsPanel.jsx'
+import BountyArchivePanel from './BountyArchivePanel.jsx'
 import {
   BLESSINGS,
   EQUIP_SLOTS,
@@ -50,22 +51,6 @@ const MODAL_GROUPS = [
 function findModalGroup(tab) {
   return MODAL_GROUPS.find((g) => g.tabs.includes(tab)) || null
 }
-
-const SETTING_ITEMS = [
-  { key: 'effects', label: '畫面特效' },
-  { key: 'numbers', label: '戰鬥跳字' },
-  { key: 'pickup', label: '自動撿取戰利品' },
-  { key: 'sfx', label: '戰鬥音效 (SFX)' },
-  { key: 'bgm', label: '背景音樂 (BGM)' },
-  { key: 'shake', label: '螢幕震動回饋' },
-  { key: 'cinematic', label: '電影級光影（泛光、調色、霧氣；較耗效能）' },
-]
-
-const AUTO_SELL_OPTIONS = [
-  { value: 'off', label: '關閉' },
-  { value: 'common', label: '自動售出普通(白)' },
-  { value: 'rare', label: '自動售出精良(藍)以下' },
-]
 
 const REFORGEABLE_RARITIES = new Set(['epic', 'legendary', 'mythic'])
 const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic']
@@ -226,11 +211,12 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   const [craftSetId, setCraftSetId] = useState('random')
   const [lastCrafted, setLastCrafted] = useState(null)
 
-  // Settings confirm reset
-  const [confirmReset, setConfirmReset] = useState(false)
+  // Hero inline rename state
+  const [editingName, setEditingName] = useState(false)
+  const [nameDraft, setNameDraft] = useState('')
 
   useEffect(() => {
-    setConfirmReset(false)
+    setEditingName(false)
     if (activePanel === '傳送門') {
       setSelectedTowerFloor(resumeTowerFloor)
     }
@@ -244,6 +230,8 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
   const inventory = hud.inventory || []
   const equipment = hud.equipment || {}
   const materials = hud.materials || {}
+  const bagRev = hud.bagRev ?? inventory.length
+  const gearRev = hud.gearRev ?? 0
 
   // Tower checkpoint milestones (optional lower floors: 1F, 5F, 10F, ... up to highestTowerFloor)
   const towerCheckpoints = useMemo(() => {
@@ -258,8 +246,9 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
     return list
   }, [highestTowerFloor])
 
-  // Filtered & sorted inventory
+  // Filtered & sorted inventory (keyed by bagRev so 15Hz HUD ticks never re-sort an unchanged bag)
   const filteredInventory = useMemo(() => {
+    if (activePanel !== '背包') return []
     let list = inventory.filter((item) => {
       if (!item) return false
       if (slotFilter !== 'all' && item.slot !== slotFilter) return false
@@ -285,7 +274,8 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
       return 0
     })
     return list
-  }, [inventory, slotFilter, rarityFilter, specialFilter, bagSort])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePanel, bagRev, inventory.length, slotFilter, rarityFilter, specialFilter, bagSort])
 
   useEffect(() => {
     if (!filteredInventory.length) {
@@ -297,8 +287,12 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
     }
   }, [filteredInventory, selectedBagId])
 
-  // Smart Bulk Cleanup Previews (exact engine.previewBulkDispose contract!)
+  // Smart Bulk Cleanup Previews (only recompute when bag / gear / bulkMode changes)
   const bulkPreviews = useMemo(() => {
+    if (activePanel !== '背包') {
+      const zero = { count: 0, gold: 0, crystals: 0, payout: 0 }
+      return { rare: zero, epic: zero, lowerCp: zero }
+    }
     const computeOne = ({ maxRarity, obsoleteOnly }) => {
       if (typeof engine?.previewBulkDispose === 'function') {
         const res = engine.previewBulkDispose({ mode: bulkMode, maxRarity, obsoleteOnly })
@@ -308,6 +302,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
             gold: res.gold ?? 0,
             crystals: res.crystals ?? 0,
             payout: bulkMode === 'sell' ? (res.gold ?? 0) : (res.crystals ?? 0),
+            kept: res.protectedUpgrades ?? 0,
           }
         }
       }
@@ -342,7 +337,8 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
       epic: computeOne({ maxRarity: 'epic', obsoleteOnly: false }),
       lowerCp: computeOne({ maxRarity: 'all', obsoleteOnly: true }),
     }
-  }, [engine, inventory, equipment, bulkMode])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePanel, engine, bagRev, gearRev, inventory.length, bulkMode])
 
   const handleBulkDispose = ({ maxRarity, obsoleteOnly }) => {
     if (typeof engine?.bulkDisposeItems === 'function') {
@@ -367,11 +363,11 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
     return map
   }, [hud.activeSets])
 
-  // gear v7.1: whole-build CP if each bag item were equipped (set pieces gained / lost included)
+  // gear v7.1: whole-build CP if each bag item were equipped (keyed by bagRev/gearRev to prevent 15Hz recomputes)
   const equipPreviews = useMemo(
     () => (activePanel === '背包' && typeof engine?.getEquipCpPreviews === 'function' ? engine.getEquipCpPreviews() : {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activePanel, engine, inventory, equipment, hud.stats?.cp, hud.loadout?.join(','), hud.totalSlotEnhance]
+    [activePanel, engine, bagRev, gearRev, inventory.length, hud.stats?.cp, hud.loadout?.join(','), hud.totalSlotEnhance]
   )
 
   if (!activePanel) return null
@@ -475,7 +471,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
           // fall through to hud snapshot
         }
       }
-      const bySet = hud.craftCosts?.bySet?.[craftTargetSet]
+      const bySet = hud.craftCosts?.sets?.[craftTargetSet] || hud.craftCosts?.bySet?.[craftTargetSet]
       if (bySet) {
         const entry = mythic ? bySet.mythic : bySet.standard
         if (entry && typeof entry === 'object') return entry
@@ -491,7 +487,6 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
 
   const quests = hud.quests || []
   const claimableQuests = quests.filter((q) => !q.claimed && q.progress >= q.goal)
-  const autoSellSetting = hud.settings?.autoSellRarity ?? 'off'
 
   const handleCraft = (mythic) => {
     const targetSet = craftSetId === 'random' ? null : craftSetId
@@ -517,7 +512,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
         {/* Header */}
         <header className="system-panel-head">
           <div>
-            <small>VOID CHRONICLE 4.0 // 據點系統</small>
+            <small>VOID CHRONICLE // 遺跡戰線</small>
             <h2>{activePanel}</h2>
           </div>
 
@@ -935,9 +930,47 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                       setActivePanel('鍛造')
                     }}
                   >
-                    <strong>mumu</strong>
+                    {!editingName ? (
+                      <div className="hero-name-edit-row">
+                        <strong>{hud.heroName || '星界行者'}</strong>
+                        <button
+                          type="button"
+                          className="hero-name-btn"
+                          title="修改角色名稱"
+                          onClick={() => {
+                            setNameDraft(hud.heroName || '星界行者')
+                            setEditingName(true)
+                          }}
+                        >
+                          ✎
+                        </button>
+                      </div>
+                    ) : (
+                      <form
+                        className="hero-name-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          if (engine.setHeroName?.(nameDraft)) {
+                            setEditingName(false)
+                            onSyncHud()
+                          }
+                        }}
+                      >
+                        <input
+                          type="text"
+                          maxLength={16}
+                          value={nameDraft}
+                          autoFocus
+                          onChange={(e) => setNameDraft(e.target.value)}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          onKeyUp={(e) => e.stopPropagation()}
+                        />
+                        <button type="submit">確認</button>
+                        <button type="button" onClick={() => setEditingName(false)}>取消</button>
+                      </form>
+                    )}
                     <small>Lv.{hud.level} 曙光劍士</small>
-                    <div className="portrait-record-pill">🗼 最高高塔紀錄：第 {highestTowerFloor} 層</div>
+                    <div className="portrait-record-pill">🗼 {highestTowerFloor > 0 ? `最高高塔紀錄：第 ${highestTowerFloor} 層` : '深淵高塔：尚未挑戰'}</div>
                   </HeroPaperdoll>
                 </div>
 
@@ -1423,6 +1456,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                     <small>
                       {bulkPreviews.rare.count} 件 · +{bulkPreviews.rare.payout.toLocaleString()}{' '}
                       {bulkMode === 'sell' ? '星幣' : '星晶'}
+                      {bulkPreviews.rare.kept > 0 ? ` · 保留 ${bulkPreviews.rare.kept} 件提升` : ''}
                     </small>
                   </button>
 
@@ -1436,6 +1470,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                     <small>
                       {bulkPreviews.epic.count} 件 · +{bulkPreviews.epic.payout.toLocaleString()}{' '}
                       {bulkMode === 'sell' ? '星幣' : '星晶'}
+                      {bulkPreviews.epic.kept > 0 ? ` · 保留 ${bulkPreviews.epic.kept} 件提升` : ''}
                     </small>
                   </button>
 
@@ -2107,6 +2142,16 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                         <MaterialCostChips cost={mythicCraftCost.materials} materials={materials} />
                       </div>
                       <p className="mat-cost-note">神話鍛造需要 1 個已討伐的最高階區域的頭目戰利品。</p>
+                      <div className="mythic-pity-strip">
+                        <span>
+                          當前神話機率：<b>{mythicCraftCost.mythicRate ?? Math.min(100, 40 + (hud.mythicCraftPity || 0) * 20)}%</b>
+                        </span>
+                        <small>
+                          {(mythicCraftCost.mythicPity ?? hud.mythicCraftPity ?? 0) >= 3
+                            ? '✦ 保底已滿！下次 100% 必出神話！'
+                            : `保底累進 ${mythicCraftCost.mythicPity ?? hud.mythicCraftPity ?? 0}/3（每次未出神話 +20%）`}
+                        </small>
+                      </div>
                       <button
                         type="button"
                         className="mythic-cta"
@@ -2118,7 +2163,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                         }
                         onClick={() => handleCraft(true)}
                       >
-                        ✨ 進行神話星淵鍛造 (必出傳說/神話)
+                        ✨ 進行神話星淵鍛造 ({mythicCraftCost.mythicRate ?? Math.min(100, 40 + (hud.mythicCraftPity || 0) * 20)}% 神話)
                       </button>
                     </div>
                   </div>
@@ -2371,73 +2416,16 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
           {activePanel === '技能' && <SkillsPanel hud={hud} engine={engine} onSyncHud={onSyncHud} />}
 
           {/* ==============================================================
-              7. 懸賞 (BOUNTY BOARD)
+              7. 懸賞 / 成就 / 怪物圖鑑 (BOUNTY, ACHIEVEMENTS & BESTIARY)
               ============================================================== */}
           {activePanel === '懸賞' && (
-            <div className="bounty-panel-wrap">
-              <div className="bounty-header-bar">
-                <div>
-                  <b>📜 星墜懸賞看板 · 循環賞金委託</b>
-                  <small>完成懸賞可領取星幣、星晶、稀世星淵核心與經驗，領取後自動升級為更高階委託！</small>
-                </div>
-                <button
-                  type="button"
-                  className="primary-cta bounty-claim-all"
-                  disabled={claimableQuests.length === 0}
-                  onClick={() => {
-                    claimableQuests.forEach((q) => engine.claimQuest?.(q.id))
-                    onSyncHud()
-                  }}
-                >
-                  一鍵領取全部 ({claimableQuests.length})
-                </button>
-              </div>
-
-              <div className="bounty-cards-grid">
-                {quests.map((q) => {
-                  const done = !q.claimed && q.progress >= q.goal
-                  const pct = Math.min(100, (q.progress / Math.max(1, q.goal)) * 100)
-                  const lockedZone = q.unlockZoneId && !hud.zoneProgress?.[q.unlockZoneId]?.unlocked
-                    ? EXPLORE_ZONES.find((z) => z.id === q.unlockZoneId)
-                    : null
-                  return (
-                    <article key={q.id} className={`bounty-card ${done ? 'completed' : ''} ${lockedZone ? 'locked' : ''}`}>
-                      <div className="bounty-card-top">
-                        <span className="bounty-tier-chip">TIER {q.tier || 1}</span>
-                        <b>{q.title}</b>
-                        <span className="bounty-progress-num">
-                          {q.progress} / {q.goal}
-                        </span>
-                      </div>
-                      <p>{q.desc}</p>
-                      {lockedZone && <p className="quest-lock-note">🔒 解鎖「{lockedZone.name}」後開放</p>}
-                      <div className="quest-bar">
-                        <i style={{ width: `${pct}%` }} />
-                      </div>
-                      <div className="bounty-card-foot">
-                        <div className="bounty-reward-chips">
-                          {q.rewardGold > 0 && <span className="gold">🪙 {q.rewardGold}</span>}
-                          {q.rewardCrystals > 0 && <span className="crystal">◆ {q.rewardCrystals}</span>}
-                          {q.rewardCores > 0 && <span className="core">❖ {q.rewardCores} 核心</span>}
-                          {q.rewardExp > 0 && <span className="exp">+{q.rewardExp} EXP</span>}
-                        </div>
-                        <button
-                          type="button"
-                          className="upgrade-btn"
-                          disabled={!done}
-                          onClick={() => {
-                            engine.claimQuest?.(q.id)
-                            onSyncHud()
-                          }}
-                        >
-                          {done ? '領取賞金' : '進行中'}
-                        </button>
-                      </div>
-                    </article>
-                  )
-                })}
-              </div>
-            </div>
+            <BountyArchivePanel
+              hud={hud}
+              engine={engine}
+              quests={quests}
+              claimableQuests={claimableQuests}
+              onSyncHud={onSyncHud}
+            />
           )}
 
           {/* ==============================================================
@@ -2471,6 +2459,24 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
                         </span>
                       </div>
                       <p>{buff.desc}</p>
+                      <div className="guild-buff-pips" aria-hidden="true">
+                        {Array.from({ length: buff.maxLevel }, (_, i) => (
+                          <i key={i} className={i < lvl ? 'on' : ''} />
+                        ))}
+                      </div>
+                      {buff.bonusText && (
+                        <div className="guild-buff-now">
+                          <span>目前　<b>{lvl > 0 ? buff.bonusText(lvl) : '尚無加成'}</b></span>
+                          {!maxed && <span className="next">下一級　<b>{buff.bonusText(lvl + 1)}</b></span>}
+                        </div>
+                      )}
+                      {!maxed && !canAfford && (
+                        <small className="guild-buff-lack">
+                          還差
+                          {gold < goldCost ? ` 🪙${(goldCost - gold).toLocaleString()}` : ''}
+                          {crystals < crystalCost ? ` ◆${(crystalCost - crystals).toLocaleString()}` : ''}
+                        </small>
+                      )}
                       <button
                         type="button"
                         className="upgrade-btn"
@@ -2492,113 +2498,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
           {/* ==============================================================
               9. 設定 (SETTINGS + AUTO-SELL TRASH FILTER)
               ============================================================== */}
-          {activePanel === '設定' && (
-            <div>
-              <div className="settings-list">
-                {SETTING_ITEMS.map((item) => {
-                  const enabled = Boolean(hud.settings?.[item.key])
-                  return (
-                    <div key={item.key} className="setting-row">
-                      <span>{item.label}</span>
-                      <button
-                        type="button"
-                        className={`toggle-pill ${enabled ? 'on' : ''}`}
-                        onClick={() => {
-                          engine.updateSetting?.(item.key, !enabled)
-                          onSyncHud()
-                        }}
-                      >
-                        {enabled ? 'ON' : 'OFF'}
-                      </button>
-                    </div>
-                  )
-                })}
-
-                {/* Auto-Sell Trash Filter */}
-                <div className="setting-row autosell-row">
-                  <div>
-                    <span>自動出售低階掉落戰利品</span>
-                    <small className="setting-sub">拾取時自動將符合條件的低階裝備轉化為星幣</small>
-                  </div>
-                  <div className="segmented-pills">
-                    {AUTO_SELL_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        className={autoSellSetting === opt.value ? 'active' : ''}
-                        onClick={() => {
-                          engine.updateSetting?.('autoSellRarity', opt.value)
-                          onSyncHud()
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="controls-ref-box">
-                <h4>鍵盤與戰場操作說明</h4>
-                <div className="controls-grid">
-                  <div>
-                    <kbd>WASD</kbd>自由移動英雄
-                  </div>
-                  <div>
-                    <kbd>Space</kbd>虛空閃現 / 完美閃避
-                  </div>
-                  <div>
-                    <kbd>1 - 5</kbd>施放主動技能
-                  </div>
-                  <div>
-                    <kbd>R</kbd>星穹審判 (終極技能)
-                  </div>
-                  <div>
-                    <kbd>T</kbd>自動戰鬥掛機（僅探索區）
-                  </div>
-                  <div>
-                    <kbd>Tab</kbd>切換鎖定目標
-                  </div>
-                </div>
-              </div>
-
-              <SaveManager engine={engine} />
-
-              <div className="reset-zone">
-                <span>清除本地存檔並重新開始據點紀元 4.0 進度</span>
-                {!confirmReset ? (
-                  <button
-                    type="button"
-                    className="danger-outline-btn"
-                    onClick={() => setConfirmReset(true)}
-                  >
-                    重置存檔
-                  </button>
-                ) : (
-                  <div className="reset-actions">
-                    <button
-                      type="button"
-                      className="danger-outline-btn"
-                      onClick={() => {
-                        engine.resetSave?.()
-                        setConfirmReset(false)
-                        onSyncHud()
-                      }}
-                    >
-                      確認重置
-                    </button>
-                    <button
-                      type="button"
-                      className="cancel-btn"
-                      onClick={() => setConfirmReset(false)}
-                    >
-                      取消
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          {activePanel === '設定' && <SettingsPanel hud={hud} engine={engine} onSyncHud={onSyncHud} />}
         </div>
 
         {/* Footer with 3-Currency Balance */}
@@ -2613,7 +2513,7 @@ ${equipment[item.slot] ? `換下：${equipment[item.slot].name}` : '此部位尚
             className="foot-close-btn"
             onClick={() => setActivePanel(null)}
           >
-            關閉視窗 (ESC)
+            關閉<span className="foot-close-extra">視窗 (ESC)</span>
           </button>
         </footer>
       </section>

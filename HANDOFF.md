@@ -1,6 +1,6 @@
 # 交接文件（給接手的 AI / 開發者）
 
-> 最後更新：2026-12-11　｜　最新進度：一鍵套裝搭配（各套裝／散裝按鈕）
+> 最後更新：2026-12-15　｜　最新進度：v7.4 試玩打磨（批量清理保留可提升裝備、手機版底欄與頂欄不再被裁切、系統視窗固定高度、研究頁加成預覽、掉落標籤與文案清理）；v7.3 架構重構與體驗優化（引擎系統模組拆分、`SystemModal` 拆檔、`_computeStats` 快取、神話鍛造保底、自訂快捷鍵、手把、觸控搖桿、破韌特寫）
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件。
 
 ## 1. 專案是什麼
@@ -16,7 +16,7 @@
 ```powershell
 npx vite --port 5199          # 開發伺服器 → http://localhost:5199/
 npx vite build                # 正式建置（輸出到 dist/）
-npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14 / i15 / j16 / k17，全綠才算通過（約 5～8 分鐘）
+npm run test:engine           # 引擎測試：smoke / v5 / a6 / b7 / b8 / c9 / d10 / e11 / f12 / g13 / h14 / i15 / j16 / k17 / l18 / m19 / n20，全綠才算通過
 python scripts/prep_sprites.py  # 新姿勢圖放進 public/sprites/ 後執行：去背、512×512、更新 poses.json
 python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 2～4 區配色（public/sprites/derived/），改過原圖後重跑
 ```
@@ -30,7 +30,8 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
 
 | 路徑 | 內容 |
 |---|---|
-| `src/game/engine.js` | `GameEngine` 類別（約 8k 行）：戰鬥、AI、狀態與反應、技能、被動、預設、經濟。檔案最上方有預警形狀（telegraph）和 VFX 欄位的說明註解 |
+| `src/game/engine.js`、`src/game/systems/*.js` | `GameEngine` 主控類別與拆出的領域模組：`deathRecap.js`（戰敗回顧與戰術提示）、`achievements.js`（12 項永久成就評估）、`cpReport.js`（戰力分析與 4+2 套裝搜尋） |
+| `src/game/gamepad.js` | 標準 Gamepad API 橋接（左搖桿／十字鍵 360° 移動、按鍵施放與長按蓄力、終極技、切目標、掛機） |
 | `src/game/constants.js` | 所有資料與數值：區域、怪物、技能庫 `SKILL_LIBRARY`、被動 `PASSIVE_LIBRARY`、核心天賦 `CORE_TALENTS`、狀態 `STATUS_DEFS`、反應 `REACTION_DEFS`、經濟 `ECONOMY`、平衡參數 `*_TUNING` |
 | `src/game/idle.js` | 純函式：掛機收益估算（`estimateFarmRate`、`simulateIdle`、掛機被動 `afkPassiveEffects`）。**改戰鬥強度後要重新校準這裡** |
 | `src/game/save.js` | 存檔序列化、載入、版本遷移 |
@@ -38,7 +39,7 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
 | `src/game/PixiArena.jsx` | Pixi 渲染主檔（每幀讀引擎狀態來畫） |
 | `src/game/render/*.js` | 渲染輔助：`zoneDecals`（戰場地面裝飾）、`actorAnim`（程序動畫）、`arenaFx`、`poses`（姿勢圖載入）、`statusFx`（狀態與反應特效）、`skillFx`（新技能特效）、`zoneScenery`（四區場景物件、環境粒子與場地機制）、`mobState`、`draw` |
 | `src/App.jsx` | 主介面（HUD、技能列、據點、戰鬥 UI） |
-| `src/components/` | `GameIcon`（向量圖示，含 `ItemIcon` 稀有度框與 `MobIcon`）、`SystemModal`（系統視窗，分頁分 4 組）、`SkillsPanel` / `PresetBar` / `PassivesSection` / `AiStrategySection`（技能頁）、`AfkUI`、`CombatUI`、`StatusUI`，以及資料工具 `skillData.js`、`passiveData.js` |
+| `src/components/` | `GameIcon`、`SystemModal`（系統視窗主框架）、`SettingsPanel`（設定、音量、自訂快捷鍵與手把說明）、`BountyArchivePanel`（懸賞／成就／圖鑑三合一面版）、`OnboardingUI`（標題開場、新手指引、行動快捷列與 `TouchJoystick` 虛擬搖桿）、`SkillsPanel` / `PresetBar` / `PassivesSection` / `AiStrategySection`、`AfkUI`、`CombatUI`、`StatusUI` |
 | `src/styles.css`、`src/panels.css` | 樣式 |
 | `public/sprites/` | 角色圖（512×512 透明 PNG）與 `poses.json`；`derived/` 是 `make_mob_art.py` 產生的衍生圖（384 WebP）與 `derived.json` |
 | `src/components/itemArt.js` | 裝備名稱 → 底材圖示對照（`ITEM_NOUNS` 每個名詞一個圖示）、魔物圖示名稱 |
@@ -74,18 +75,50 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
 | 戰鬥地圖：四區專屬場景物件、環境粒子與場地機制 | ✅ | `3ad7ba3` |
 | 視覺素材（Antigravity）：Game-icons 介面圖示、四區地面材質、Kenney 粒子、Effekseer 技能特效 | ✅ | `d6de94d` |
 | 美術擴充：48 種裝備底材圖示與稀有度框、衍生魔物圖與區域配色、菁英光邊、區域插畫與航線、角色紙娃娃與套裝光環 | ✅ | `be6c8a2` |
-| 美術擴充第 2 批：頭目區域配色、戰場地面裝飾 | ✅ | 本次提交 |
+| 美術擴充第 2 批：頭目區域配色、戰場地面裝飾 | ✅ | `b3325b7` |
+| v7.2 產品化全面打磨（P0 Bug/規則/合規、標題與新手引導、效能、音畫與終局內容） | ✅ | 未提交 |
+| v7.3 架構重構與體驗優化（系統模組拆分、stats 快取、神話保底、自訂鍵位、手把、觸控搖桿） | ✅ | 未提交 |
+| v7.4 試玩打磨（批量清理防呆、手機版版面、視窗固定高度、研究頁預覽、文案清理） | ✅ | 未提交 |
 
 ## 6. 待辦（建議順序）
 
-1. **下一步建議（開發商角度評估，2026-12-08）：** 暫停新增系統，依序做 ① 前 30 分鐘體驗（新手引導、核心循環提示、死因顯示、探索波次退回）② 內容（每區一個新頭目機制、2～3 種新敵人）③ 找沒玩過的人試玩前 30 分鐘。另外待決定：要不要做行動裝置版、商業模式（買斷／F2P／免費作品集）。
-2. **缺的姿勢圖（5 張；4 種前期新怪物已有衍生圖可用，但想要正式圖仍可依提示詞生圖，提示詞都在 `docs/ART_PROMPTS.md`）：** `hero_hurt`、`crawler_attack`、`hound_hurt`、`boss_hurt`、`archer_hurt`。提示詞在 `docs/ART_PROMPTS.md`；缺圖時遊戲會自動用底圖頂替。
-3. **後續體驗打磨（選做）：** 依實際遊玩回饋微調手動技巧手感、擴充掛機策略條件或加入新區域／高塔層級。2026-12-08 試玩記下但尚未處理的小問題：
-   - 探索區波次只增不減，打不過的波次會一直陣亡（可考慮連續陣亡就退回幾波）；
-   - 陣亡／討伐失敗時看不出被什麼打死；
-   - 左上掉落提示只合併最上面一筆，星幣／星晶交替時會洗版；
-   - 傷害數字疊在同一點；傳送門未解鎖的第 2 區卡片中間空白；`/mats` 一次給的量不夠鍛造一個印記；
-   - 技能頁切到「掛機 AI」分頁時視窗會變矮。
+1. **下一步建議：** 找 3～5 位沒玩過的人實測前 30 分鐘體驗（標題開場 → 4 步引導 → 探索掛機 → 首殺深淵鑄王），收集真實流失與難度曲線回饋。
+2. **長線架構整理（選做）：** 依業務職責繼續拆分 `engine.js`（11k 行）與 CSS 模組；主程式 chunk 約 980 KB，可把 `SystemModal` 各分頁改成 `React.lazy` 動態載入。
+3. **掛機自動出售（待決定）：** 設定裡的「低階裝備自動出售／分解」仍會處理比身上更強的裝備（`l18` 測試依賴此行為）。一鍵批量清理已加防呆，自動出售要不要比照辦理需要決定。
+
+### 已完成／已決定事項（2026-12-15 · v7.4 試玩打磨）
+- ✅ **防呆**：背包「清理精良以下／清理史詩以下」不再賣掉比身上裝備更強的物品（`_isGearUpgrade`），預覽與通知會顯示「保留 N 件提升」。
+- ✅ **手機版（≤ 560px）**：頂欄改成純圖示按鈕並隱藏鍵盤說明鈕；底欄改兩列（經驗＋AUTO／完整 7 顆技能），原本技能 3～5 與終極技會被裁到畫面外；系統視窗頁尾貨幣不再斷字、關閉鈕縮短；觸控裝置隱藏鍵盤操作說明條，新手引導第 2 步改用觸控文案。
+- ✅ **系統視窗固定高度**：寬版視窗改為固定高度，切換分頁（商店 → 研究、背包 → 鍛造）不再忽大忽小、重新置中。
+- ✅ **研究頁**：每項研究加上 10 格進度、「目前／下一級」實際加成（`GUILD_BUFFS[].bonusText`，數值與引擎一致並有測試）與資源缺口提示。
+- ✅ **文案與標籤**：金幣／星晶掉落不再顯示「[傳說] +4G」（稀有度標籤只給裝備）；移除被動「連攜大師」「蓄能」殘留的「（D 期啟用）」；新角色顯示「深淵高塔：尚未挑戰」而非「第 0 層」；商店素材兌換列改成圖示＋名稱＋持有量並排；一鍵套裝「最高」標籤不再壓到標題。
+- ✅ **測試**：新增 `tests/engine/n20.mjs`（14 項）；`b8` 改為檢查 D 期字樣已移除；修正 `d10` 蓄力傷害測試偶發失敗（改為只量釋放那一下的傷害）。
+
+### 已完成／已決定事項（2026-12-15 · v7.2 產品化打磨）
+- ✅ **P0 介面與規則止血**：
+  - 修復 `.skill-slot` 因 `overflow: hidden` 裁切底欄技能 Tooltip、閃現取消徽章與蓄力環（改用內層 `background-position` 掃光）；
+  - 修復探索區／高塔／試煉陣亡時看不到 `<DeathRecap>` 死因回顧與探索退波提示；
+  - 修復高塔 4.5s 原地免費復活堆屍漏洞與試煉死亡後計時器照跑躺贏漏洞（高塔改為不可原地復活、試煉死亡直接結算失敗）；
+  - 正式版瀏覽器停用 `/mats`、`/runes`、`/gift`、`/chest`、`/heal` 作弊指令（保留開發環境與 Node 測試可用，且 `/heal` 不可在討伐戰復活）；
+  - 背包滿保護：神話裝備、保底獎勵（頭目／試煉）與套裝升級不再靜默賤賣或分解，滿鎖定背包時暫時超載保留並提示；
+  - 商店盲盒與限時試煉階級改同步「高塔與最高通關探索區」較高者；
+  - 修正傳送門未解鎖卡片中間大空白與技能頁切換掛機 AI 視窗縮水跳動；
+  - 關閉 `settings.effects` 時真正停用 `EffekseerOverlay` 並加入 `webglcontextlost` 保護。
+- ✅ **合規、設定、品牌統一與效能優化**：
+  - 設定頁新增正式 **CC BY 3.0 / CC0 / MIT 素材授權與致謝頁**、**主音量／音效／音樂三軌滑桿**、**低階裝備自動「出售／分解」模式切換**、**全螢幕切換**與「展開全部進階系統」開關；
+  - 清理殘留品牌與開發期痕跡：統一為 `VOID CHRONICLE // 遺跡戰線`、支援角色自訂名稱（預設「星界行者」，取代 `mumu`）、修正稀有素材 v4 過時文案與動態終極技共鳴提示；
+  - 背包 `filteredInventory`、`bulkPreviews`、`equipPreviews` 改由 `bagRev`/`gearRev` 驅動，消除 15Hz HUD 輪詢造成的背包重算雪崩，並優化蓄力期間不重複輪詢；Vite 設定 `manualChunks` 拆分 `vendor-pixi` 與 `vendor-react`；
+  - 新增 `≤ 880px` 窄螢幕行動快捷列（迷你血條＋6 大系統入口）。
+- ✅ **新手前 30 分鐘體驗**：新增 `OnboardingUI.jsx`，包含新存檔專屬暗黑科幻標題開場卡（含取名）、4 步非侵入式互動引導條，以及 Lv.1 初期右側系統列漸進式解鎖（5 核心入口＋一鍵展開）。
+- ✅ **中後期內容與終局收束**：
+  - 修復空殼 `shielded` 菁英詞綴（進場 30% 護盾＋每 8 秒再生）；
+  - 補齊第 3–4 區專屬 `specialMobs` 與波次事件（`crimson_snipers`、`void_phalanx`），高塔與狂潮試煉隨層數漸進導入新怪池；
+  - 新增第 4 區最終頭目專屬原型 `flagship`（星艦審判長）與 3 個專屬招式（`orbitalSweep`、`coreOverload`、`turretBarrage`），各區頭目二階段改召主題援軍，首次擊破第 4 區觸發「全區域制霸」通關榮耀結算；
+  - 懸賞頁擴充為「日常懸賞 / 成就里程碑（12 項）/ 怪物與頭目圖鑑（14 種）」三分頁。
+- ✅ **音效與美術升級**：
+  - `audio.js` 全面重製：加入演算法立體聲混響（ConvolverNode）、母帶壓縮防爆音、高頻音效節流、4 種元素連鎖反應專屬音效，以及 5 種場景主題動態程序配樂（據點＋4 區＋頭目戰鼓點）；
+  - 補齊 5 隻正式手繪魔物底圖（`spore_nest`、`bomber`、`sniper`、`charger`、`treasure_imp`）與 3 張缺漏姿勢圖（`hero_hurt`、`crawler_attack`、`hound_hurt`；僅剩 `boss_hurt`、`archer_hurt` 待下次補生），重跑 `prep_sprites.py` 與 `make_mob_art.py`；
+  - 新增 `tests/engine/l18.mjs`（41 項斷言）並將核心引擎測試接入 GitHub Actions CI。
 
 ### 已完成／已決定事項（2026-12-11）
 - ✅ **美術擴充（不花錢、不侵權）**：素材只用 Game-icons.net（CC BY 3.0，已記在 `CREDITS.md`）和程式自製。
@@ -105,6 +138,7 @@ python scripts/make_mob_art.py  # 從自有角色圖產生衍生魔物圖與第 
   - 介面：頂欄底部流動彩色光線、面板邊框旋轉光點、戰場外框呼吸光、技能格就緒時掃光與懸停浮起、傳送門按鈕掃光；都有 `prefers-reduced-motion` 關閉。
   - 目標鎖定標籤補上孢囊巢、爆裂爬獸、斷層狙擊手、裂地衝鋒者的中文名（原本顯示英文代號）。
   - 沒加外部套件：`pixi-filters` 想裝但本機 `node_modules` 是 pnpm 11 安裝的、CI 要 pnpm 10 的 lockfile，改用 Pixi 內建濾鏡。
+- ✅ **技能頁易用化**（`k17.mjs` 增至 73 項）：主動技能分頁頂部新增 `SkillGuide`：技能點數與規則白話說明（每級效果 +8%、Lv.5 冷卻 -10%）、「一鍵分配技能點」（`engine.autoSpendSkillPoints()`：只加已裝備技能，先把全部升到 Lv.5，再補最低的，滿級停止並保留剩餘點數）、下一步建議（可負擔的解鎖、下一個該升的技能，各有一鍵按鈕；點圖示看詳情）、目前配置的連攜（由已裝備技能的狀態與 `REACTION_DEFS` 算出：已能觸發的反應、差一種狀態的反應並指出可換上哪個技能）、「？名詞說明」（狀態、連攜反應、技能類型、符文槽的白話解釋）。另外：配置預設收合成一行（顯示目前預設，點開管理），升級按鈕直接寫「效果 +8%」或「+8%・冷卻-10%」，沒有任何雙槽符文時每列只顯示「符文：尚未取得」（滑鼠提示怎麼取得）。
 - ✅ **一鍵套裝搭配**（`k17.mjs` 增至 67 項）：`engine.getSetLoadouts()` 對每個套裝在「已裝備＋背包」裡搜尋整體戰力（含套裝效果）最高、穿 4 件該套（不足 4 件就穿全部，至少 2 件）的組合，其餘部位用最佳散件或另一套 2 件補（4+2）；另有「散裝」＝每部位挑屬性最高、不管套裝。每個套裝試 15 種部位組合 × 8 種補位，約 1 千次戰力計算、實測約 3 ms。回傳每個選項的戰力、差值、要換幾件、各部位物品 id，最高者標 `best`。`engine.equipLoadout(items, label)` 一次穿上（換下的回背包）。介面 `LoadoutPicker`：角色頁戰力分析區（含搭配說明）與背包工具列（精簡版）各一排按鈕，已穿著的反灰、戰力下降的顯示紅字。
 - ✅ **UX／關卡／戰力系統 v2**（第 5 批，`tests/engine/k17.mjs` 51 項）：
   - **死因回顧**：`_damageHero(dmg, source)`，來源由 `_damageSource(owner, attackKind)` 產生（場地機制用 `HAZARD_ATTACKS` 命名）；最近 5 秒受擊記在 `_recentHits`。陣亡時 `lastDeath`（`hud.lastDeath`）記下兇手、招式（`DEATH_ATTACK_LABELS`）、致命傷害、5 秒內總傷與主要來源，以及招式專屬提示（`DEATH_TIPS`；沒有對應時依被圍攻與否給通用提示）。探索區重塑橫幅直接顯示「被【X】的「招式」擊倒」與提示；討伐失敗結算卡有 `DeathRecap` 區塊。

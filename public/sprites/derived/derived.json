@@ -3,11 +3,13 @@
   "kinds": {
     "bomber": [
       "windup",
+      "attack",
       "hurt"
     ],
     "charger": [
       "windup",
-      "attack"
+      "attack",
+      "hurt"
     ],
     "sniper": [
       "windup",
@@ -22,11 +24,13 @@
     "2": {
       "crawler": [
         "windup",
+        "attack",
         "hurt"
       ],
       "hound": [
         "windup",
-        "attack"
+        "attack",
+        "hurt"
       ],
       "guardian": [
         "windup",
@@ -50,11 +54,13 @@
     "3": {
       "crawler": [
         "windup",
+        "attack",
         "hurt"
       ],
       "hound": [
         "windup",
-        "attack"
+        "attack",
+        "hurt"
       ],
       "guardian": [
         "windup",
@@ -78,11 +84,13 @@
     "4": {
       "crawler": [
         "windup",
+        "attack",
         "hurt"
       ],
       "hound": [
         "windup",
-        "attack"
+        "attack",
+        "hurt"
       ],
       "guardian": [
         "windup",
@@ -108,7 +116,8 @@
     "poses": [
       "",
       "windup",
-      "attack"
+      "attack",
+      "hurt"
     ],
     "layers": {
       "blade": [

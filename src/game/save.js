@@ -11,6 +11,7 @@ import {
   AI_TARGET_TYPES,
   CORE_TALENT_MAP,
   DEFAULT_AI_STRATEGY,
+  DEFAULT_KEYBINDS,
   DEFAULT_LOADOUT,
   DEFAULT_PRESETS,
   DUAL_RUNE_MAP,
@@ -34,6 +35,7 @@ import {
   clamp,
   expForLevel,
   createStarterEquipment,
+  normalizeKeybindKey,
 } from './constants.js'
 import { MAX_ENHANCE, normalizeItem } from './items.js'
 
@@ -746,6 +748,7 @@ export function releaseTabLock(tabId, storage = getStorage()) {
 export function buildSavePayload(engine) {
   if (typeof engine._syncActivePreset === 'function') engine._syncActivePreset()
   return {
+    heroName: engine.heroName,
     level: engine.level,
     exp: engine.exp,
     expMax: engine.expMax,
@@ -760,6 +763,7 @@ export function buildSavePayload(engine) {
     shopPurchases: engine.shopPurchases,
     activeElixirs: engine.activeElixirs,
     enhancePity: engine.enhancePity,
+    mythicCraftPity: Math.max(0, Math.floor(engine.mythicCraftPity || 0)),
     slotEnhance: engine.slotEnhance,
     settings: engine.settings,
     equipment: engine.equipment,
@@ -794,12 +798,21 @@ export function buildSavePayload(engine) {
       : null,
     lastAfkZoneId: engine.afkZoneId,
     pendingOfflineReward: engine.pendingOfflineReward,
+    // v7.2 polish: onboarding, bestiary, achievements, victory state
+    onboarding: engine.onboarding,
+    bestiary: engine.bestiary,
+    claimedAchievements: engine.claimedAchievements,
+    victorySeen: Boolean(engine.victorySeen),
   }
 }
 
 /** Applies a (v5-shaped) save object onto a freshly defaulted engine. */
 export function applySaveData(engine, data) {
   if (!data || typeof data !== 'object') return
+
+  if (typeof data.heroName === 'string' && data.heroName.trim()) {
+    engine.heroName = data.heroName.trim().slice(0, 16)
+  }
 
   if (typeof data.level === 'number') engine.level = Math.max(1, Math.floor(data.level))
   if (typeof data.exp === 'number') engine.exp = Math.max(0, data.exp)
@@ -831,13 +844,31 @@ export function applySaveData(engine, data) {
       engine.enhancePity[s.key] = Math.max(0, Math.floor(data.enhancePity[s.key] || 0))
     }
   }
+  if (typeof data.mythicCraftPity === 'number' && Number.isFinite(data.mythicCraftPity)) {
+    engine.mythicCraftPity = clamp(Math.floor(data.mythicCraftPity), 0, 3)
+  }
 
   if (data.settings && typeof data.settings === 'object') {
     const validAutoSell = ['off', 'common', 'rare']
+    const validDispose = ['sell', 'salvage']
+    const clampVol = (v, fb) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fb)
+    const keybinds = { ...DEFAULT_KEYBINDS }
+    if (data.settings.keybinds && typeof data.settings.keybinds === 'object') {
+      for (const action of Object.keys(DEFAULT_KEYBINDS)) {
+        const nk = normalizeKeybindKey(data.settings.keybinds[action])
+        if (nk) keybinds[action] = nk
+      }
+    }
     engine.settings = {
       ...engine.settings,
       ...data.settings,
       autoSellRarity: validAutoSell.includes(data.settings.autoSellRarity) ? data.settings.autoSellRarity : 'off',
+      autoDisposeMode: validDispose.includes(data.settings.autoDisposeMode) ? data.settings.autoDisposeMode : 'sell',
+      masterVolume: clampVol(data.settings.masterVolume, engine.settings.masterVolume ?? 0.85),
+      sfxVolume: clampVol(data.settings.sfxVolume, engine.settings.sfxVolume ?? 0.8),
+      bgmVolume: clampVol(data.settings.bgmVolume, engine.settings.bgmVolume ?? 0.45),
+      showAllSystems: Boolean(data.settings.showAllSystems),
+      keybinds,
     }
   }
 
@@ -1015,5 +1046,50 @@ export function applySaveData(engine, data) {
       items: Array.isArray(p.items) ? p.items.map((it) => normalizeItem(it)) : [],
       materials: p.materials && typeof p.materials === 'object' ? { ...p.materials } : {},
     }
+  }
+
+  // v7.2 polish fields (older saves with existing progress auto-complete onboarding)
+  const hasExistingProgress =
+    engine.level > 1 ||
+    (engine.statsTotals?.totalKills || 0) > 0 ||
+    engine.highestTowerFloor > 0 ||
+    Object.values(engine.zoneProgress || {}).some((z) => z?.cleared || (z?.wave || 1) > 1)
+  if (data.onboarding && typeof data.onboarding === 'object') {
+    engine.onboarding = {
+      introSeen: Boolean(data.onboarding.introSeen) || hasExistingProgress,
+      enteredExplore: Boolean(data.onboarding.enteredExplore) || hasExistingProgress,
+      equippedOrSpent: Boolean(data.onboarding.equippedOrSpent) || hasExistingProgress,
+      dismissed: Boolean(data.onboarding.dismissed),
+      done: Boolean(data.onboarding.done) || hasExistingProgress,
+    }
+  } else if (hasExistingProgress) {
+    engine.onboarding = {
+      introSeen: true,
+      enteredExplore: true,
+      equippedOrSpent: true,
+      dismissed: false,
+      done: true,
+    }
+  }
+
+  if (data.bestiary && typeof data.bestiary === 'object') {
+    const clean = {}
+    for (const [k, v] of Object.entries(data.bestiary)) {
+      const n = Math.floor(Number(v))
+      if (Number.isFinite(n) && n > 0) clean[k] = n
+    }
+    engine.bestiary = clean
+  }
+
+  if (data.claimedAchievements && typeof data.claimedAchievements === 'object') {
+    const clean = {}
+    for (const [k, v] of Object.entries(data.claimedAchievements)) {
+      if (v) clean[k] = true
+    }
+    engine.claimedAchievements = clean
+  }
+
+  if (typeof data.victorySeen === 'boolean') {
+    engine.victorySeen = data.victorySeen
   }
 }

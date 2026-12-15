@@ -240,11 +240,15 @@ const Z2 = 'frontier_azure'
   assert(r.waveEvent === null || C.WAVE_EVENT_TUNING.minWave <= 2, 'no events before minWave')
   const z3 = zoneEngine('frontier_crimson')
   z3._forceWaveEvent = undefined
+  const z3Def = C.EXPLORE_ZONES.find((z) => z.id === 'frontier_crimson')
+  const savedEvents = z3Def.waveEvents
+  z3Def.waveEvents = []
   let z3events = 0
   for (let i = 0; i < 60; i++) {
     z3._spawnExploreWave(7)
     if (z3.waveEvent) z3events++
   }
+  z3Def.waveEvents = savedEvents
   assert(z3events === 0, 'zones without waveEvents never roll events')
 }
 

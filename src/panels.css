@@ -1092,6 +1092,48 @@
   flex: 1;
 }
 
+.guild-buff-pips {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+}
+
+.guild-buff-pips i {
+  height: 5px;
+  border-radius: 2px;
+  background: rgba(102, 94, 148, 0.28);
+}
+
+.guild-buff-pips i.on {
+  background: linear-gradient(90deg, var(--gold), var(--gold-strong));
+  box-shadow: 0 0 6px rgba(244, 197, 86, 0.45);
+}
+
+.guild-buff-now {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(11, 12, 26, 0.7);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.guild-buff-now b {
+  color: var(--text-main);
+  font-weight: 700;
+}
+
+.guild-buff-now .next b {
+  color: var(--emerald);
+}
+
+.guild-buff-lack {
+  font-size: 10.5px;
+  color: var(--crimson);
+}
+
 .guild-roster-box {
   padding: 12px;
   border-radius: 9px;
@@ -3217,14 +3259,32 @@
 .mat-ex-to {
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   color: var(--mat-color, var(--text-main));
   font-weight: 600;
 }
 
-.mat-ex-from small {
+.mat-ex-from .gi-mat,
+.mat-ex-to .gi-mat {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  font-size: 18px;
+}
+
+.mat-ex-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.mat-ex-from small,
+.mat-ex-to small {
   font-size: 10px;
   font-weight: 600;
+  color: var(--text-muted);
 }
 
 .mat-ex-from small.ok {
@@ -7023,7 +7083,7 @@ button.loadout-row > .loadout-row-key,
    ========================================================================== */
 .loadout-picker { margin: 10px 0 4px; }
 .loadout-picker-title { display: block; margin-bottom: 6px; font-size: 10.5px; color: var(--text-dim, #8f89b3); }
-.loadout-picker-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.loadout-picker-row { display: flex; flex-wrap: wrap; gap: 10px 6px; padding-top: 6px; }
 .loadout-btn {
   --lc: #c9c2ee;
   position: relative;
@@ -7089,3 +7149,509 @@ button.loadout-row > .loadout-row-key,
 .loadout-picker.compact .loadout-btn { min-width: 0; padding: 5px 9px; }
 .bag-loadout-strip { margin: 2px 0 8px; }
 .loadout-btn-cp.neg { color: #ff7a95; }
+
+/* ==========================================================================
+   Skill page guide (SkillGuide), folded presets, clearer upgrade buttons
+   ========================================================================== */
+.preset-fold {
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(114, 106, 164, 0.3);
+  background: rgba(14, 15, 32, 0.7);
+}
+.preset-fold > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 800;
+}
+.preset-fold > summary::-webkit-details-marker { display: none; }
+.preset-fold > summary::after { content: '▾'; margin-left: auto; color: var(--text-dim, #8f89b3); }
+.preset-fold[open] > summary::after { content: '▴'; }
+.preset-fold > summary small { font-weight: 500; font-size: 10.5px; color: var(--text-dim, #8f89b3); }
+.preset-fold[open] { padding-bottom: 6px; }
+
+.skill-guide {
+  margin: 8px 0 12px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 214, 112, 0.3);
+  background: radial-gradient(ellipse at 0% 0%, rgba(255, 214, 112, 0.1), transparent 60%), rgba(14, 15, 32, 0.9);
+}
+.skill-guide-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.skill-guide-sp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 54px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: rgba(255, 214, 112, 0.12);
+  border: 1px solid rgba(255, 214, 112, 0.45);
+}
+.skill-guide-sp b { font-family: var(--font-num); font-size: 22px; color: #ffe08a; line-height: 1; }
+.skill-guide-sp small { font-size: 9.5px; color: #e9d9a8; }
+.skill-guide-rule { flex: 1; min-width: 220px; margin: 0; font-size: 11.5px; line-height: 1.55; color: #d6d0f0; }
+.skill-guide-rule b { color: #ffe08a; }
+.skill-guide-auto {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 214, 112, 0.7);
+  background: linear-gradient(135deg, rgba(120, 90, 20, 0.7), rgba(60, 40, 10, 0.8));
+  color: #ffe9b0;
+  font-weight: 900;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 0 12px rgba(255, 214, 112, 0.25);
+}
+.skill-guide-auto:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.skill-guide-help {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(143, 108, 255, 0.5);
+  background: rgba(40, 30, 80, 0.6);
+  color: #d9cfff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.skill-guide-help.on { background: rgba(90, 60, 170, 0.6); }
+.skill-guide-label { display: block; margin: 10px 0 5px; font-size: 10.5px; color: var(--text-dim, #8f89b3); }
+.skill-guide-steps { display: flex; flex-direction: column; gap: 5px; }
+.skill-guide-step {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(24, 24, 48, 0.75);
+  border: 1px solid color-mix(in srgb, var(--skill, #8f6cff) 40%, transparent);
+}
+.skill-guide-step > div { flex: 1; min-width: 0; }
+.skill-guide-step b { display: block; font-size: 11.5px; }
+.skill-guide-step small { display: block; font-size: 10px; color: var(--text-dim, #8f89b3); }
+.skill-guide-step-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--skill, #8f6cff) 55%, transparent);
+  background: rgba(10, 11, 24, 0.9);
+  color: var(--skill, #c9c2ee);
+  cursor: pointer;
+}
+.skill-guide-step-icon .game-icon { width: 20px; height: 20px; vertical-align: 0; }
+.skill-guide-step > button:last-child {
+  padding: 4px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 214, 112, 0.5);
+  background: rgba(60, 46, 20, 0.6);
+  color: #ffe08a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.skill-guide-combo-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.combo-chip {
+  --c: #c9c2ee;
+  display: inline-flex;
+  flex-direction: column;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--c);
+  border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  background: color-mix(in srgb, var(--c) 10%, #12132a);
+  cursor: help;
+}
+.combo-chip small { font-size: 9.5px; font-weight: 600; color: #cfc8ea; }
+.combo-chip.on { box-shadow: 0 0 10px color-mix(in srgb, var(--c) 35%, transparent); }
+.combo-chip.near { border-style: dashed; opacity: 0.85; }
+.combo-none { font-size: 11px; color: var(--text-dim, #8f89b3); }
+.skill-guide-glossary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(114, 106, 164, 0.35);
+}
+.skill-guide-glossary p { margin: 0 0 6px; font-size: 11px; line-height: 1.5; color: #d6d0f0; }
+.skill-guide-glossary p b { margin-right: 6px; }
+@media (max-width: 900px) {
+  .skill-guide-glossary { grid-template-columns: 1fr; }
+}
+
+.loadout-row-upgrade em {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: #b9ffd9;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   v7.2 Polish: Layout fixes, Credits, Volume Sliders, Hero Rename, Bestiary
+   ========================================================================== */
+/* v7.4: one fixed height for every wide panel, so switching tabs (商店 → 研究, 背包 → 鍛造)
+   no longer makes the window grow, shrink and re-centre. Short panels simply leave room below. */
+.system-panel.panel-wide {
+  height: min(880px, calc(100vh - 36px));
+  min-height: 0;
+}
+
+.portal-zone-card .zone-desc {
+  flex: 0 0 auto;
+}
+
+.portal-zone-card .zone-locked-box {
+  margin-top: auto;
+}
+
+.hero-name-edit-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-name-btn {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(124, 118, 178, 0.45);
+  background: rgba(24, 26, 52, 0.85);
+  color: var(--cyan);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.hero-name-btn:hover {
+  border-color: var(--cyan);
+}
+
+.hero-name-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.hero-name-form input {
+  width: 116px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--cyan);
+  background: rgba(10, 12, 26, 0.92);
+  color: #fff;
+  font-size: 12px;
+}
+
+.hero-name-form button {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(130, 122, 184, 0.45);
+  background: rgba(28, 30, 58, 0.9);
+  color: #f3ecff;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.setting-row.volume-row {
+  gap: 14px;
+}
+
+.volume-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 190px;
+}
+
+.volume-slider-wrap input[type='range'] {
+  flex: 1;
+  accent-color: var(--gold, #ffd670);
+  cursor: pointer;
+}
+
+.volume-slider-wrap b {
+  font-family: var(--font-num);
+  font-size: 12px;
+  width: 38px;
+  text-align: right;
+  color: var(--gold-strong);
+}
+
+.autosell-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.credits-box {
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(116, 108, 164, 0.32);
+  background: rgba(14, 16, 34, 0.86);
+}
+
+.credits-box summary {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--gold-strong);
+  cursor: pointer;
+  user-select: none;
+}
+
+.credits-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(116, 108, 164, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.credits-body p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.credits-body b {
+  color: #f4eeff;
+}
+
+.credits-body a {
+  color: var(--cyan);
+  text-decoration: underline;
+}
+
+.bounty-card.claimed {
+  opacity: 0.72;
+}
+
+.bestiary-count-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(114, 235, 255, 0.4);
+  background: rgba(16, 26, 46, 0.85);
+  color: var(--cyan);
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bestiary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bestiary-card {
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(116, 108, 164, 0.3);
+  background: rgba(16, 18, 38, 0.86);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bestiary-card.is-boss {
+  border-color: rgba(255, 198, 108, 0.45);
+  background: linear-gradient(155deg, rgba(42, 24, 52, 0.9), rgba(16, 16, 36, 0.92));
+}
+
+.bestiary-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.bestiary-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(110, 92, 200, 0.2);
+  border: 1px solid rgba(140, 128, 210, 0.35);
+  color: #e6dcff;
+  flex-shrink: 0;
+}
+
+.bestiary-card-head b {
+  display: block;
+  font-size: 13px;
+  color: #fff6e0;
+}
+
+.bestiary-card-head small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.bestiary-kills {
+  margin-left: auto;
+  font-family: var(--font-num);
+  font-size: 11px;
+  color: var(--emerald);
+  font-weight: 700;
+}
+
+.bestiary-lore {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.bestiary-tip {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #c8f3ff;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(22, 42, 62, 0.52);
+}
+
+@media (max-width: 720px) {
+  .bestiary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================================
+   Keybind Remapper, Gamepad Hint & Mythic Craft Pity Strip
+   ============================================================================ */
+.keybind-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.keybind-head h4 {
+  margin: 0;
+}
+
+.keybind-reset-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(136, 152, 210, 0.4);
+  background: rgba(24, 28, 56, 0.85);
+  color: #cdd8ff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.keybind-reset-btn:hover {
+  border-color: rgba(114, 235, 255, 0.72);
+  color: #fff;
+}
+
+.keybind-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.keybind-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(116, 114, 174, 0.28);
+  background: rgba(14, 16, 36, 0.72);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.keybind-btn {
+  min-width: 58px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(235, 199, 125, 0.45);
+  background: rgba(32, 30, 58, 0.9);
+  color: #ffe8a6;
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.keybind-btn:hover {
+  border-color: #72ebff;
+  color: #ffffff;
+}
+
+.keybind-btn.recording {
+  border-color: #72ebff;
+  background: rgba(34, 96, 128, 0.7);
+  color: #e6fbff;
+  animation: pulse-keybind 0.9s infinite ease-in-out;
+}
+
+@keyframes pulse-keybind {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(114, 235, 255, 0.4); }
+  50% { box-shadow: 0 0 0 4px rgba(114, 235, 255, 0.15); }
+}
+
+.gamepad-hint {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(120, 124, 180, 0.25);
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgba(206, 214, 245, 0.8);
+}
+
+.mythic-pity-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 130, 175, 0.42);
+  background: rgba(54, 18, 46, 0.56);
+  font-size: 11px;
+  color: #ffd9ea;
+}
+
+.mythic-pity-strip b {
+  color: #ffe08a;
+  font-family: var(--font-num);
+  font-size: 13px;
+}
+
+.mythic-pity-strip small {
+  color: #ff9ec4;
+  font-size: 11px;
+}
+
+@media (max-width: 720px) {
+  .keybind-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

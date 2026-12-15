@@ -27,6 +27,7 @@ import { EffekseerOverlay } from './render/effekseerOverlay'
 import { ZoneDecalLayer } from './render/zoneDecals'
 import { AtmosphereLayer } from './render/atmosphere'
 import { getGearLook, getHeroLook, heroLookLayers } from './items.js'
+import { gamepadBridge } from './gamepad.js'
 import {
   ensureDerived,
   ensureZoneVariants,
@@ -3656,7 +3657,9 @@ function renderWorldUi(hpG, floatPool, labelPool, w, h, engine, time) {
     const rInfo = RARITIES[rarity] || RARITIES.common
     const itemName = d.item?.name || d.label || d.name || '星塵掉落'
     const prefix = isMythic ? `★ [${rInfo.label}] ` : `[${rInfo.label}] `
-    labelPool.acquire(d.isCrystal ? itemName : `${prefix}${itemName}`, dp.x, dp.y - (isMythic ? 42 : 34) * scaleFactor, {
+    // Only real equipment shows a rarity tag; gold / crystal / material drops borrow a rarity
+    // purely for their colour and must not read as "[傳說] +4G".
+    labelPool.acquire(d.item ? `${prefix}${itemName}` : itemName, dp.x, dp.y - (isMythic ? 42 : 34) * scaleFactor, {
       fill: isMythic ? '#ff78ad' : rInfo.color,
       fontSize: isMythic ? 12.5 : 11.5,
       alpha: 0.98,
@@ -4695,6 +4698,8 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         if (!eng) return
 
         const dt = Math.min(0.05, app.ticker.deltaMS / 1000)
+        const modalOpen = Boolean(document.querySelector('.modal-backdrop, .intro-overlay-backdrop'))
+        gamepadBridge.poll(eng, { paused: modalOpen })
         if (typeof eng.update === 'function') {
           eng.update(dt)
         }
@@ -4710,7 +4715,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         const heroLookKey = `${heroLook.blade}|${heroLook.cloth}|${heroLook.glow}`
         if (heroLookKey !== lastHeroLookKey) {
           lastHeroLookKey = heroLookKey
-          ensureDerived(textures, Assets, ['', 'windup', 'attack'].flatMap((pose) => heroLookLayers(heroLook, pose)), () => disposed)
+          ensureDerived(textures, Assets, ['', 'windup', 'attack', 'hurt'].flatMap((pose) => heroLookLayers(heroLook, pose)), () => disposed)
         }
         if (eng.scene !== 'hub') {
           anim.update(eng, dt, getFacingSign)
@@ -4723,9 +4728,10 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
         const time = typeof eng.time === 'number' ? eng.time : performance.now() / 1000
         const shake = eng.settings?.shake === false ? 0 : (eng.screenShake || 0)
         const punch = eng.scene === 'hub' ? 0 : anim.punch
+        const zoomPulse = eng.scene === 'hub' || eng.settings?.shake === false ? 0 : (eng._cameraZoomPulse || 0)
         root.pivot.set(width / 2, height / 2)
         root.position.set(width / 2 + Math.sin(time * 86) * shake * 2.6, height / 2 + Math.cos(time * 73) * shake * 1.9)
-        root.scale.set(1 + punch * 0.014)
+        root.scale.set(1 + punch * 0.014 + zoomPulse * 0.055)
 
         const cinematic = eng.settings?.cinematic !== false
         if (cinematic !== cinematicOn) {
@@ -4751,7 +4757,7 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           decalLayer.hide()
           atmosphereLayer.hide()
           particleFxLayer.hideAll()
-          effekseerOverlay.render(eng, width, height, dt)
+          effekseerOverlay.setEnabled?.(false)
           floatPool.beginFrame()
           labelPool.beginFrame()
           renderHubScene(
@@ -4806,7 +4812,9 @@ export default function PixiArena({ engine, onSyncHud, onOpenPanel }) {
           renderSpawnPortals(vfxGraphics, width, height, eng, anim, time)
           renderDeathFx(vfxGraphics, width, height, eng, anim)
           particleFxLayer.render(textures, eng, theme, width, height, cam, time, sf)
-          effekseerOverlay.render(eng, width, height, dt)
+          const fxOn = eng.settings?.effects !== false
+          effekseerOverlay.setEnabled?.(fxOn)
+          if (fxOn) effekseerOverlay.render(eng, width, height, dt)
           renderArenaOverlay(overlayGraphics, width, height, eng, time, anim)
           renderWorldUi(hpBarGraphics, floatPool, labelPool, width, height, eng, time)
         }

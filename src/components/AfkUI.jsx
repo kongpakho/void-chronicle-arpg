@@ -436,12 +436,19 @@ export function MaterialExchange({ hud, engine, onSyncHud }) {
           return (
             <div key={`${opt.from}-${opt.to}`} className="mat-exchange-row">
               <span className="mat-ex-from" style={{ '--mat-color': from.color }}>
-                <MatIcon matId={from.id} fallback={from.icon} /> {from.name} ×{opt.cost}
-                <small className={ok ? 'ok' : 'lack'}>持有 {fmtNum(have)}</small>
+                <MatIcon matId={from.id} fallback={from.icon} />
+                <span className="mat-ex-text">
+                  {from.name} ×{opt.cost}
+                  <small className={ok ? 'ok' : 'lack'}>持有 {fmtNum(have)}</small>
+                </span>
               </span>
               <span className="mat-ex-arrow">→</span>
               <span className="mat-ex-to" style={{ '--mat-color': to.color }}>
-                <MatIcon matId={to.id} fallback={to.icon} /> {to.name} ×{opt.gain}
+                <MatIcon matId={to.id} fallback={to.icon} />
+                <span className="mat-ex-text">
+                  {to.name} ×{opt.gain}
+                  <small>持有 {fmtNum(materials[opt.to] || 0)}</small>
+                </span>
               </span>
               <button
                 type="button"

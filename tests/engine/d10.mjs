@@ -316,9 +316,10 @@ function mob(e, kind, x, y, opts = {}) {
   assert(eTap.beginSkillInput('1') === true && eTap._chargeState !== null, 'beginSkillInput starts charging rift_pierce')
   eTap.update(0.05) // 0.05s < 0.12s tap threshold
   eTap.vfx = []
+  const tapHpBefore = mTap.hp
   assert(withRandom(0.999, () => eTap.releaseSkillInput('1')) === true, 'releaseSkillInput after 0.05s casts skill')
   const tapDist = eTap.hero.x - 20
-  const tapDmg = 1e9 - mTap.hp
+  const tapDmg = tapHpBefore - mTap.hp
   assert(
     near(tapDist, 16, 0.01) && !eTap.vfx.some((v) => v.type === 'charge_release'),
     `short tap (<0.12s) casts with 0% charge (travel=${tapDist.toFixed(2)}, no charge_release VFX)`
@@ -348,9 +349,12 @@ function mob(e, kind, x, y, opts = {}) {
     'holding 1.0s reaches full charge (hud.charge.ratio===1, full===true, hero.chargeRatio===1)'
   )
   eFull.vfx = []
+  // Measure only the release hit: during the 1.0s hold the zone can still chip the target
+  // (hazards / random procs), which made this check flaky.
+  const hpBeforeRelease = mFull.hp
   assert(withRandom(0.999, () => eFull.releaseSkillInput('1')) === true, 'releasing full charge casts rift_pierce')
   const fullDist = eFull.hero.x - 20
-  const fullDmg = 1e9 - mFull.hp
+  const fullDmg = hpBeforeRelease - mFull.hp
   assert(
     eFull.vfx.some((v) => v.type === 'charge_release') && eFull._chargeState === null && eFull.hero.chargeRatio === 0,
     'releasing full charge spawns charge_release VFX and resets charge state'

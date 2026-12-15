@@ -221,6 +221,8 @@ export const EXPLORE_ZONES = [
     color: '#ff5d8e',
     desc: '狂暴敵群盤踞的星淵前線，敵人攻勢兇猛，全系列套裝皆以 T6 高品質與高傳說／神話機率產出。',
     mobs: ['crawler', 'hound', 'guardian', 'warden'],
+    specialMobs: [{ kind: 'bomber', chance: 0.45, minWave: 1 }],
+    waveEvents: ['ambush', 'crimson_snipers', 'imp_rush', 'elite_duo'],
     bossId: 'devourer',
     goldBonus: 1.45,
     dropTier: 6,
@@ -244,7 +246,9 @@ export const EXPLORE_ZONES = [
     color: '#56e8a6',
     desc: '古代星艦核心廢墟，不再掉落普通白裝，全 8 大套裝以最高 T10 數值與極高傳說／神話機率爆發產出！',
     mobs: ['hound', 'guardian', 'archer', 'warden'],
-    bossId: 'arbiter',
+    specialMobs: [{ kind: 'sniper', chance: 0.4, minWave: 1 }, { kind: 'charger', chance: 0.35, minWave: 2 }],
+    waveEvents: ['void_phalanx', 'charge_line', 'imp_rush', 'elite_duo'],
+    bossId: 'flagship',
     goldBonus: 1.35,
     dropTier: 10,
   },
@@ -1214,7 +1218,7 @@ export const PASSIVE_LIBRARY = [
   },
   {
     id: 'chain_master', name: '連攜大師', icon: '⛓', category: 'combat', afkOnly: false,
-    desc: '連攜上限從 4 層變 6 層。（D 期啟用）',
+    desc: '連攜上限從 4 層變 6 層。',
     unlock: { kind: 'boss', value: 'frontier_azure', label: '第 2 區頭目首殺' }, unlockCost: PASSIVE_COST(4800),
   },
   {
@@ -1229,7 +1233,7 @@ export const PASSIVE_LIBRARY = [
   },
   {
     id: 'focus', name: '蓄能', icon: '◎', category: 'combat', afkOnly: false,
-    desc: '蓄力時間 -40%，滿蓄力額外破韌 +30。（D 期啟用）',
+    desc: '蓄力時間 -40%，滿蓄力額外破韌 +30。',
     unlock: { kind: 'tower', value: 15, label: '高塔第 15 層' }, unlockCost: PASSIVE_COST(5400),
   },
   {
@@ -1631,6 +1635,14 @@ export const BOSS_ROSTER = [
     phase2Color: '#c94cff',
     patterns: ['spiralBarrage', 'vortexBurst', 'meteors'],
   },
+  {
+    id: 'flagship',
+    name: '星艦審判長',
+    title: 'Emerald Flagship Sovereign',
+    color: '#56e8a6',
+    phase2Color: '#ffd670',
+    patterns: ['orbitalSweep', 'coreOverload', 'turretBarrage'],
+  },
 ]
 
 export function getBossConfig(index = 1, forcedId = null) {
@@ -1969,6 +1981,8 @@ export const GUILD_BUFFS = [
     baseGold: 2200,
     baseCrystals: 210,
     maxLevel: 10,
+    // Shown in the research panel; must match engine.js (_computeStats atkMult).
+    bonusText: (lvl) => `攻擊 +${lvl * 4}%`,
   },
   {
     id: 'critArray',
@@ -1978,6 +1992,7 @@ export const GUILD_BUFFS = [
     baseGold: 2600,
     baseCrystals: 240,
     maxLevel: 10,
+    bonusText: (lvl) => `暴擊 +${+(lvl * 1.5).toFixed(1)}%・爆傷 +${lvl * 5}%`,
   },
   {
     id: 'lootMatrix',
@@ -1987,6 +2002,7 @@ export const GUILD_BUFFS = [
     baseGold: 2000,
     baseCrystals: 180,
     maxLevel: 10,
+    bonusText: (lvl) => `星幣 +${lvl * 10}%・裝備掉率 +${lvl * 8}%`,
   },
 ]
 
@@ -2306,6 +2322,8 @@ export const EXPLORE_WAVE_EVENTS = {
   imp_rush: { id: 'imp_rush', name: '星盜潮', desc: '一群虛空星盜帶著秘寶出沒！', color: '#ffd670' },
   elite_duo: { id: 'elite_duo', name: '菁英雙人組', desc: '兩隻帶詞綴的菁英聯手出擊！', color: '#ffad5c' },
   charge_line: { id: 'charge_line', name: '衝鋒陣列', desc: '裂地衝鋒者列陣衝來，閃開後趁暈眩反擊！', color: '#ff9d4a' },
+  crimson_snipers: { id: 'crimson_snipers', name: '緋紅狙擊陣', desc: '斷層狙擊手與虛空祭司組成交叉火力網，優先切後排！', color: '#ff5d8e' },
+  void_phalanx: { id: 'void_phalanx', name: '星艦方陣', desc: '殘響守衛掩護祭司與狙擊手推進，繞背或破韌瓦解陣形！', color: '#56e8a6' },
 }
 export const WAVE_EVENT_TUNING = { minWave: 4, chance: 0.3 }
 
@@ -2389,19 +2407,19 @@ export function getComboRank(combo) {
 // ============================================================================
 export const MATERIALS = {
   shard_obsidian: { id: 'shard_obsidian', name: '紫曜碎晶', icon: '◆', color: '#9f75ff', tier: 1, zoneId: 'frontier_obsidian', kind: 'common', desc: '紫曜外圍荒野異獸體內凝結的碎晶，鍛造討伐印記的基礎素材。' },
-  core_storm: { id: 'core_storm', name: '雷核殘片', icon: '⚡', color: '#6ceeff', tier: 1, zoneId: 'frontier_obsidian', kind: 'rare', desc: '帶有星雷餘能的核心殘片，可定向打造【星雷套裝】。' },
+  core_storm: { id: 'core_storm', name: '雷核殘片', icon: '⚡', color: '#6ceeff', tier: 1, zoneId: 'frontier_obsidian', kind: 'rare', desc: '帶有星雷餘能的核心殘片，用於鍛造討伐印記與定向打造全 8 大套裝。' },
   trophy_forgelord: { id: 'trophy_forgelord', name: '鑄王熔心', icon: '♨', color: '#e34a7b', tier: 1, zoneId: 'frontier_obsidian', kind: 'trophy', desc: '深淵鑄王的熔融心核。用於神話打造與 +11 以上強化。' },
 
   quartz_azure: { id: 'quartz_azure', name: '蒼穹石英', icon: '◆', color: '#5bc7ff', tier: 2, zoneId: 'frontier_azure', kind: 'common', desc: '蒼穹斷層遺跡中隨處可見的高純度石英。' },
-  seal_arbiter: { id: 'seal_arbiter', name: '審判徽記', icon: '⚖', color: '#ffd45c', tier: 2, zoneId: 'frontier_azure', kind: 'rare', desc: '殘響守衛佩戴的審判徽記，可定向打造【聖域套裝】。' },
+  seal_arbiter: { id: 'seal_arbiter', name: '審判徽記', icon: '⚖', color: '#ffd45c', tier: 2, zoneId: 'frontier_azure', kind: 'rare', desc: '殘響守衛佩戴的審判徽記，用於鍛造討伐印記與定向打造全 8 大套裝。' },
   trophy_arbiter: { id: 'trophy_arbiter', name: '審判者光環', icon: '☼', color: '#4fc3ff', tier: 2, zoneId: 'frontier_azure', kind: 'trophy', desc: '蒼穹審判者的光環碎片。用於神話打造與 +11 以上強化。' },
 
   blood_crystal: { id: 'blood_crystal', name: '緋紅血晶', icon: '◆', color: '#ff5d8e', tier: 3, zoneId: 'frontier_crimson', kind: 'common', desc: '星淵裂口滲出的血色結晶。' },
-  devourer_fang: { id: 'devourer_fang', name: '噬星之牙', icon: '🦷', color: '#ff9c6e', tier: 3, zoneId: 'frontier_crimson', kind: 'rare', desc: '噬星眷屬的利牙，可定向打造【血蝕套裝】。' },
+  devourer_fang: { id: 'devourer_fang', name: '噬星之牙', icon: '🦷', color: '#ff9c6e', tier: 3, zoneId: 'frontier_crimson', kind: 'rare', desc: '噬星眷屬的利牙，用於鍛造討伐印記與定向打造全 8 大套裝。' },
   trophy_devourer: { id: 'trophy_devourer', name: '噬星者心臟', icon: '❤', color: '#c94cff', tier: 3, zoneId: 'frontier_crimson', kind: 'trophy', desc: '緋紅噬星者仍在跳動的心臟。用於神話打造與 +11 以上強化。' },
 
   hull_alloy: { id: 'hull_alloy', name: '古艦合金', icon: '◆', color: '#56e8a6', tier: 4, zoneId: 'frontier_emerald', kind: 'common', desc: '古代星艦殘骸剝落的合金板。' },
-  ship_chip: { id: 'ship_chip', name: '星艦晶片', icon: '▣', color: '#f0ce73', tier: 4, zoneId: 'frontier_emerald', kind: 'rare', desc: '仍可運作的艦載晶片，可定向打造【星艦套裝】。' },
+  ship_chip: { id: 'ship_chip', name: '星艦晶片', icon: '▣', color: '#f0ce73', tier: 4, zoneId: 'frontier_emerald', kind: 'rare', desc: '仍可運作的艦載晶片，用於鍛造討伐印記與定向打造全 8 大套裝。' },
   trophy_flagship: { id: 'trophy_flagship', name: '旗艦星核', icon: '✹', color: '#ffd670', tier: 4, zoneId: 'frontier_emerald', kind: 'trophy', desc: '旗艦型審判者的動力星核。用於神話打造與 +11 以上強化。' },
 }
 
@@ -2429,7 +2447,7 @@ export const ZONE_BOSS_CONFIG = {
   frontier_obsidian: { hpMult: 20, atkMult: 4.1, nameSuffix: '', goldReward: 6000, crystalReward: 900, recBossCpMult: 1.3 },
   frontier_azure: { hpMult: 30, atkMult: 4.3, nameSuffix: '', goldReward: 13000, crystalReward: 1800, recBossCpMult: 1.3 },
   frontier_crimson: { hpMult: 31, atkMult: 7.6, nameSuffix: '', goldReward: 26000, crystalReward: 3400, recBossCpMult: 1.3 },
-  frontier_emerald: { hpMult: 36, atkMult: 9.0, nameSuffix: '·旗艦型', affinityId: 'flagship', goldReward: 46000, crystalReward: 5600, recBossCpMult: 1.3 },
+  frontier_emerald: { hpMult: 36, atkMult: 9.0, nameSuffix: '', affinityId: 'flagship', goldReward: 46000, crystalReward: 5600, recBossCpMult: 1.3 },
 }
 
 export const OFFLINE_REWARD_RULES = {
@@ -2478,4 +2496,166 @@ export const EXPLORE_DROPS = {
   eliteItem: 0.06,
   eliteChestChance: 0.05,
   eliteChestItems: 1, // 1 epic+ item
+}
+
+// ============================================================================
+// v7.2 ACHIEVEMENTS & BESTIARY (Completion, Lore & Tactical Reference)
+// ============================================================================
+export const ACHIEVEMENTS = [
+  {
+    id: 'first_blood',
+    name: '初入星淵',
+    icon: '⚔',
+    color: '#71e0a0',
+    desc: '累計擊敗 50 隻異界敵人',
+    reward: { gold: 1500, crystals: 150, cores: 0 },
+  },
+  {
+    id: 'slayer_1000',
+    name: '千敵斬滅',
+    icon: '🔥',
+    color: '#ff9d5c',
+    desc: '累計擊敗 1,000 隻異界敵人',
+    reward: { gold: 6000, crystals: 600, cores: 1 },
+  },
+  {
+    id: 'perfect_dodger',
+    name: '幽影舞者',
+    icon: '✧',
+    color: '#72ebff',
+    desc: '累計觸發 20 次「完美閃避」',
+    reward: { gold: 3000, crystals: 350, cores: 1 },
+  },
+  {
+    id: 'combo_sss',
+    name: '星穹狂潮',
+    icon: '⚡',
+    color: '#ffd670',
+    desc: '達成 50 連擊（SSS 評價）',
+    reward: { gold: 3500, crystals: 400, cores: 1 },
+  },
+  {
+    id: 'clear_z1',
+    name: '鑄王終結者',
+    icon: '☠',
+    color: '#9f75ff',
+    desc: '首次討伐第 1 區頭目【深淵鑄王】',
+    reward: { gold: 3000, crystals: 300, cores: 1 },
+  },
+  {
+    id: 'clear_z2',
+    name: '斷層破壁者',
+    icon: '⚖',
+    color: '#5bc7ff',
+    desc: '首次討伐第 2 區頭目【蒼穹審判者】',
+    reward: { gold: 6000, crystals: 600, cores: 1 },
+  },
+  {
+    id: 'clear_z3',
+    name: '星淵獵手',
+    icon: '🩸',
+    color: '#ff5d8e',
+    desc: '首次討伐第 3 區頭目【緋紅噬星者】',
+    reward: { gold: 10000, crystals: 1000, cores: 2 },
+  },
+  {
+    id: 'clear_all_zones',
+    name: '遺跡戰線制霸',
+    icon: '👑',
+    color: '#ffd670',
+    desc: '討伐全部 4 區頭目，擊破【星艦審判長】',
+    reward: { gold: 25000, crystals: 2500, cores: 4 },
+  },
+  {
+    id: 'tower_10',
+    name: '深淵攀登者',
+    icon: '🗼',
+    color: '#b17bff',
+    desc: '突破無盡深淵高塔第 10 層',
+    reward: { gold: 5000, crystals: 500, cores: 2 },
+  },
+  {
+    id: 'tower_20',
+    name: '虛空行者',
+    icon: '🌌',
+    color: '#6ceeff',
+    desc: '突破無盡深淵高塔第 20 層',
+    reward: { gold: 12000, crystals: 1200, cores: 3 },
+  },
+  {
+    id: 'resonance_awake',
+    name: '完全覺醒',
+    icon: '✦',
+    color: '#ffad5c',
+    desc: '6 部位總強化達到 +42（解鎖套裝覺醒 III）',
+    reward: { gold: 15000, crystals: 1500, cores: 3 },
+  },
+  {
+    id: 'rune_collector',
+    name: '符文學者',
+    icon: '⬡',
+    color: '#d49cff',
+    desc: '解鎖至少 8 顆雙槽技能符文',
+    reward: { gold: 6000, crystals: 800, cores: 2 },
+  },
+]
+
+export const BESTIARY_ENTRIES = [
+  { kind: 'crawler', name: '裂痕爬獸', role: '蜂群近戰', lore: '從星際裂縫湧出的基礎蟲群，單體脆弱但死後體內星能會短暫膨脹引爆。', tip: '擊殺後留意腳下 0.6 秒自爆圈，及時移步。' },
+  { kind: 'hound', name: '黯晶獵犬', role: '高速突襲', lore: '背脊嵌滿晶刺的星淵掠食者，習慣蓄力直線撲殺獵物。', tip: '側向閃避直線預警後，牠會踉蹌 1.2 秒並承傷 +30% 且必吃暴擊。' },
+  { kind: 'guardian', name: '殘響守衛', role: '重裝盾衛', lore: '古代遺跡的自動防衛構裝體，正面裝甲能吸收大量衝擊。', tip: '正面攻擊減傷 60%！繞到背後或先打滿破韌條再爆發。' },
+  { kind: 'archer', name: '星痕射手', role: '遠程壓制', lore: '擅長保持距離並齊射三連星痕箭的遠距異種。', tip: '利用突進或閃現拉近距離，或側向走位穿過扇形彈道間隙。' },
+  { kind: 'warden', name: '虛空祭司', role: '護盾支援', lore: '潛伏於陣線後方的能量操縱者，定期為周遭友軍展開 25% 生命護盾。', tip: '優先集火目標！別讓牠反覆幫前排補盾拖長戰鬥。' },
+  { kind: 'spore_nest', name: '孢囊巢', role: '孵化巢穴', lore: '紮根於裂谷岩層的活體孵化囊，每隔 6 秒孵出一隻幼獸。', tip: '不會移動但會不斷增兵，進場第一時間優先拆除。' },
+  { kind: 'bomber', name: '爆裂爬獸', role: '自爆工兵', lore: '背部鼓脹高熱星核囊的突變爬獸，貼身後點燃 1 秒引信自爆。', tip: '引爆也會炸傷周圍敵人 35% 最大生命！可引怪同歸於盡，或在引爆前搶殺取消。' },
+  { kind: 'sniper', name: '斷層狙擊手', role: '長距狙殺', lore: '架設超遠距星能光束的精銳射手，鎖定後發射貫穿全場的致命光束。', tip: '看到細長雷射瞄準線（1.35 秒）立刻垂直走開，切忌直線後退。' },
+  { kind: 'charger', name: '裂地衝鋒者', role: '破陣重騎', lore: '覆蓋角質重甲的巨獸，蓄力後會筆直猛衝直到撞上邊界牆壁。', tip: '閃開衝鋒路徑，牠撞牆後會暈眩 1.5 秒、承傷 +50% 且必吃暴擊！' },
+  { kind: 'treasure_imp', name: '虛空星盜', role: '秘寶逃犯', lore: '背負大量星幣與高階裝備的狡猾小鬼，見到行者只會拚命逃跑。', tip: '不會還手，善用突進、凍結減速或加速技能全力追殺！' },
+  { kind: 'boss_forgelord', name: '深淵鑄王', role: '第 1 區頭目', lore: '盤據紫曜裂谷的熔爐巨像，擅長隕星轟擊、裂界光束與環形新星。', tip: '抗灼燒、弱凍結（2× 疊層）。環形新星內圈安全，可貼身輸出。' },
+  { kind: 'boss_arbiter', name: '蒼穹審判者', role: '第 2 區頭目', lore: '蒼穹斷層的裁決兵器，能施放十字雷射、追蹤光球與全場審判。', tip: '抗感電、弱灼燒（+30%）。全場審判務必站進綠色安全圈，還能回復 +12 共鳴。' },
+  { kind: 'boss_devourer', name: '緋紅噬星者', role: '第 3 區頭目', lore: '吞噬星核的深淵巨獸，以重力漩渦拉扯獵物並傾瀉螺旋彈幕。', tip: '免疫拉扯、弱印記（承傷 +30%）。遇到漩渦拉扯請扣好閃現逃出爆圈。' },
+  { kind: 'boss_flagship', name: '星艦審判長', role: '第 4 區最終頭目', lore: '沉睡於翡翠古星艦骸核心的旗艦級主宰，操控軌道雙光束、炮火齊射與星核超載。', tip: '抗凍結、弱感電（放電 +2 目標）。利用感電連鎖同時清掉展開的護衛與炮陣，並抓準星核超載安全圈反打！' },
+]
+
+export const DEFAULT_KEYBINDS = {
+  skill1: '1',
+  skill2: '2',
+  skill3: '3',
+  skill4: '4',
+  skill5: '5',
+  dash: ' ',
+  ult: 'r',
+  auto: 't',
+  target: 'Tab',
+}
+
+export const KEYBIND_ACTIONS = [
+  { id: 'skill1', label: '技能槽 1' },
+  { id: 'skill2', label: '技能槽 2' },
+  { id: 'skill3', label: '技能槽 3' },
+  { id: 'skill4', label: '技能槽 4' },
+  { id: 'skill5', label: '技能槽 5' },
+  { id: 'dash', label: '閃現 / 閃避' },
+  { id: 'ult', label: '終極技' },
+  { id: 'auto', label: '切換自動掛機' },
+  { id: 'target', label: '切換鎖定目標' },
+]
+
+export function normalizeKeybindKey(rawKey) {
+  if (typeof rawKey !== 'string' || !rawKey.length) return null
+  if (rawKey === 'Escape' || rawKey === 'Meta' || rawKey === 'OS' || rawKey === 'Control' || rawKey === 'Alt' || rawKey === 'Shift') {
+    return null
+  }
+  if (rawKey === ' ' || rawKey === 'Spacebar' || rawKey.toLowerCase() === 'space') return ' '
+  if (rawKey === 'Tab' || rawKey.toLowerCase() === 'tab') return 'Tab'
+  if (rawKey.length === 1) return rawKey.toLowerCase()
+  if (/^F([1-9]|1[0-2])$/i.test(rawKey)) return rawKey.toUpperCase()
+  return null
+}
+
+export function formatKeybindLabel(key) {
+  if (key === ' ') return 'Space'
+  if (key === 'Tab') return 'Tab'
+  if (!key) return '—'
+  return String(key).toUpperCase()
 }

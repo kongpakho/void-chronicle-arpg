@@ -140,6 +140,12 @@ export class EffekseerOverlay {
     this.canvas.style.mixBlendMode = 'screen'
     this.canvas.style.opacity = '0.92'
     this.canvas.setAttribute('aria-hidden', 'true')
+    this._enabled = true
+    this._onContextLost = (e) => {
+      e.preventDefault()
+      this.ready = false
+    }
+    this.canvas.addEventListener('webglcontextlost', this._onContextLost, false)
     hostEl.appendChild(this.canvas)
 
     this._init().catch((err) => {
@@ -180,6 +186,16 @@ export class EffekseerOverlay {
         }
       )
       this.effects[key] = effect
+    }
+  }
+
+  setEnabled(enabled) {
+    const next = Boolean(enabled)
+    if (this._enabled === next) return
+    this._enabled = next
+    this.canvas.style.display = next ? 'block' : 'none'
+    if (!next && this.activeHandles.length > 0) {
+      this.clearAll()
     }
   }
 
@@ -421,6 +437,9 @@ export class EffekseerOverlay {
   destroy() {
     this.disposed = true
     this.ready = false
+    if (this._onContextLost && this.canvas) {
+      this.canvas.removeEventListener('webglcontextlost', this._onContextLost, false)
+    }
     if (this.context) {
       try {
         this.context.stopAll()

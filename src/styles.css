@@ -4614,23 +4614,28 @@ input:focus-visible {
   50% { box-shadow: 0 0 0 1px rgba(140, 120, 210, 0.38), 0 0 38px rgba(110, 80, 220, 0.3), inset 0 0 40px rgba(0, 0, 0, 0.45); }
 }
 
-/* skill slots: sheen sweep when ready, lift on hover */
+/* skill slots: sheen sweep when ready, lift on hover (avoid overflow:hidden so tooltip/badges/charge-ring are never clipped) */
 .skill-slot {
-  overflow: hidden;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 .skill-slot:not(.cooling)::after {
   content: '';
   position: absolute;
-  inset: -30%;
-  background: linear-gradient(115deg, transparent 44%, rgba(255, 255, 255, 0.28) 50%, transparent 56%);
-  transform: translateX(-80%);
-  animation: slotSheen 4.2s ease-in-out infinite;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.28) 50%, transparent 62%);
+  background-size: 260% 100%;
+  background-position: 140% 0;
+  animation: slotSheenBg 4.2s ease-in-out infinite;
   pointer-events: none;
 }
 .skill-slot:hover {
   transform: translateY(-3px);
   box-shadow: 0 6px 18px color-mix(in srgb, var(--skill, #8f6cff) 45%, transparent), 0 0 0 1px color-mix(in srgb, var(--skill, #8f6cff) 70%, transparent);
+}
+@keyframes slotSheenBg {
+  0%, 62% { background-position: 140% 0; }
+  100% { background-position: -140% 0; }
 }
 @keyframes slotSheen {
   0%, 62% { transform: translateX(-80%); }
@@ -4669,3 +4674,548 @@ input:focus-visible {
 .death-recap-icon { font-size: 16px; filter: drop-shadow(0 0 6px rgba(255, 80, 110, 0.7)); }
 .death-recap small { display: block; margin-top: 4px; font-size: 10.5px; color: #d9b8c4; }
 .death-recap p { margin: 6px 0 0; font-size: 11.5px; color: #ffe3a0; line-height: 1.45; }
+
+/* ==========================================================================
+   v7.2 Polish: Title Intro, Onboarding Strip, Campaign Victory, Mobile Bar
+   ========================================================================== */
+.intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background:
+    radial-gradient(circle at 30% 35%, rgba(114, 78, 226, 0.32), transparent 55%),
+    radial-gradient(circle at 75% 70%, rgba(62, 188, 224, 0.22), transparent 50%),
+    rgba(6, 7, 18, 0.92);
+  backdrop-filter: blur(12px);
+}
+
+.intro-card {
+  width: min(820px, calc(100vw - 32px));
+  display: grid;
+  grid-template-columns: 270px 1fr;
+  gap: 24px;
+  padding: 28px;
+  border-radius: 16px;
+  border: 1px solid rgba(242, 200, 114, 0.55);
+  background: linear-gradient(155deg, rgba(24, 24, 52, 0.97), rgba(10, 12, 28, 0.98));
+  box-shadow:
+    0 28px 90px rgba(0, 0, 0, 0.85),
+    0 0 60px rgba(130, 86, 240, 0.24),
+    inset 0 0 36px rgba(140, 96, 255, 0.14);
+}
+
+.intro-hero-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  border-radius: 12px;
+  border: 1px solid rgba(136, 122, 204, 0.3);
+  background: radial-gradient(circle at 50% 60%, rgba(138, 92, 246, 0.34), rgba(11, 13, 30, 0.85) 70%);
+  overflow: hidden;
+}
+
+.intro-hero-art img {
+  width: 92%;
+  max-width: 240px;
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.72));
+}
+
+.intro-aura {
+  position: absolute;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 214, 112, 0.25), rgba(132, 92, 245, 0.15) 55%, transparent 72%);
+  filter: blur(8px);
+}
+
+.intro-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.intro-kicker {
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--cyan);
+}
+
+.intro-copy h1 {
+  margin: 6px 0 0;
+  font-family: var(--font-display);
+  font-size: 32px;
+  line-height: 1.08;
+  letter-spacing: 0.08em;
+  color: var(--gold-strong);
+  text-shadow: 0 0 24px rgba(255, 214, 112, 0.35);
+}
+
+.intro-copy h2 {
+  margin: 2px 0 12px;
+  font-size: 18px;
+  letter-spacing: 0.18em;
+  color: #efe7ff;
+}
+
+.intro-lore {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.intro-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.intro-pillars div {
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(118, 110, 174, 0.32);
+  background: rgba(16, 18, 38, 0.86);
+}
+
+.intro-pillars b {
+  display: block;
+  font-size: 12px;
+  color: #fff3d2;
+}
+
+.intro-pillars small {
+  display: block;
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.intro-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.intro-form label {
+  flex: 1;
+  min-width: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.intro-form label span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.intro-form input {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(134, 126, 196, 0.5);
+  background: rgba(10, 12, 26, 0.92);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.intro-form input:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(255, 214, 112, 0.2);
+}
+
+.intro-start-btn {
+  padding: 10px 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 224, 134, 0.85);
+  background: linear-gradient(135deg, #f3c464, #d58b38);
+  color: #160f08;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  box-shadow: 0 8px 26px rgba(243, 196, 100, 0.32);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.intro-start-btn:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+}
+
+/* Onboarding 4-Step Guide Strip */
+.onboarding-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  margin: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(114, 235, 255, 0.42);
+  background: linear-gradient(90deg, rgba(20, 34, 60, 0.92), rgba(26, 20, 52, 0.92));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.onboarding-step-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(114, 235, 255, 0.16);
+  border: 1px solid rgba(114, 235, 255, 0.55);
+  color: var(--cyan);
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.onboarding-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.onboarding-text b {
+  display: block;
+  font-size: 12.5px;
+  color: #fff6dc;
+}
+
+.onboarding-text small {
+  display: block;
+  font-size: 11px;
+  color: #c5cde8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.onboarding-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.onboarding-cta {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 214, 112, 0.72);
+  background: linear-gradient(135deg, rgba(102, 74, 28, 0.9), rgba(50, 38, 20, 0.92));
+  color: var(--gold-strong);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.onboarding-cta:hover {
+  filter: brightness(1.12);
+}
+
+.onboarding-skip {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(128, 120, 180, 0.35);
+  background: rgba(18, 20, 40, 0.8);
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.onboarding-skip:hover {
+  color: #fff;
+  border-color: rgba(255, 130, 156, 0.6);
+}
+
+.campaign-clear-ribbon {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 214, 112, 0.75);
+  background: linear-gradient(135deg, rgba(84, 58, 18, 0.82), rgba(44, 24, 62, 0.86));
+  text-align: center;
+}
+
+.campaign-clear-ribbon b {
+  display: block;
+  font-size: 13.5px;
+  color: #ffe388;
+}
+
+.campaign-clear-ribbon small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #f4e6ff;
+}
+
+.menu-icon-btn.expand-all-btn {
+  border-style: dashed;
+  border-color: rgba(138, 128, 198, 0.48);
+  color: var(--text-muted);
+}
+
+/* Mobile / Narrow-Screen Quick Bar (hidden on desktop, visible <= 880px) */
+.mobile-quick-bar {
+  display: none;
+}
+
+@media (max-width: 880px) {
+  .mobile-quick-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 10px;
+    background: rgba(12, 14, 30, 0.94);
+    border-bottom: 1px solid rgba(118, 110, 174, 0.28);
+  }
+  .mobile-hp-mini {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-num);
+    font-size: 11px;
+  }
+  .mobile-lv {
+    color: var(--gold-strong);
+    font-weight: 800;
+  }
+  .mobile-hp-track {
+    position: relative;
+    flex: 1;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+  .mobile-hp-track i.hp {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: linear-gradient(90deg, #ff4b75, #ff829e);
+  }
+  .mobile-hp-track i.shield {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: rgba(114, 235, 255, 0.55);
+  }
+  .mobile-quick-tabs {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .mobile-quick-tabs button {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 5px 2px;
+    border-radius: 7px;
+    border: 1px solid rgba(116, 108, 164, 0.32);
+    background: rgba(20, 22, 44, 0.88);
+    color: #e6e0ff;
+    font-size: 13px;
+  }
+  .mobile-quick-tabs button.active {
+    border-color: var(--gold);
+    background: rgba(74, 54, 24, 0.85);
+    color: var(--gold-strong);
+  }
+  .mobile-quick-tabs button small {
+    font-size: 10px;
+  }
+  .mobile-badge {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    font-style: normal;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #ffd670;
+    color: #181006;
+  }
+  .intro-card {
+    grid-template-columns: 1fr;
+    padding: 18px;
+  }
+  .intro-hero-art {
+    min-height: 160px;
+  }
+  .intro-pillars {
+    grid-template-columns: 1fr;
+  }
+  .onboarding-text small {
+    white-space: normal;
+  }
+}
+
+/* ============================================================================
+   Touch Virtual Joystick (coarse pointer or <= 880px during combat)
+   ============================================================================ */
+.touch-joystick {
+  display: none;
+  position: fixed;
+  left: 20px;
+  bottom: 102px;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  z-index: 48;
+  touch-action: none;
+  user-select: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.touch-joystick-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(130, 210, 255, 0.36);
+  background: radial-gradient(circle, rgba(22, 34, 64, 0.25), rgba(14, 18, 38, 0.56));
+  box-shadow: inset 0 0 18px rgba(114, 235, 255, 0.14);
+}
+
+.touch-joystick.active .touch-joystick-ring {
+  border-color: rgba(114, 235, 255, 0.72);
+}
+
+.touch-joystick-knob {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 224, 146, 0.72);
+  background: radial-gradient(circle at 35% 30%, rgba(164, 240, 255, 0.75), rgba(40, 68, 120, 0.85));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 12px rgba(114, 235, 255, 0.3);
+  pointer-events: none;
+}
+
+@media (max-width: 880px), (hover: none) and (pointer: coarse) {
+  .touch-joystick {
+    display: flex;
+  }
+}
+
+/* ============================================================================
+   v7.4 Phone pass (≤ 560px): nothing in the top bar or the skill bar may fall
+   off-screen. The footer becomes two rows (EXP + AUTO, then the full hotbar).
+   ============================================================================ */
+@media (hover: none) and (pointer: coarse), (max-width: 880px) {
+  /* Keyboard legend means nothing on a touch screen */
+  .control-legend {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .currency-strip {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .currency-strip .currency-pill {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+
+  .top-actions {
+    gap: 4px;
+  }
+
+  /* Icon-only travel buttons; the help overlay lists keyboard keys, so drop it on phones */
+  .return-hub-btn b,
+  .portal-cta-btn b {
+    display: none;
+  }
+
+  .return-hub-btn,
+  .portal-cta-btn {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+
+  .top-actions .icon-btn[title='操作指南'] {
+    display: none;
+  }
+
+  .footer {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .footer .exp-wrap {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .footer .hotbar {
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .footer .skill-slot {
+    width: 44px;
+    height: 44px;
+  }
+
+  .footer .ult-orb-btn {
+    width: 50px;
+    height: 50px;
+    margin-left: 0;
+  }
+
+  /* Modal footer: currencies on one line, short close label */
+  .system-panel-foot {
+    gap: 8px;
+    padding: 9px 12px;
+  }
+
+  .foot-currencies {
+    gap: 8px;
+    font-size: 11px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .foot-currencies > span {
+    white-space: nowrap;
+  }
+
+  .foot-close-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 560px) {
+  .foot-close-extra {
+    display: none;
+  }
+}

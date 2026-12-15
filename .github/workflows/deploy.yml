@@ -37,6 +37,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Verify core engine tests
+        run: node tests/engine/g13.mjs && node tests/engine/h14.mjs && node tests/engine/i15.mjs && node tests/engine/j16.mjs && node tests/engine/k17.mjs && node tests/engine/l18.mjs && node tests/engine/m19.mjs
+
       - name: Build
         run: pnpm run build
 

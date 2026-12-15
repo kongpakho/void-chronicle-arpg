@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ECONOMY, EXTRA_SKILLS } from '../game/constants.js'
 import { StatusGlossary, StatusTag } from './StatusUI.jsx'
 import { SkillIcon } from './GameIcon.jsx'
+import SkillGuide from './SkillGuide.jsx'
 import PresetBar from './PresetBar.jsx'
 import PassivesSection from './PassivesSection.jsx'
 import AiStrategySection from './AiStrategySection.jsx'
@@ -378,6 +379,11 @@ function LoadoutRow({ slotKey, index, skillId, hud, armed, selected, canEdit, sp
             <ChargeableTag chargeable={isSkillChargeable(hud, skill)} />
             <SkillStatusTags skill={skill} />
           </span>
+          {!dual.form && !dual.effect && !Object.values(hud?.unlockedDualRunes || {}).some((r) => r > 0) ? (
+            <span className="loadout-row-runes">
+              <span title="每個技能有「形態」和「效果」2 個符文槽。符文從高塔每 5 層、試煉與區域頭目取得。">符文：尚未取得</span>
+            </span>
+          ) : (
           <span className="loadout-row-runes">
             <span className={dual.form ? 'on' : ''} style={dual.form ? { '--rune-color': dual.form.def.color } : undefined}>
               形態：{dual.form ? `${dual.form.def.icon} ${dual.form.def.name} ${dual.form.rank}階` : '未裝備'}
@@ -386,19 +392,21 @@ function LoadoutRow({ slotKey, index, skillId, hud, armed, selected, canEdit, sp
               效果：{dual.effect ? `${dual.effect.def.icon} ${dual.effect.def.name} ${dual.effect.rank}階` : '未裝備'}
             </span>
           </span>
+          )}
         </span>
       </button>
       {canUpgrade && (
         <button
           type="button"
           className="loadout-row-upgrade"
-          title={`升級 ${skill.name}：Lv.${level} → ${level + 1}（-1 技能點）`}
+          title={`升級 ${skill.name}：Lv.${level} → ${level + 1}（-1 技能點）\n效果 +8%${level === 4 ? '，並且冷卻 -10%' : ''}`}
           onClick={() => onUpgrade(skillId)}
         >
           升級
           <small>
             Lv.{level}→{level + 1}
           </small>
+          <em>{level === 4 ? '+8%・冷卻-10%' : '效果 +8%'}</em>
         </button>
       )}
     </div>
@@ -508,7 +516,16 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
 
   return (
     <div className="skills-sheet-list skills-panel">
-      <PresetBar hud={hud} engine={engine} onSyncHud={onSyncHud} />
+      {/* presets are an advanced feature: folded by default, the summary names the active one */}
+      <details className="preset-fold">
+        <summary>
+          <span>⚙ 配置預設</span>
+          <small>
+            目前：{(hud?.presets || []).find((p) => p.id === hud?.activePresetId)?.name || '預設'} · 每組記住技能、符文、被動與掛機 AI，可依地點自動切換（點開管理）
+          </small>
+        </summary>
+        <PresetBar hud={hud} engine={engine} onSyncHud={onSyncHud} />
+      </details>
 
       <div className="skills-tabbar">
         <div className="skills-tabs" role="tablist" aria-label="技能頁分頁">
@@ -555,6 +572,8 @@ export default function SkillsPanel({ hud, engine, onSyncHud }) {
       {tab === 'passive' && <PassivesSection hud={hud} engine={engine} onSyncHud={onSyncHud} />}
 
       {tab === 'ai' && <AiStrategySection hud={hud} engine={engine} onSyncHud={onSyncHud} />}
+
+      {tab === 'active' && <SkillGuide hud={hud} engine={engine} onSyncHud={onSyncHud} onPickSkill={(id) => setSelectedId(id)} />}
 
       {tab === 'active' && (
         <div className="skills-split">
