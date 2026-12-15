@@ -64,7 +64,7 @@ export function IntroTitleOverlay({ defaultName = '星界行者', onStart, engin
         </form>
       </div>
       <footer inert={guide}>
-        <small>STARFALL FRONTIER <i/> V.8.0</small>
+        <small>STARFALL FRONTIER <i/> V.9.0 · 3D</small>
         <button type="button" aria-label="音效" aria-pressed={sound} onClick={() => engine.updateSetting('sfx', !sound)}>
           <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z"/>
             <path d={sound ? 'M16 8q4 4 0 8M19 5q7 7 0 14' : 'M16 9l6 6m0-6-6 6'}/></svg>
@@ -76,7 +76,8 @@ export function IntroTitleOverlay({ defaultName = '星界行者', onStart, engin
           <Crest/><h3>行者指南</h3>
           <p><b>探索荒野</b>從據點出發，靠近敵人便會自動攻擊。按 T 或點 AUTO 可自動探索，離線最多累積 12 小時收益。</p>
           <p><b>躲開紅圈</b>用 WASD、搖桿或點擊移動。按 1–5 或點技能施放，在紅圈內按空白鍵或點閃現可完美閃避。共鳴充滿後按 R 施放終極技。</p>
-          <p><b>挑戰星蝕</b>想直接試身手？在據點選「星蝕突圍」，每波之間挑選一種星印，在 90 秒內擊敗頭目。</p>
+          <p><b>近戰反擊</b>按住 J 連擊。攻擊命中前按 K 精準格擋，再按 J 反擊。用滾輪調整 3D 鏡頭遠近，靠近據點設施按 E 使用。</p>
+          <p><b>裂隙遠征</b>穿越四重深境，每次清場都可選擇回血或挑戰險途。想打短局可選 90 秒的「星蝕突圍」。</p>
           <button type="button" autoFocus onClick={hideGuide}>返回標題</button>
         </article>
       </div>}
@@ -87,7 +88,7 @@ export function IntroTitleOverlay({ defaultName = '星界行者', onStart, engin
 /**
  * Compact 4-step non-intrusive onboarding strip that follows actual player progress.
  */
-export function OnboardingBar({ hud, engine, onOpenPanel, onSyncHud }) {
+export function OnboardingBar({ hud, engine, onOpenPanel, onSyncHud, compact }) {
   const ob = hud?.onboarding
   if (hud.activeTrialId || !ob || ob.done || ob.dismissed || !ob.introSeen) return null
   if (hud.zoneProgress?.frontier_obsidian?.cleared) return null
@@ -140,6 +141,13 @@ export function OnboardingBar({ hud, engine, onOpenPanel, onSyncHud }) {
     ctaLabel = '🌀 查看討伐進度'
     onCta = () => onOpenPanel?.('傳送門')
   }
+
+  if (compact) return <div className="v-guide">
+    <button onClick={onCta} title={hint}>
+      <b>指引 {stepNum}/4</b>{title}<span>›</span>
+    </button>
+    <button title="隱藏新手引導" onClick={() => {engine.dismissOnboarding?.(); onSyncHud?.()}}>×</button>
+  </div>
 
   return (
     <div className="onboarding-bar" role="region" aria-label="新手引導">

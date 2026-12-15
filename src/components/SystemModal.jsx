@@ -904,7 +904,7 @@ export default function SystemModal({ activePanel, setActivePanel, hud, engine, 
                           }}
                         >
                           {canAfford
-                            ? trial.entryGold ? `🪙 支付 ${trial.entryGold} 星幣入場` : '進入星蝕突圍'
+                            ? trial.entryGold ? `🪙 支付 ${trial.entryGold} 星幣入場` : '進入' + trial.name
                             : `星幣不足 (需 ${trial.entryGold})`}
                         </button>
                       </article>

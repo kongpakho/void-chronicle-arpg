@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { GameEngine } from './game/engine.js'
-import PixiArena from './game/PixiArena.jsx'
+import ThreeArena from './components/ThreeArena.jsx'
+import { VoyagerHud, Passages, DuelKeys } from './components/VoyagerHud.jsx'
+const PixiArena = React.lazy(() => import('./game/PixiArena.jsx'))
 import {
   ACHIEVEMENTS,
   BESTIARY_ENTRIES,
@@ -372,7 +374,16 @@ export default function App() {
   }
   const [tabBlocked, setTabBlocked] = useState(false)
 
+  const [classic, setClassic] = useState(() => {
+    try { return localStorage.getItem('void.view') === 'classic' } catch { return false }
+  })
+  const changeView = next => {
+    try { localStorage.setItem('void.view', next ? 'classic' : '3d') } catch {}
+    setClassic(next)
+  }
+  const ArenaView = classic ? PixiArena : ThreeArena
   const [hud, setHud] = useState(() => engine.getHudSnapshot())
+  const showIntroOverlay = Boolean(hud.onboarding && !hud.onboarding.introSeen && !hud.onboarding.done && !hud.onboarding.dismissed)
   const [leftTab, setLeftTab] = useState('懸賞')
   const [logFilter, setLogFilter] = useState('all')
   const [chatInput, setChatInput] = useState('')
@@ -464,6 +475,7 @@ export default function App() {
   // Clear stuck movement keys when opening modals/help
   useEffect(() => {
     if (activePanel || showHelp) {
+      engine.duel.held = false
       MOVEMENT_KEYS.forEach((k) => engine.setKey(k, false))
       engine.cancelSkillCharge?.()
     }
@@ -472,11 +484,13 @@ export default function App() {
   // Keyboard controls & focus-safe hotkeys (strictly ignores <input> & <textarea>)
   useEffect(() => {
     const clearMovementKeys = () => {
+      engine.duel.held = false
       MOVEMENT_KEYS.forEach((k) => engine.setKey(k, false))
       engine.cancelSkillCharge?.()
     }
 
     const onKeyDown = (event) => {
+      if (showIntroOverlay || returning || tabBlocked) return
       const activeTag = document.activeElement?.tagName
       const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || document.activeElement?.isContentEditable
 
@@ -496,6 +510,14 @@ export default function App() {
       if (isTyping || activePanelRef.current || showHelpRef.current || offlineOpenRef.current || engine.waveState === 'draft') return
 
       const lower = event.key.toLowerCase()
+      if (lower === 'e' && !event.repeat) {
+        const station = engine.nearbyStation()
+        if (station) {
+          event.preventDefault()
+          setActivePanel(station.panel)
+          return
+        }
+      }
       if (MOVEMENT_KEYS.includes(lower)) {
         event.preventDefault()
         engine.setKey(lower, true)
@@ -506,6 +528,16 @@ export default function App() {
       const normKey = normalizeKeybindKey(event.code === 'Space' ? ' ' : event.key)
       if (!normKey) return
 
+      if (engine.scene === 'combat' && engine.waveState === 'combat' && !engine._autoActive() && (normKey === kb.strike || normKey === kb.guard)) {
+        event.preventDefault()
+        if (event.repeat) return
+        if (normKey === kb.strike) {
+          engine.duel.held = true
+          engine.strike()
+        } else engine.guard()
+        syncHud()
+        return
+      }
       for (let i = 1; i <= 5; i += 1) {
         if (normKey === kb[`skill${i}`]) {
           if (event.repeat) return
@@ -558,6 +590,7 @@ export default function App() {
       const kb = engine.settings?.keybinds || DEFAULT_KEYBINDS
       const normKey = normalizeKeybindKey(event.code === 'Space' ? ' ' : event.key)
       if (!normKey) return
+      if (normKey === kb.strike) engine.duel.held = false
       for (let i = 1; i <= 5; i += 1) {
         if (normKey === kb[`skill${i}`]) {
           engine.releaseSkillInput?.(String(i))
@@ -575,7 +608,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', clearMovementKeys)
     }
-  }, [engine, syncHud])
+  }, [engine, syncHud, showIntroOverlay, returning, tabBlocked])
 
   const filteredChat = useMemo(() => {
     const list = hud.chat || []
@@ -726,7 +759,7 @@ export default function App() {
   const quests = hud.quests || []
   const claimableQuests = quests.filter((q) => !q.claimed && q.progress >= q.goal).length
   const claimableTotal = claimableQuests + (hud.achievementsClaimable || 0)
-  const showIntroOverlay = Boolean(hud.onboarding && !hud.onboarding.introSeen && !hud.onboarding.done && !hud.onboarding.dismissed)
+
   // Progressive disclosure: hide advanced hub tabs (素材/鍛造/商店/研究) for brand-new Lv.1 players until 5 kills or Lv.2 (or toggled on)
   const beginnerSimplified =
     !hud.settings?.showAllSystems &&
@@ -818,7 +851,7 @@ export default function App() {
   )
 
   return (
-    <main className={`game-shell ${isHub ? 'sanctuary' : 'in-battle'} ${!isHub && !detailsOpen ? 'compact' : ''} ${isEclipse ? 'eclipse' : ''}`}>
+    <main className={`game-shell ${classic?'classic':'immersive'} ${isHub ? 'sanctuary' : 'in-battle'} ${!isHub && !detailsOpen ? 'compact' : ''} ${isEclipse ? 'eclipse' : ''}`}>
       <div className="top-glow" />
 
       {tabBlocked && (
@@ -886,6 +919,7 @@ export default function App() {
 
         {/* Context Action Button + Audio / Help / Settings */}
         <div className="top-actions">
+          <button className="icon-btn" title="切換立體畫面" onClick={() => changeView(false)}>3D</button>
           {isHub ? (
             <button
               type="button"
@@ -948,7 +982,8 @@ export default function App() {
       </header>
 
       {/* Non-intrusive 4-Step Beginner Onboarding Strip */}
-      <OnboardingBar hud={hud} engine={engine} onOpenPanel={setActivePanel} onSyncHud={syncHud} />
+      {(classic || isHub) && <OnboardingBar hud={hud} engine={engine} compact={!classic}
+        onOpenPanel={setActivePanel} onSyncHud={syncHud} />}
 
       {/* Mobile / Narrow-Screen Quick Bar (shown <= 880px when rails collapse) */}
       <MobileQuickBar
@@ -1288,11 +1323,16 @@ export default function App() {
 
         {/* Center Arena */}
         <section className="arena">
-          {!showIntroOverlay && !returning && <PixiArena
+          {!showIntroOverlay && !returning && <React.Suspense fallback={null}><ArenaView
+            onFallback={() => { setClassic(true); engine._notify('無法啟用 3D，已切換到經典畫面') }}
             engine={engine} onSyncHud={syncHud} onOpenPanel={handleOpenPanel}
             menuOpen={Boolean(activePanel || showHelp || tabBlocked || hud.pendingOfflineReward)}
-          />}
-          {cpToast &&
+          /></React.Suspense>}
+          {!classic && <VoyagerHud claimable={claimableTotal} hud={hud} engine={engine} menu={SYSTEM_MENU} sync={syncHud}
+            open={handleOpenPanel} help={()=>setShowHelp(true)} classic={()=>changeView(true)}
+            title={()=>setReturning(true)} power={cpNow} back={handleReturnToHub} />}
+          {hud.waveState === 'passage' && <Passages hud={hud} choose={id => {engine.choosePassage(id);syncHud()}} />}
+          {cpToast && (classic || isHub || activePanel) &&
             createPortal(
             <div key={cpToast.key} className={`cp-toast ${cpToast.delta > 0 ? 'up' : 'down'}`} role="status">
               <small>戰力</small>
@@ -1367,7 +1407,7 @@ export default function App() {
                   </span>
                 </div>
 
-                {isExplore && hud.hazard && (
+                {(isExplore || stageMode.id === 'expedition') && hud.hazard && (
                   <div className="hazard-arena-pill" title={hud.hazard.desc}>
                     {hud.hazard.icon} {hud.hazard.name}
                   </div>
@@ -1483,7 +1523,7 @@ export default function App() {
 
               {/* Center-Top Alert Banner */}
               {hud.bannerText && !drafting &&
-                !showTowerBlessingDraft &&
+                hud.waveState !== 'passage' && !showTowerBlessingDraft &&
                 !showTowerFloorCleared &&
                 !showTrialResult &&
                 !showZoneBossResult &&
@@ -1611,6 +1651,7 @@ export default function App() {
                         ? `討伐成功！獲得專屬戰利品【${clearSummary.trophyItem.name}】並已收入背包！`
                         : '已將所有試煉結算獎勵自動收入行囊與資源庫。'}
                   </p>
+                  {stageMode.id === 'expedition' && <p>深境 {hud.wave} / 4　·　險途 {hud.peril} 次</p>}
                   {isEclipse && clearSummary?.score && <EclipseScore result={clearSummary} best={hud.eclipseBest} />}
                   {hud.waveState === 'failed' && hud.hero.isDead && hud.lastDeath && <DeathRecap death={hud.lastDeath} />}
                   <div className="result-stats-row">
@@ -1646,7 +1687,7 @@ export default function App() {
                         disabled={gold < activeTrialDef.entryGold}
                         onClick={handleRetryCurrent}
                       >
-                        {isEclipse ? '免費再次挑戰' : `再次挑戰（${activeTrialDef.entryGold} 星幣）`}
+                        {!activeTrialDef.entryGold ? '免費再次挑戰' : `再次挑戰（${activeTrialDef.entryGold} 星幣）`}
                       </button>
                     )}
                     <button
@@ -2334,6 +2375,7 @@ export default function App() {
         )}
 
         <div className={`hotbar ${isHub ? 'hub-preview' : ''}`}>
+          {!isHub && hud.waveState==='combat' && <DuelKeys engine={engine} hud={hud} sync={syncHud} />}
           {/* Dash Slot (Combat) */}
           {!isHub && (
             <button
@@ -2650,7 +2692,8 @@ export default function App() {
                   <br />
                   3. <strong style={{ color: 'var(--gold-strong)' }}>素材用途</strong>：任意探索區稀有素材皆可用於定向打造全 8 大套裝；頭目戰利品用於神話鍛造與 +11 以上部位強化；商店可將 10 個常見素材兌換成 1 個稀有素材。
                   <br />
-                  4. <strong style={{ color: 'var(--cyan)' }}>手動挑戰模式</strong>：深淵高塔與限時試煉同樣必須親手操作，考驗閃避與流派爆發。
+                  按住 {formatKeybindLabel(hud.settings.keybinds.strike)} 連擊，第三擊會橫掃四周。按 {formatKeybindLabel(hud.settings.keybinds.guard)} 格擋，在命中前 0.23 秒內擋下攻擊，再用連擊鍵反擊。
+                  <br />4. <strong style={{ color: 'var(--cyan)' }}>手動挑戰模式</strong>：深淵高塔與限時試煉同樣必須親手操作，考驗閃避與流派爆發。
                 </p>
               </div>
             </div>

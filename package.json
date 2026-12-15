@@ -5,17 +5,22 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:engine": "node tests/engine/smoke.mjs && node tests/engine/v5.mjs && node tests/engine/a6.mjs && node tests/engine/b7.mjs && node tests/engine/b8.mjs && node tests/engine/c9.mjs && node tests/engine/d10.mjs && node tests/engine/e11.mjs && node tests/engine/f12.mjs && node tests/engine/g13.mjs && node tests/engine/h14.mjs && node tests/engine/i15.mjs && node tests/engine/j16.mjs && node tests/engine/k17.mjs && node tests/engine/l18.mjs && node tests/engine/m19.mjs && node tests/engine/n20.mjs && node tests/engine/eclipse.mjs"
+    "test:engine": "node tests/engine/smoke.mjs && node tests/engine/v5.mjs && node tests/engine/a6.mjs && node tests/engine/b7.mjs && node tests/engine/b8.mjs && node tests/engine/c9.mjs && node tests/engine/d10.mjs && node tests/engine/e11.mjs && node tests/engine/f12.mjs && node tests/engine/g13.mjs && node tests/engine/h14.mjs && node tests/engine/i15.mjs && node tests/engine/j16.mjs && node tests/engine/k17.mjs && node tests/engine/l18.mjs && node tests/engine/m19.mjs && node tests/engine/n20.mjs && node tests/engine/eclipse.mjs && node tests/engine/expedition.mjs"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "0.19.0",
     "pixi.js": "^8.19.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "three": "0.180.0"
   },
   "devDependencies": {
+    "@types/three": "0.180.0",
     "@vitejs/plugin-react": "^6.0.4",
+    "typescript": "5.9.3",
     "vite": "^8.1.5"
   }
 }

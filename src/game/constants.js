@@ -261,7 +261,14 @@ export const ECLIPSE_TRIAL = {
   rewardHint: '頭目寶箱 · 星幣與星晶 · 個人紀錄',
 }
 
+export const EXPEDITION = {
+  id:'expedition', name:'裂隙遠征', badge:'RIFT', icon:'✧', color:'#8dffea', duration:180, entryGold:0,
+  desc:'穿越四重深境。每次清場後，在回復生命與挑戰強敵之間選擇，集齊三枚星印再迎戰首領。',
+  rewardHint:'通關獲 1000 星幣、150 星晶。選兩次險途可額外獲得核心。',
+}
+
 export const TRIAL_MODES = [
+  EXPEDITION,
   ECLIPSE_TRIAL,
   {
     id: 'survival',
@@ -299,6 +306,7 @@ export const TRIAL_MODES = [
 ]
 
 export const STAGE_MODES = {
+  expedition: EXPEDITION,
   eclipse: ECLIPSE_TRIAL,
   hub: { id: 'hub', name: '星墜觀測據點', badge: 'SANCTUARY', icon: '🏰', color: '#ffd670', desc: '安全整備據點' },
   explore: { id: 'explore', name: '自由探索區', badge: 'FRONTIER', icon: '🗺', color: '#71e0a0', desc: '可開啟自動戰鬥掛機，刷取區域素材與流派套裝；離線與背景分頁也會累積收益。' },
@@ -2636,9 +2644,13 @@ export const DEFAULT_KEYBINDS = {
   ult: 'r',
   auto: 't',
   target: 'Tab',
+  strike: 'j',
+  guard: 'k',
 }
 
 export const KEYBIND_ACTIONS = [
+  { id: 'strike', label: '三段連擊' },
+  { id: 'guard', label: '精準格擋' },
   { id: 'skill1', label: '技能槽 1' },
   { id: 'skill2', label: '技能槽 2' },
   { id: 'skill3', label: '技能槽 3' },

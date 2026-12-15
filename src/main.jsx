@@ -4,6 +4,7 @@ import App from './App.jsx'
 import './styles.css'
 import './panels.css'
 import './eclipse.css'
+import './voyager.css'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
