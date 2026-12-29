@@ -858,6 +858,12 @@ export function applySaveData(engine, data) {
         const nk = normalizeKeybindKey(data.settings.keybinds[action])
         if (nk) keybinds[action] = nk
       }
+      // Keep pre-3D bindings even if a player already mapped another action to J or K.
+      for (const action of ['strike','guard']) {
+        const taken = Object.entries(keybinds).some(([k,v]) => k !== action && v === keybinds[action])
+        if (taken) keybinds[action] = ['j','k','l','u','i','o','p','h','g','f','v','b','n','m']
+          .find(key => !Object.values(keybinds).includes(key))
+      }
     }
     engine.settings = {
       ...engine.settings,

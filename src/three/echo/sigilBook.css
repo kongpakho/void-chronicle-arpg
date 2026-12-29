@@ -1,0 +1,88 @@
+.sigil-book{
+  --ink:#f3d49a;
+  --gutter:clamp(12px,2.7vw,34px);
+  width:min(1030px,100vw - 36px);
+  height:min(800px,100dvh - 36px);
+  display:grid;
+  grid-template-rows:auto auto minmax(0,1fr);
+  color:#f7efe1;
+  text-align:left;
+  background:radial-gradient(ellipse at 24% 0%,#223251a1,transparent 62%),#090f1df5;
+  border:1px solid #ac8d5885;
+  box-shadow:inset 0 0 0 4px #080e1c,0 20px 65px #01040c8c;
+}
+.sigil-book [data-school=blade]{--ink:#ffd18c}
+.sigil-book [data-school=shift]{--ink:#93f5ff}
+.sigil-book [data-school=focus]{--ink:#e4bfff}
+.sigil-book [data-school=common]{--ink:#c7d5e9}
+.sigil-book svg{color:var(--ink);font-size:23px;flex:none}
+.sigil-heading,.sigil-filters button,.sigil-description div,.sigil-book li div{
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.sigil-heading{padding:clamp(9px,2.2vh,24px) var(--gutter)}
+.sigil-heading svg{font-size:33px;filter:drop-shadow(0 0 5px #ffce805c)}
+.sigil-heading h2{font-size:clamp(21px,3vw,29px);margin:0;color:#ffe9bc}
+.sigil-heading span,.sigil-description span{color:#c3cedd;font-size:13px;letter-spacing:.06em}
+.sigil-back{margin-left:auto;border:1px solid #d3ad6980;color:var(--ink);padding:9px 17px;font-size:14px}
+.sigil-filters{margin:0 var(--gutter);display:grid;grid-template-columns:repeat(5,1fr);border-block:1px solid #f3d49a38}
+.sigil-filters button{min-height:45px;justify-content:center;letter-spacing:.12em;color:#d1d8e2;font-size:15px}
+.sigil-filters button[aria-pressed=true]{
+  box-shadow:inset 0 -2px var(--ink);
+  color:var(--ink);
+  background:linear-gradient(transparent,#e1b9771c);
+  font-weight:600;
+}
+.sigil-book button:hover{color:var(--ink);background-color:#e2bd7720}
+.sigil-book :focus-visible{outline:2px solid #a0f3ff;outline-offset:-2px}
+.sigil-pages{
+  padding:18px var(--gutter) var(--gutter);
+  margin:2px 4px 5px 0;
+  overflow-y:auto;
+  touch-action:pan-y;
+  overscroll-behavior:contain;
+  scrollbar-color:#947956 #0d1321;
+  scrollbar-width:thin;
+}
+.sigil-description{margin-bottom:18px}
+.sigil-description strong{color:var(--ink);font-size:16px}
+.sigil-description span{margin-left:auto}
+.sigil-book p{font-size:14px;line-height:1.65;color:#d0d9e7;margin:6px 0 0}
+.sigil-book ul{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));
+  list-style:none;
+  padding:0;
+  margin:0;
+  gap:10px;
+}
+.sigil-book li{
+  padding:15px 16px;
+  background:linear-gradient(120deg,#24334a78,#11192763);
+  border:1px solid #697b9e4a;
+}
+.sigil-book li strong{letter-spacing:.12em;font-size:17px}
+.sigil-book li span{font-size:12px;letter-spacing:.14em;color:var(--ink)}
+.sigil-book li.owned{border-color:#d4ae6d99;background:linear-gradient(125deg,#624a2587,#201e24b5)}
+.sigil-book li b{margin-left:auto;color:#ffe4ad;font-size:12px;letter-spacing:.1em}
+@media(max-width:570px){
+  .sigil-heading{gap:6px}
+  .sigil-heading h2{letter-spacing:.1em}
+  .sigil-heading span,.sigil-description span{font-size:12px;letter-spacing:0}
+  .sigil-heading svg,.sigil-filters svg{display:none}
+  .sigil-back{padding:10px;font-size:13px}
+  .sigil-filters button{font-size:14px;letter-spacing:.04em}
+  .sigil-description strong{font-size:14px}
+  .sigil-book ul{gap:8px}
+  .sigil-book li{padding:12px}
+}
+@media(max-height:540px){
+  .sigil-book{height:calc(100dvh - 16px)}
+  .sigil-heading{padding-block:7px}
+  .sigil-heading h2{font-size:21px}
+  .sigil-filters button{min-height:36px}
+  .sigil-pages{padding-block:11px}
+  .sigil-description{margin-bottom:12px}
+  .sigil-book li{padding:10px 12px}
+}

@@ -1,6 +1,22 @@
 # 素材授權與致謝（Asset Credits & Licenses）
 
-本專案使用以下免費開源遊戲美術素材，依各來源授權條款標註如下：
+## 時之殘響 v11.18 真人動作捕捉
+
+步行、跑步及劍術片段來自 [Carnegie Mellon University Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/)，資料庫由 NSF EIA-0196217 資助。使用 Bruce Hahne（cgspeed）轉換的 BVH，取自 [una-dinosauria/cmu-mocap 固定版本](https://github.com/una-dinosauria/cmu-mocap/tree/09a07f54f3bbb58797325f009282d0b2048a2871)。詳見[片段來源、重建與使用說明](docs/MOCAP_SOURCES.md)。
+
+## 時之殘響 v11.13 至 v11.16 技能與裝備進化
+
+以 OpenAI 圖像生成工具製作[技能圖集](public/echo/techniques.png)與[裝備進化圖集](public/echo/evolution.png)，分別收錄 20 格及 16 格原創圖示。蝕月地城的星盤、拱門和首領配件由 Three.js 建立，沿用既有場景材質和角色骨架。
+
+## 時之殘響 v11.12 武器
+
+本版以 OpenAI 圖像生成工具製作[武器圖集](public/echo/weapons.png)，含五種武器與一格鍛造圖案。長劍沿用原有造型，雙刀、巨劍、長槍與法杖由 `weaponModels.ts` 建立模型。
+
+## 時之殘響 v11.11 裝備
+
+本版以 OpenAI 圖像生成工具製作[裝備圖集](public/echo/gear.png)，收錄四個部位、每個部位四種品質的原創插圖。3D 裝備由專案程式建立幾何形狀，掛接至既有角色骨架。
+
+以下列出其他素材的來源與授權。
 
 ## 1. 介面、技能、裝備、素材與狀態向量圖示
 
@@ -62,3 +78,14 @@
   - **MAGICALxSPIRAL（CC0）**：`Thunder2`（雷鏈）、`Thunder3`（超載反應）、`MagicArea`（星靈聖域）、`IcicleBroken`（碎裂反應）
   - **NextSoft01（CC0）**：`MagicShield`（虛空盾）、`MagicHeal2`（靈能脈衝）、`MagicThunder`（雷暴場）、`MagicCold`（相位分身冰爆）、`MagicDark`（重力井）
   - **AndrewFM01（CC0）**：`actionLines_shockwave`（虛空閃現）、`hit_eff`（命中打擊）、`blue_laser`（貫穿光束）
+
+## v8.0 星蝕突圍
+
+[標題、觀測據點、四區戰場與五座設施圖集](docs/ECLIPSE_ART.md) 使用 OpenAI 內建 image_gen 生成。主角設計參考專案既有的 `public/sprites/hero.png`。
+
+## v10.9 時之殘響
+
+- Quaternius 的 [Universal Base Characters](https://quaternius.itch.io/universal-base-characters)、[Universal Animation Library](https://quaternius.itch.io/universal-animation-library) 和 [Universal Animation Library 2](https://quaternius.itch.io/universal-animation-library-2) 採用 Standard 版，授權為 CC0 1.0。遊戲擷取人形身體、骨架及 12 段動作，另以程式製作裝備。
+- [Poly Haven](https://polyhaven.com/license) 的材質、環境光和建築陳設採用 CC0 1.0，包含星界聖所的石板、木材、大理石、城門、箱桶、提燈和黃昏天空。各素材來源、用途與重新封裝方式見 [時之殘響說明](docs/ECHO.md)。
+- `public/echo/arsenal.mp3` 收錄以 OpenAI Sound 為本作生成的六組原創戰鬥音效，涵蓋揮劍、擋盾、受擊、交刃、落錘與時間波動。由 `scripts/pack_echo_sfx.py` 剪輯、調整音量並封裝。
+- v10.5 至 v10.9 沿用這些素材。盔甲、錘面、劍身銘紋、披風刺繡、鑄爐機械與熔印以程式製作。戰鬥聲音依動作、力度與位置即時混合。

@@ -1,6 +1,6 @@
 // Textured 4-zone arena floor layer (ambientCG CC0 seamless materials)
 // and pooled additive particle sprite layer (Kenney Particle Pack CC0).
-import { Container, Graphics, Sprite, TilingSprite } from 'pixi.js'
+import { Container, Graphics, Sprite, TilingSprite, Texture, Rectangle } from 'pixi.js'
 import { WORLD_BOUNDS, clamp, worldToScreen } from '../constants.js'
 import { parseColor } from './draw.js'
 
@@ -38,7 +38,7 @@ function assetUrl(rel) {
  * Safe to call concurrently with sprite loading; missing files degrade gracefully.
  */
 export async function loadArenaTextures(store, Assets, isDisposed) {
-  const jobs = []
+  const jobs = ['sanctuary', 'stations', 'frontiers'].map(key => ({ key, url: assetUrl(key + '.webp') }))
   for (const id of ZONE_FLOOR_IDS) {
     jobs.push({ key: `floor_${id}`, url: assetUrl(`floor_${id}.webp`), repeat: true })
   }
@@ -53,6 +53,19 @@ export async function loadArenaTextures(store, Assets, isDisposed) {
         tex.source.style.addressMode = 'repeat'
       }
       store[key] = tex
+      const slice = (x, y, width, height) => new Texture({ source: tex.source, frame: new Rectangle(x, y, width, height) })
+      if (key === 'stations') {
+        // Each building occupies a slightly different width in the painted atlas.
+        const edges = [12, 470, 887, 1300, 1723, 2172]
+        ;['portal', 'blacksmith', 'trainer', 'merchant', 'bounty'].forEach((id, i) => {
+          store[id] = slice(edges[i], 0, edges[i + 1] - edges[i], 640)
+        })
+      }
+      if (key === 'frontiers') {
+        ;['obsidian-rift', 'azure-fault', 'emerald-ruins', 'crimson-abyss'].forEach((id, i) => {
+          store[id] = slice((i % 2) * 768 + 2, Math.floor(i / 2) * 512 + 2, 764, 508)
+        })
+      }
     })
   )
 }
@@ -84,13 +97,31 @@ export class ZoneFloorLayer {
   constructor() {
     this.container = new Container()
     this.maskG = new Graphics()
+    this.landscape = new Sprite()
+    this.container.addChild(this.landscape)
     this.tiling = null
     this.container.addChild(this.maskG)
     this.container.visible = false
   }
 
-  hide() {
-    this.container.visible = false
+  paint(texture, w, h, camera, hub = false) {
+    const art = this.landscape
+    art.visible = Boolean(texture)
+    if (!texture) {
+      this.container.visible = false
+      return false
+    }
+    this.container.visible = true
+    if (this.tiling) this.tiling.visible = false
+    art.texture = texture
+    // Extend to cover the camera's full travel while keeping the floor locked to world coordinates.
+    const pad = hub ? 0 : 8
+    const origin = worldToScreen(-pad, -pad, w, h, camera)
+    art.position.set(origin.x, origin.y)
+    art.width = w * (1 + pad / 50)
+    art.height = h * (1 + pad / 50)
+    art.tint = hub ? 0xffffff : 0xcccce0
+    return true
   }
 
   update(store, theme, w, h, camera, sf) {
@@ -107,6 +138,7 @@ export class ZoneFloorLayer {
       this.tiling.texture = tex
     }
 
+    this.tiling.visible = true
     const style = FLOOR_STYLE[theme.id] || FLOOR_STYLE['obsidian-rift']
     this.tiling.width = w
     this.tiling.height = h

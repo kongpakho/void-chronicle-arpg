@@ -1,0 +1,85 @@
+/* Skill art and its clock share the same circular aperture as C and R. */
+#technique,#ultimate{position:relative}
+:is(#technique,#ultimate) span{
+  border-color:var(--rune);color:var(--rune);
+  box-shadow:inset 0 0 8px #04081b,0 0 0 3px #070d19aa,0 0 12px color-mix(in srgb,var(--rune) 30%,transparent)
+}
+:is(#technique,#ultimate) u{position:absolute;inset:3px;border-radius:50%;background:#010719 url('/echo/techniques.png') 0 0/400% 500% no-repeat}
+:is(#technique,#ultimate) :is(b,kbd){color:var(--rune)}
+:is(#technique,#ultimate) span:has(em:not(:empty)) u{opacity:.42}
+:is(#technique,#ultimate).charged-art span{border-color:#ffebae;box-shadow:0 0 0 2px #a17436,0 0 16px var(--rune)}
+:is(#technique,#ultimate).held span{filter:brightness(1.5)}
+#technique strong{position:absolute;bottom:34%;z-index:2;color:#ffdf91;background:#0c101ee8;border:1px solid #d9ad69aa;font-size:11px;padding:1px 5px;white-space:nowrap}
+#technique strong:empty{display:none}
+#practice-kit{display:grid;grid-template-columns:.85fr 1fr 1.24fr;gap:0;font-size:11px}
+#practice-kit label{display:flex;flex-direction:column;align-items:center;gap:2px;padding-top:4px;min-width:0;letter-spacing:.09em}
+#practice-kit select{cursor:pointer;color:#ffe6ae;font-size:13px;max-width:100%;width:100%;padding:0 3px;min-height:31px;letter-spacing:0;text-align:center}
+#practice-kit select:focus-visible{outline:1px solid #ffebac}
+#root footer:has(#technique:not([hidden])){gap:clamp(8px,1.2vw,24px);width:max-content}
+#root footer:has(#technique:not([hidden])) button{min-width:64px;flex:none}
+#root footer:has(#technique:not([hidden])) small{letter-spacing:0}
+#root footer:has(#technique:not([hidden])) small b{font-size:12px}
+#root footer:has(#technique:not([hidden])) span{width:clamp(48px,4.6vw,60px);height:clamp(48px,4.6vw,60px)}
+.fb-row.has-rune{display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:14px}
+@media(min-width:661px){
+  .fb-row.has-rune .fb-actions{width:128px;max-width:none;flex-direction:column;align-items:stretch;gap:6px}
+  .fb-row.has-rune .fb-actions>*{white-space:nowrap;text-align:center}
+}
+.fb-rune{display:block;align-self:center;width:68px;aspect-ratio:1;background:#060b18 url('/echo/techniques.png') no-repeat;background-size:400% 500%;box-shadow:0 0 0 1px #dab4796b;overflow:hidden}
+.fb-rune.fb-evolution{background-image:url('/echo/evolution.png');background-size:400% 400%}
+#cover .field-book a.fb-try{display:inline-flex;color:#b1ecff;align-items:center;justify-content:center;min-height:36px;border:1px solid #84c5ed55;background:#1930467a;text-decoration:none;font-size:13px;padding:7px 12px}
+#cover .field-book a.fb-try:hover{border-color:#c6efff;color:white}
+@media(min-width:781px) and (min-height:501px){
+  #cover .fb-rail button{min-height:36px;padding-block:clamp(5px,.76vh,9px)}
+  #cover .fb-rail button.fb-group{margin-top:3px}
+}
+@media(max-width:780px) and (min-height:501px){
+  #cover .fb-rail{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media(max-width:660px){
+  .fb-row.has-rune{grid-template-columns:54px 1fr;gap:9px}
+  .fb-row.has-rune .fb-rune{width:54px}
+  .fb-row.has-rune .fb-actions{grid-column:1/-1}
+}
+@media(max-width:940px),(pointer:coarse){
+  #root footer:has(#technique:not([hidden])){gap:clamp(4px,1vw,8px)}
+  #root footer:has(#technique:not([hidden])) button{min-width:0}
+  #root footer:has(#technique:not([hidden])) span{width:clamp(35px,7.5vw,49px);height:clamp(35px,7.5vw,49px)}
+  #root footer:has(#technique:not([hidden])) small b{font-size:11px}
+  #root footer:has(#technique:not([hidden])) kbd{display:none}
+}
+@media(max-width:660px) and (orientation:portrait){
+  #root footer:has(#technique:not([hidden])){left:50%;right:auto;transform:translateX(-50%);gap:1.2vw}
+  #root footer:has(#technique:not([hidden])) button span{height:min(10.8vw,50px);width:min(10.8vw,50px);font-size:21px}
+  #root footer:has(#technique:not([hidden])):has(#heavy:not([hidden])) button span{width:min(9.5vw,50px);height:min(9.5vw,50px)}
+  #root footer:has(#technique:not([hidden])) small b{font-size:min(2.35vw,12px)}
+  #root footer:has(#technique:not([hidden])):has(#heavy[hidden]) small b{font-size:min(2.65vw,12px)}
+  #root footer:has(#technique:not([hidden])) em{font-size:14px}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #root footer:has(#technique:not([hidden])){right:1.5vw;left:auto;transform:none;gap:clamp(3px,.8vw,7px)}
+  #root footer:has(#technique:not([hidden])) button{min-width:0;gap:4px}
+  #root footer:has(#technique:not([hidden])) button span{width:min(5.34vw,43px);height:min(5.34vw,43px);font-size:19px}
+  #root footer:has(#technique:not([hidden])) small b{font-size:clamp(8px,1.45vw,11px)}
+  #root footer:has(#technique:not([hidden])) em{font-size:13px}
+  #practice-kit{display:flex;flex-wrap:wrap;gap:1px}
+  #practice-kit label{padding:0;flex:auto;font-size:0}
+  #practice-kit select{min-height:25px;font-size:11px;padding-inline:1px}
+  #technique strong{font-size:10px;bottom:81%;padding:0 2px}
+}
+@media(max-width:900px) and (min-width:661px){
+  #practice-kit{grid-template-columns:1fr 1fr}
+  #practice-kit label:last-child{grid-column:1/-1}
+  #practice-kit select{font-size:11px}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #root.clash-hud:has(#technique:not([hidden])) #prompt{width:40%;left:20%;padding-inline:4px}
+  #root.clash-hud:has(#technique:not([hidden])) #prompt :is(strong,section){font-size:11px;letter-spacing:0}
+}
+@media(max-height:540px) and (orientation:landscape) and (max-width:700px){
+  #root.clash-hud:has(#technique:not([hidden])) #prompt section{display:none}
+}
+@media(min-width:781px) and (max-width:1040px){
+  #root footer:has(#technique:not([hidden])) button{min-width:0}
+  #root footer:has(#technique:not([hidden])) small b{font-size:11px}
+}

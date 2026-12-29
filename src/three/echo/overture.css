@@ -1,0 +1,25 @@
+#overture{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;text-shadow:0 2px 5px #130302,0 0 18px #170703;color:#fff2d9;text-align:center}
+#root.cine>:is(#styles,#names,#record,#prompt,#toast,#field-hud,header){visibility:hidden}
+#root.cine footer{visibility:hidden}
+#root.cine #overture{background:linear-gradient(0deg,#040308db,transparent 42%)}
+#root.cine #overture::before,#root.cine #overture::after{content:"";position:absolute;inset:0 0 auto;height:6vh;background:#060812;transform:scaleY(var(--matte));transform-origin:top}
+#root.cine #overture::after{inset:auto 0 0;transform-origin:bottom}
+#overture .act{position:absolute;bottom:12%;width:min(90vw,600px)}
+#overture small{display:flex;align-items:center;gap:14px;justify-content:center;letter-spacing:.15em;color:#ffdb97;font:600 clamp(10px,1vw,14px) Georgia,serif}
+#overture small::before,#overture small::after{content:"";height:1px;flex:1;background:linear-gradient(90deg,transparent,#eeba79)}
+#overture small::after{transform:rotate(180deg)}
+#overture strong{display:block;font:700 clamp(29px,min(6vw,8vh),65px)/1.32 'Noto Serif TC','PMingLiU',serif;letter-spacing:.24em;padding-left:.24em;color:#fff2d2;margin:7px auto}
+#overture .act span{font-size:13px;letter-spacing:.1em}
+#overture button{position:absolute;z-index:1;bottom:max(12px,env(safe-area-inset-bottom));right:var(--edge);padding:10px 18px;border:1px solid #eabf8299;color:#ffe5bc;background:#170f13cc;pointer-events:auto;font-size:14px}
+.brand-alert{position:relative;width:max-content;margin:0 auto;padding:5px 23px;font-size:14px;letter-spacing:.09em;color:#fff4d2;background:linear-gradient(90deg,transparent,#310606f0 12% 88%,transparent)}
+.brand-alert b{color:#ffad75}
+.brand-alert i{position:absolute;inset:auto 7% 0;height:2px;transform-origin:left;transform:scaleX(var(--fill));background:#ffc678;box-shadow:0 0 5px #ff4411}
+#overture:not([data-beat=arrival]) .act span{display:none}
+#root.town #overture,#root:has(#cover:not([hidden])) #overture{display:none}
+@media(max-width:680px){
+  .brand-alert{font-size:12px}
+}
+@media(max-height:540px){
+  #overture .act{bottom:7%}
+  .brand-alert{font-size:11px;padding:3px 12px}
+}

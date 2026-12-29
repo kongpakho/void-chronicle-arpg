@@ -1,0 +1,46 @@
+/* The small chart sits below the loadout. Labels over fighters have priority. */
+#court-hud{
+  position:absolute;
+  top:calc(max(22px,4vh) + 82px);
+  right:max(var(--edge),env(safe-area-inset-right));
+  width:clamp(116px,10.8vw,164px);
+  pointer-events:none;
+}
+#root:is(.town,.cine,.preview) #court-hud,
+#root:has(>#cover:not([hidden])) #court-hud{display:none}
+#court-hud canvas{display:block;width:100%;height:auto}
+#court-hud.occluded{opacity:.18}
+@media(prefers-reduced-motion:no-preference){
+  #court-hud{transition:opacity .16s}
+  #court-hud.occluded{transition-duration:.05s}
+}
+#court-hud span{
+  display:block;
+  margin:0 -9px;
+  padding:3px 6px;
+  white-space:pre-line;
+  text-align:center;
+  color:#ffe8bc;
+  font-size:12px;
+  line-height:1.6;
+  letter-spacing:.05em;
+  background:linear-gradient(90deg,transparent,#061021a6 20% 80%,transparent);
+  text-shadow:0 1px 3px #010812,0 0 7px #020b16;
+}
+#court-hud span::first-line{color:#e4f5ff}
+@media(max-width:820px),(max-height:560px){
+  #court-hud span{display:none}
+  #court-hud{width:clamp(78px,13vw,108px)}
+}
+@media(max-width:660px) and (orientation:portrait){
+  #court-hud{
+    right:auto;
+    left:max(7px,env(safe-area-inset-left));
+    top:calc(max(15px,env(safe-area-inset-top)) + 137px);
+    width:clamp(68px,22vw,92px);
+  }
+  #court-hud[data-wave="2"]{top:calc(max(15px,env(safe-area-inset-top)) + 174px)}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #court-hud{top:82px;width:clamp(68px,24vh,98px)}
+}

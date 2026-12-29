@@ -1,0 +1,184 @@
+#cover:has(>.hall){
+  display:grid;place-items:center;
+  padding:0;
+  background:radial-gradient(ellipse,#0b112082,#060914d4);
+  backdrop-filter:blur(5px);
+}
+.hall{
+  --gutter:clamp(16px,2.5vw,28px);
+  --ink:#f3d49a;
+  --rule:#c5a66a58;
+  width:min(965px,100vw - 44px);
+  max-height:min(810px,100dvh - 44px);
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr) auto;
+  background:radial-gradient(ellipse at 55% -22%,#273958c2,transparent 72%),#090f1df5;
+  border:1px solid #be995fa6;
+  outline:1px solid #cda86852;
+  outline-offset:4px;
+  box-shadow:0 22px 85px #020511aa,inset 0 0 44px #03061093;
+  text-align:left;
+  color:#f5ebd3;
+  font-size:14px;
+  font-variant-numeric:tabular-nums;
+}
+.hall-top,.hall-wallet,.hall-wallet span,.hall-issuer,.hall-title,.hall-title h3,.hall-deal,.hall-branch,.hall-subtitle{
+  display:flex;
+  align-items:center;
+}
+.hall-top{margin:0 var(--gutter);padding:19px 0;gap:14px;border-bottom:1px solid var(--rule)}
+.hall-top>svg{font-size:40px;color:var(--ink);stroke-width:1.1;filter:drop-shadow(0 0 8px #ffc4616b)}
+.hall-top>div>span{color:#cad3e5;font-size:12px;letter-spacing:.15em}
+.hall-top h2{font-size:clamp(21px,2.5vw,27px);margin:3px 0 0;color:#ffedc8}
+.hall-wallet{gap:clamp(16px,2.2vw,28px);margin:0 2vw 0 auto;flex-wrap:wrap}
+.hall-wallet span{gap:6px;white-space:nowrap}
+.hall-wallet b{font-size:16px;letter-spacing:.03em;color:#f8eddb}
+.hall-wallet svg{font-size:22px;color:var(--ink)}
+.hall-wallet span:nth-child(2) svg{color:#9ee9fa}
+.hall-wallet span:nth-child(3) svg{color:#ffa3a8}
+.hall button{min-height:40px;font-size:14px;letter-spacing:.1em;padding:7px 16px;white-space:nowrap}
+.hall-back{border:1px solid var(--rule);color:var(--ink)}
+.hall-back:hover{background:#ecbc671e}
+.hall-pages{
+  padding:var(--gutter);
+  touch-action:pan-y;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-color:#927751 #0a1322;
+  scrollbar-width:thin;
+}
+.hall :focus-visible{outline:2px solid #a4f8ff;outline-offset:2px}
+.hall-pages:focus-visible{outline-offset:-2px}
+.hall-note{
+  text-align:center;
+  margin:0 var(--gutter);
+  border-top:1px solid var(--rule);
+  padding:14px 0;
+  color:#cdd6e6;
+  font-size:13px;
+  line-height:1.65;
+  letter-spacing:.06em;
+}
+.hall-note[data-state=ok]{color:#92f5e3}
+.hall-note[data-state=error],.hall-reason{color:#ffc19a}
+
+.hall-cards,.hall-tree{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.hall-item{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  padding:clamp(15px,1.6vw,21px);
+  border:1px solid #778aab4a;
+  background:linear-gradient(115deg,#28354f80,#0d1628a8);
+}
+.hall-item:has(button:enabled){
+  border-color:#d7b36a7d;
+  background:linear-gradient(118deg,#3a364266,#16203382),radial-gradient(ellipse at 4% 0%,#f4cc6b15,transparent 64%);
+}
+.hall-item.locked{background:linear-gradient(118deg,#1c263d77,#0b1321bb)}
+.hall-info{display:flex;flex-direction:column;min-width:0;flex:1}
+.hall-title{gap:11px;justify-content:space-between}
+.hall-title h3{margin:0;gap:9px;letter-spacing:.13em;font-size:18px;font-weight:600}
+.hall-title svg{color:var(--ink);font-size:27px;stroke-width:1.35}
+.hall-ranks{display:flex;gap:6px;margin-right:2px}
+.hall-ranks i{width:9px;height:9px;transform:rotate(45deg);border:1px solid #8394ab}
+.hall-ranks .lit{border-color:var(--ink);background:var(--ink);box-shadow:0 0 6px var(--ink)}
+.hall-item p{margin:8px 0 0;color:#d1dbeb;font-size:14px;line-height:1.65;text-wrap:pretty}
+.hall-progress{margin-top:6px;color:var(--ink);letter-spacing:.07em}
+.hall-deal{gap:8px;justify-content:space-between;font-size:13px;color:#f2d4a0;margin-top:auto;padding-top:16px}
+.hall-deal button{
+  margin-left:auto;
+  color:#231707;
+  font-weight:600;
+  background:linear-gradient(150deg,#fff0c3,#dba960);
+  border:1px solid #fff1c78c;
+  box-shadow:inset 0 0 0 2px #edcc9559,0 2px 8px #05091177;
+}
+.hall-deal button:hover:enabled{filter:brightness(1.12);box-shadow:0 0 18px #ffc55c35}
+.hall-deal button:disabled{color:#b2bbce;border-color:#9baab742;background:#1b2638;box-shadow:none;cursor:default}
+.hall-reason{font-size:13px;margin-top:7px;line-height:1.5}
+.hall-issuer{color:#efcf98;font-size:13px;gap:8px;margin-bottom:9px;letter-spacing:.08em}
+.hall-issuer svg{font-size:17px}
+.hall-item progress{width:100%;height:5px;background:#1a2332;border:0;margin-top:9px;accent-color:#e7c079}
+.hall-item progress::-webkit-progress-bar{background:#070d1999}
+.hall-item progress::-webkit-progress-value{background:linear-gradient(90deg,#a4783d,#ffdc98)}
+.hall[data-hall=quests] .hall-deal button{padding-inline:10px}
+
+/* Weapon finishes and the market's engraved medallions. */
+.hall [data-skin="1"],.hall [data-icon=dust]{--ink:#86ecff}
+.hall [data-skin="2"],.hall [data-icon=potion]{--ink:#ff9388}
+.hall-emblem{
+  width:min(150px,100%);aspect-ratio:1;
+  display:grid;place-items:center;
+  margin:0 auto 17px;
+  color:var(--ink);
+  background:radial-gradient(ellipse,#ac945426,transparent 70%);
+}
+.hall-emblem svg{width:45%;grid-area:1/1;stroke-width:1;filter:drop-shadow(0 0 8px currentColor)}
+.hall-emblem svg:first-child{width:100%;stroke-width:.85;opacity:.63;filter:none}
+.hall-emblem .hall-blade{width:100%;stroke-width:1.3;transform:rotate(27deg)}
+.hall-upgrade .hall-item{flex-direction:row;align-items:center;gap:3%;background:radial-gradient(circle at 20% 50%,#54466369,transparent 45%),#111c3077}
+.hall-upgrade .hall-emblem{width:min(28%,183px);margin:0 4%}
+.hall-upgrade .hall-info{margin:0 5% 0 0}
+.hall-upgrade h3{font-size:22px}
+.hall-upgrade button{padding-inline:30px}
+.hall-subtitle,.hall-branch{gap:12px;justify-content:center;letter-spacing:.24em;color:var(--ink)}
+.hall-subtitle{margin:20px 0 14px;font-size:15px}
+.hall-subtitle::before,.hall-subtitle::after,.hall-branch::before,.hall-branch::after{
+  content:"";height:1px;flex:1;background:linear-gradient(90deg,transparent,var(--rule))
+}
+.hall-subtitle::after,.hall-branch::after{transform:rotate(180deg)}
+.hall-item[data-skin]:not([data-skin=""]) .hall-deal button{width:100%}
+
+/* Each path carries its own connecting line, including on narrow screens. */
+.hall-path:nth-child(2){--ink:#a6def8}
+.hall-path:nth-child(3){--ink:#d5bbff}
+.hall-branch{margin:0 auto 13px;font-size:17px;font-weight:600}
+.hall-branch svg{font-size:28px;stroke-width:1.1;filter:drop-shadow(0 0 5px currentColor)}
+.hall-link{position:relative;display:grid;place-items:center;height:51px;color:var(--ink)}
+.hall-link::before{content:"";position:absolute;inset:0 auto;border-left:1px solid}
+.hall-link::after{content:"";width:7px;height:7px;border:1px solid;transform:rotate(45deg);background:currentColor}
+.hall-link span{position:absolute;left:calc(50% + 16px);font-size:12px}
+.hall-link.locked{color:#a8b8cf}
+.hall-link.locked::before{border-left-style:dashed}
+.hall-link.locked::after{background:#0f1929}
+
+@media(max-width:830px){
+  .hall-wallet{gap:11px;margin-right:0}
+  .hall-wallet span{gap:4px}
+  .hall-top{gap:10px}
+  .hall-cards,.hall-tree{gap:9px}
+  .hall-item{padding:13px}
+  .hall[data-hall=quests] .hall-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hall-top>svg{font-size:30px}
+}
+@media(max-width:700px){
+  .hall{width:calc(100vw - 26px);max-height:calc(100dvh - 26px);--gutter:14px}
+  .hall-top{display:grid;grid-template-columns:auto 1fr auto;gap:10px;padding:11px 0}
+  .hall-top>div>span{font-size:12px;letter-spacing:0}
+  .hall-top h2{margin:0}
+  .hall-wallet{grid-column:1/-1;grid-row:2;margin:0;gap:7px;flex-wrap:wrap;justify-content:space-between}
+  .hall-wallet svg{width:16px}
+  .hall-wallet b{font-size:14px}
+  .hall button{min-height:42px}
+  .hall-note{font-size:12px;padding:10px 0;letter-spacing:0}
+  .hall-cards,.hall-tree,.hall[data-hall=quests] .hall-cards{grid-template-columns:minmax(0,1fr)}
+  .hall-branch{margin:8px 0}
+  .hall-link{height:38px}
+  .hall-deal{padding-top:11px}
+  .hall-upgrade .hall-item,.hall[data-hall=shop] .hall-item{display:grid;grid-template-columns:62px 1fr;gap:0 12px}
+  .hall-upgrade .hall-emblem,.hall[data-hall=shop] .hall-emblem{align-self:start;width:100%;margin:0}
+  .hall-upgrade .hall-info,.hall[data-hall=shop] .hall-info{display:contents}
+  .hall-upgrade .hall-title,.hall[data-hall=shop] .hall-title{align-self:center;flex-wrap:wrap}
+  .hall-upgrade h3{font-size:18px}
+  .hall-upgrade button{padding-inline:14px}
+  .hall-info>:not(.hall-title){grid-column:1/-1}
+}
+@media(max-height:520px){
+  .hall{max-height:calc(100dvh - 24px);--gutter:14px}
+  .hall-top{padding:7px 0;gap:5px 12px}
+  .hall-top h2{font-size:19px}
+  .hall-note{padding:6px 0}
+  .hall-emblem{max-width:92px}
+}

@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   base: './',
+  // Windows may lock editor settings and test output during a write.
+  server: { watch: { ignored: ['**/.codex/**', '**/.agents/**', '**/.playwright-mcp/**', '**/outputs/**'] } },
   build: {
     rollupOptions: {
       output: {

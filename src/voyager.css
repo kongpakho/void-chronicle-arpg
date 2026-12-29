@@ -1,0 +1,195 @@
+.game-shell.immersive {height:100dvh}
+.immersive > :is(.topbar,.mobile-quick-bar,.top-glow,.onboarding-bar),
+.immersive .game-grid > :not(.arena), .immersive .arena > :is(.eclipse-entry,.hub-header-strip,.hub-elixir-strip,.control-legend),
+.immersive.sanctuary .footer, .immersive .manual-only-pill, .immersive .exp-wrap {display:none!important}
+.immersive .game-grid,.immersive .game-grid .arena {
+  position:absolute; inset:0; width:100%; height:100%; max-height:none; display:block;
+  border-radius:0; padding:0; margin:0; border:0; box-shadow:none;
+}
+.world3d {position:absolute; inset:0; touch-action:none; background:#121732 url('/textures/firmament.webp') center/cover}
+.world3d canvas {position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
+.world3d:after {content:''; position:absolute; inset:0; background:linear-gradient(#04062294,transparent 19%,transparent 79%,#020422be);pointer-events:none}
+.voyager {
+  position:absolute; inset:0; z-index:8; pointer-events:none;
+  --brass:#c29e64; --cream:#fff1ce; color:var(--cream); user-select:none;
+}
+.voyager button,.v-passages button {pointer-events:auto; transition:filter .16s, background-color .16s, transform .16s}
+.voyager button:hover,.v-passages button:hover {filter:brightness(1.3); transform:translateY(-2px)}
+.voyager button:active,.v-passages button:active {transform:translateY(1px)}
+.v-hero {position:absolute;top:22px;left:28px;display:flex;gap:14px;align-items:center;text-shadow:0 2px 4px #000}
+.v-portrait {display:grid;position:relative;border:2px solid var(--brass);background:radial-gradient(#6549ac,#11132d);width:72px;height:72px;border-radius:50%;box-shadow:0 0 0 3px #0c0e22,0 0 0 4px #ffd6987d,0 4px 22px #050216}
+.v-portrait img {width:100%;height:100%;border-radius:50%;object-fit:cover;transform:scale(1.06)}
+.v-portrait b {position:absolute;bottom:-6px;left:4px;right:4px;font:700 13px Georgia;color:var(--cream);background:#17142a;border:1px solid var(--brass);padding:2px 0}
+.v-vitals {width:clamp(160px,15.3vw,250px);display:grid;gap:5px}
+.v-vitals>span:first-child {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.v-vitals strong {font-size:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.v-vitals em {color:#ffdc99;font-size:12px;font-style:normal;white-space:nowrap;font-weight:700}
+.v-hp,.v-xp {height:17px;background:#130f24;position:relative;border:1px solid #c4ac79;transform:skewX(-14deg);box-shadow:0 1px 5px #090415}
+.v-hp b {position:absolute;inset:0;transform:skewX(14deg);letter-spacing:.5px;font:bold 12px/15px Arial;color:white}
+.v-hp i,.v-xp i {display:block;background:linear-gradient(#fc7772,#ac2144);height:100%;transition:width .15s}
+.v-xp {height:6px;margin-right:10px;border-color:#9184a0}
+.v-xp i {background:linear-gradient(90deg,#787bff,#75f0ff)}
+.v-location,.v-chamber {position:absolute;top:24px;left:50%;translate:-50% 0;text-align:center;text-shadow:0 2px 6px #000,0 0 16px #060530}
+.v-location small,.v-chamber small {display:block;letter-spacing:4px;font:600 11px Georgia;letter-spacing:4px;color:#ffdf96;margin-bottom:4px}
+.v-location strong,.v-chamber strong {font:700 24px 'PMingLiU',serif;letter-spacing:7px;padding-left:7px}
+.v-location:before,.v-location:after {content:'';position:absolute;width:72px;height:1px;top:65%;right:105%;background:linear-gradient(90deg,transparent,#e1bb7c)}
+.v-location:after {left:105%;rotate:180deg}
+.v-tools {display:flex;align-items:center;gap:9px;position:absolute;top:26px;right:27px;font:bold 15px Georgia}
+.v-tools button {
+  height:36px;min-width:36px;border-radius:50%;border:1px solid #d4af727f;
+  background:#0c0e26db;box-shadow:0 4px 10px #09061659;display:flex;align-items:center;justify-content:center
+}
+.v-tools button:last-child {font:20px system-ui}
+.v-tools .v-mode {font:bold 13px Arial}
+.v-music[aria-pressed=false] {text-decoration:line-through;opacity:.75}
+.v-tools .v-currency,.v-tools .v-back {border-radius:3px;padding:0 16px;gap:8px;margin-right:6px}
+.v-currency span {font-size:18px;color:#ffd372}
+.v-currency span+span {margin-left:10px;color:#7cefff}
+.v-currency span:last-child {color:#d396ff}
+.v-dock {position:absolute;display:flex;align-items:center;justify-content:space-between;gap:18px;inset:auto 3.2% 3.7%}
+.v-dock nav {display:flex;align-items:center;background:linear-gradient(#1b1d3dd9,#0a0c20ef);border-block:1px solid #b59560;box-shadow:0 7px 26px #02041978;padding:6px 15px}
+.v-dock nav button {width:clamp(55px,5.1vw,87px);position:relative;display:grid;justify-items:center;gap:5px;font-size:13px;letter-spacing:2px;font-weight:700}
+.v-dock nav button+button {border-left:1px solid #efe1b826}
+.v-dock nav button i {border-radius:50%;width:7px;height:7px;background:#ff6855;position:absolute;right:12%;top:3px}
+.v-dock .gi-menu {display:block;width:34px;height:34px;filter:drop-shadow(0 1px 4px #05041f)}
+.v-modes {display:flex;gap:10px}
+.v-modes button,.v-depart {display:flex;gap:10px;align-items:center;padding:12px 16px;border:1px solid #d0b26eaa;text-align:left;font-size:16px;font-weight:700;background:linear-gradient(135deg,#2b3052ef,#0a0b21f2);box-shadow:0 6px 16px #07052685}
+.v-modes button>span {font:32px Georgia;color:#7eeeff;text-shadow:0 0 10px currentColor}
+.v-modes .v-eclipse>span {color:#ffd277}
+.v-modes small,.v-depart small {display:block;letter-spacing:2px;font-size:10px;color:#b6b6d6;margin-top:2px}
+.v-depart {padding:10px 34px 10px 20px;min-width:186px;justify-content:center;text-align:center;background:linear-gradient(115deg,#e3ad5d,#ffe9ae,#edbe72);outline:1px solid #fff1c5;outline-offset:-5px;color:#362037;font-size:23px;letter-spacing:6px}
+.v-depart small {color:#563625}
+.v-depart .crest {width:57px;height:43px;color:#5a3844}
+.immersive .arena-top-left {top:112px;left:26px;max-width:45%}
+.immersive .arena-right-stack {top:90px;right:24px}
+.immersive .arena .boss-bar-wrap {top:86px;max-width:32%}
+.immersive .arena .alert-banner {top:23%;pointer-events:none}
+.immersive .arena .toast-stack {bottom:116px;left:24px;right:auto;pointer-events:none}
+.immersive.sanctuary .arena .toast-stack {top:116px;bottom:auto}
+.immersive.in-battle .footer {position:absolute;inset:auto 0 0;height:94px;background:linear-gradient(transparent,#030621e8);border:0;justify-content:center;pointer-events:none;backdrop-filter:none}
+.immersive.in-battle .hotbar {margin:0}
+.immersive .footer :is(button,.hotbar,.auto-controls) {pointer-events:auto}
+.immersive .auto-controls:has(.locked) {display:none}
+.immersive:has(.arena-result-card,.seal-draft,.v-passages) .footer {display:none}
+.duel-actions {display:flex;align-items:center;gap:7px}
+.duel-actions button {display:grid;gap:3px;justify-content:center;align-content:center;background:#17182ffa;border:1px solid #e1b77c;width:54px;height:54px;font-size:12px;color:#ffe09b;border-radius:10px;user-select:none;touch-action:none}
+.duel-actions kbd {font:bold 16px Georgia}
+.duel-actions .lit,.duel-actions button:active {background:#735335}
+.duel-actions button:disabled {color:#b5abc9;border-color:#68627c}
+.v-passages {position:absolute;bottom:8%;left:50%;translate:-50% 0;display:grid;width:min(680px,96%);grid-template-columns:1fr 1fr;gap:12px;z-index:13;text-align:center}
+.v-passages>div {grid-column:span 2;color:#ffdf97;font-weight:700;text-shadow:0 2px 6px #000}
+.v-passages small {display:block;font-size:12px;color:#eee7ff}
+.v-passages button {padding:14px 10px;border:1px solid #7ddfeb;background:linear-gradient(#182844f7,#0d0d20fa);display:grid;gap:6px;box-shadow:0 5px 20px #09091c}
+.v-passages button strong {color:#88ffea}
+.v-passages button span {font-size:13px}
+.v-passages .gate-peril {border-color:#ea836c;background:linear-gradient(#472035f7,#0d0d20fa)}
+.gate-peril strong {color:#ffac96!important}
+@media(max-width:1160px){
+  .v-modes button,.v-depart {min-width:0;padding:10px}
+  .v-dock {inset:auto 1.7% 3%;gap:8px}
+  .v-modes button>span,.v-depart .crest {display:none}
+  .v-dock nav {padding:7px}
+  .v-dock nav button {width:5.6vw}
+  .v-tools {right:13px;gap:5px}
+  .v-tools .v-currency {padding:0 9px;gap:4px}
+  .v-location:after,.v-location:before {display:none}
+}
+@media(max-width:900px){
+  .v-hero {top:12px;left:14px;gap:8px}
+  .v-portrait {width:45px;height:45px}
+  .v-portrait b {font-size:10px;left:0;right:0}
+  .v-vitals {width:145px;gap:3px}
+  .v-vitals strong {font-size:13px}
+  .v-tools {top:14px}
+  .v-tools button {min-width:31px;height:31px}
+  .v-location,.v-chamber {display:none}
+  .v-dock nav button {font-size:11px;letter-spacing:0}
+  .v-dock .gi-menu {width:26px;height:26px}
+  .v-modes button,.v-depart {font-size:13px;letter-spacing:0}
+  .v-depart small,.v-modes small {font-size:9px;letter-spacing:0}
+  .immersive .arena .arena-top-left {top:72px;left:12px;max-width:85%}
+  .immersive .arena .arena-right-stack {display:none}
+  .immersive .arena .boss-bar-wrap {top:108px;max-width:80%}
+  .immersive.in-battle .hotbar {display:flex;gap:4px;justify-content:center}
+  .immersive.in-battle .footer {padding:0 4px;height:72px;gap:4px}
+  .duel-actions {gap:3px}
+  .duel-actions button {height:42px;width:42px}
+}
+@media(max-width:690px){
+  .v-tools .v-currency {position:absolute;right:0;top:44px;margin:0;font-size:12px;height:26px}
+  .v-tools .v-back {padding:0 6px;font-size:12px;margin:0}
+  .v-tools .v-music {display:none}
+  .v-vitals {width:104px}
+  .v-vitals em {display:none}
+  .v-dock {display:grid;grid-template-columns:2fr 1fr;inset:auto 10px max(12px,env(safe-area-inset-bottom))}
+  .v-dock nav {grid-column:span 2;grid-row:2;justify-content:space-between}
+  .v-dock nav button {width:12%}
+  .v-modes button,.v-depart {justify-content:center;flex:1;padding:8px 4px}
+  .v-modes button>span {display:block;font-size:22px}
+  .v-dock small {display:none}
+  .immersive .arena .toast-stack {bottom:150px; max-width:70%}
+  .immersive.in-battle .hotbar .skill-slot,.duel-actions button {width:9.8vw;min-width:0;height:43px;flex:0 1 9.8vw}
+  .duel-actions {width:20vw}
+  .duel-actions button {font-size:10px}
+  .immersive .auto-controls {position:fixed;right:14px;bottom:78px}
+  .v-passages {gap:6px;bottom:2%}
+  .v-passages button {padding:8px 5px;gap:3px;font-size:13px}
+  .v-passages button span,.v-passages small {font-size:11px}
+}
+@media(max-height:530px){
+  .v-dock {bottom:5px}
+  .v-dock nav {padding:1px}
+  .v-dock .gi-menu {width:20px;height:20px}
+  .v-hero,.v-tools {scale:.84;transform-origin:top left}
+  .v-tools {transform-origin:top right}
+  .v-passages {bottom:3%}
+  .v-passages button {padding:4px}
+  .v-passages>div {display:none}
+  .immersive .arena .arena-top-left {top:58px}
+  .immersive .arena .boss-bar-wrap {top:4px;min-width:160px;max-width:36%}
+}
+
+.immersive .chain-hud-pill {bottom:91px}
+.immersive .arena-goal-slot {top:158px;left:26px}
+.immersive .loot-feed {top:160px;left:26px}
+.immersive .arena-goal-slot ~ .loot-feed {top:236px}
+.immersive .afk-farm-widget {bottom:104px;right:24px}
+.immersive:has(.blessing-draft-overlay) .footer {display:none}
+.v-guide {
+  position:absolute;bottom:calc(3.7% + 85px);left:50%;transform:translateX(-50%);z-index:9;
+  display:flex;align-items:center;gap:8px;white-space:nowrap;padding:0 12px;
+  background:linear-gradient(90deg,transparent,#0c102bd9 8% 92%,transparent);color:#fff5e4;
+  font-size:13px;text-shadow:0 1px 3px #060510;
+}
+.v-guide button {padding:5px}
+.v-guide b,.v-guide span {margin:0 9px;color:#ffda89}
+.v-guide button:hover {color:#ffe2a1}
+.v-guide button+button {font-size:17px;color:#c1bcdd}
+.v-guide span {font:bold 18px Georgia}
+@media(max-width:1000px){
+  .immersive .loot-feed {display:none}
+  .immersive .afk-farm-widget {bottom:123px;right:8px}
+  .immersive .arena .arena-goal-slot {display:none}
+}
+@media(max-width:690px) {
+  .v-guide {bottom:auto;top:15%;font-size:12px}
+  .immersive .arena .toast-stack.in-hub {top:21%}
+  .immersive .arena .afk-farm-widget {display:none}
+  .immersive .arena .toast-stack:not(.in-hub) {left:auto;right:14px;bottom:155px;max-width:58%}
+  .immersive .arena .chain-hud-pill {bottom:80px;left:auto;right:10px;transform:none;min-width:0}
+  .immersive .arena:has(.v-passages) .touch-joystick {display:none}
+  .immersive .v-passages {bottom:6%}
+}
+@media(max-height:620px) {
+  .v-guide,.immersive .chain-hud-pill,.immersive .afk-farm-widget,.immersive .loot-feed,.immersive .arena-goal-slot {display:none}
+  .immersive .arena .alert-banner {top:28%}
+  .immersive .arena .arena-right-stack {display:none}
+  .immersive .v-dock nav {padding:3px}
+}
+
+@media(min-width:900px) {
+  .portal-trial-grid {grid-template-columns:repeat(6,minmax(0,1fr))}
+  .portal-trial-card {grid-column:span 2}
+  .portal-trial-card:nth-child(-n+2) {grid-column:span 3}
+  .portal-trial-card .trial-reward-box {margin-top:auto}
+}

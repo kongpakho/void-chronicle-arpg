@@ -1,0 +1,29 @@
+.gear-print,.ex-image{background:var(--print) var(--col) var(--row)/400% 400% no-repeat #030b16}
+.gear-print{position:relative;width:64px;aspect-ratio:1;flex:none;border:1px solid color-mix(in srgb,var(--metal) 70%,transparent);border-radius:3px;box-shadow:inset 0 0 11px color-mix(in srgb,var(--metal) 15%,transparent)}
+.gear-print:hover,.gear-print[aria-pressed=true]{border-color:white;box-shadow:0 0 13px color-mix(in srgb,var(--metal) 45%,transparent);outline:1px solid var(--metal);outline-offset:2px}
+.gear-print i{position:absolute;bottom:4px;left:4px;width:7px;height:7px;transform:rotate(45deg);background:var(--stone);border:1px solid #fff9;box-shadow:0 0 7px var(--stone)}
+.gear-print span{position:absolute;top:0;right:0;color:#ffecac;font:bold 12px Georgia;background:#090f1fe6;padding:2px 4px}
+.exhibit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:22px 32px}
+.ex-top{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;border-bottom:var(--rule);padding-bottom:9px}
+.ex-top button{color:var(--gold);padding:8px 0}
+.ex-item{text-align:center;min-width:0;align-self:start}
+.ex-image{width:min(100%,30dvh);margin:auto;aspect-ratio:1;mask-image:radial-gradient(ellipse,#000 52%,transparent 76%)}
+.ex-caption b{color:var(--metal);font-size:12px;letter-spacing:.13em}
+.ex-caption h3{font:600 clamp(18px,1.6vw,24px)/1.3 'Noto Serif TC','PMingLiU',serif;margin:8px auto}
+.ex-caption a{display:inline-block;border:1px solid #e9c68799;padding:9px 18px;background:#593b242b;margin-top:14px;color:#ffdfa1}
+.ex-caption a:hover{background:#8d683f57}
+.ex-set{align-self:center}
+.ex-index{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.ex-index .gear-print{width:100%}
+.ex-set p{margin-top:14px;font-size:13px}
+@media(max-width:660px){
+  .fb-row.has-gear{display:grid;grid-template-columns:60px minmax(0,1fr);align-items:center}
+  .has-gear .gear-print{width:58px}
+  .has-gear .fb-actions{grid-column:1/-1}
+  .exhibit{grid-template-columns:1fr;gap:16px}
+  .ex-item{display:grid;grid-template-columns:40% 1fr;align-items:center;gap:10px;text-align:left}
+  .ex-caption a{font-size:13px;padding:8px 10px;margin-top:8px}
+  .ex-caption p,.ex-caption b{font-size:11px}
+  .ex-caption h3{font-size:17px}
+  .ex-index{max-width:340px;margin:auto}
+}

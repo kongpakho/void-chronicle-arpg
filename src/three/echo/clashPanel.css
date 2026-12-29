@@ -1,0 +1,122 @@
+.clash-panel{
+  --trophy:#ffdb99;
+  width:min(690px,100vw - 36px);
+  margin:auto;
+  padding:26px clamp(15px,3vw,32px) 30px;
+  border-block:1px solid #e0b6777d;
+  background:radial-gradient(ellipse at top,#273755dc,transparent 70%),linear-gradient(105deg,#090e1acf,#121d30ed,#090e1acf);
+  box-shadow:0 18px 90px #04071680;
+  color:#eee9d8;
+}
+.clash-panel[data-state=choice]{width:min(850px,100vw - 36px)}
+.clash-panel[data-state=lost]{--trophy:#ffb798}
+.clash-panel .tone-0{--hue:#ffd091;--wash:#7e421961}
+.clash-panel .tone-1{--hue:#93ebff;--wash:#1c688364}
+.clash-panel .tone-2{--hue:#e5c0ff;--wash:#6938ac53}
+.clash-cap,.clash-course,.clash-course li,.clash-known,.clash-known span,.clash-commands{
+  display:flex;align-items:center;justify-content:center;
+}
+.clash-cap{font-size:14px;letter-spacing:.32em;gap:14px;color:var(--trophy)}
+.clash-cap:before,.clash-cap:after{
+  content:"";width:68px;height:1px;background:linear-gradient(90deg,transparent,currentColor)
+}
+.clash-cap:after{transform:rotate(180deg)}
+.clash-course{
+  margin:17px auto 0;
+  padding:0;
+  gap:clamp(26px,5vw,72px);
+  list-style:none;
+  color:#a3b0c6;
+  font-size:13px;
+  letter-spacing:.08em;
+}
+.clash-course li{position:relative;gap:8px;white-space:nowrap}
+.clash-course li+li:before{
+  content:"";position:absolute;right:calc(100% + 7px);width:clamp(12px,5vw - 14px,58px);height:1px;background:#abc4dc58;
+}
+.clash-course b{width:23px;height:23px;display:grid;place-items:center;font:600 14px Georgia,serif;border:1px solid;border-radius:50%;letter-spacing:0}
+.clash-course .cleared{color:#adf3ed}
+.clash-course [aria-current=step]{color:var(--trophy)}
+.clash-course [aria-current=step] b{box-shadow:0 0 13px #f1c37a38}
+.clash-panel h2{margin:22px auto 8px;padding-left:.19em;letter-spacing:.19em;font-size:clamp(23px,3vw,34px);color:#fff1d4}
+.clash-panel p{font-size:15px;line-height:1.7;color:#cbd8ea;text-wrap:pretty}
+.clash-next{margin:0}
+.clash-offers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}
+.clash-art{
+  display:flex;flex-direction:column;align-items:center;position:relative;gap:10px;
+  padding:23px 16px 20px;
+  background:radial-gradient(ellipse at center top,var(--wash),transparent 78%),#0c1526;
+  border:1px solid #b8c7d449;
+  box-shadow:inset 0 0 0 4px #0d122348;
+  color:var(--hue);
+}
+.clash-art:hover,.clash-art:focus-visible{border-color:var(--hue);box-shadow:inset 0 -3px var(--hue),inset 0 0 32px var(--wash)}
+.clash-art:focus-visible{outline:1px solid var(--hue);outline-offset:3px}
+.clash-art kbd{position:absolute;top:12px;left:12px}
+.clash-rune{
+  display:grid;place-items:center;width:70px;aspect-ratio:1;border-radius:50%;
+  border:1px solid currentColor;box-shadow:inset 0 0 23px var(--wash),0 0 16px var(--wash);
+  margin:4px auto 8px;background:#0a0e2066;
+}
+.clash-rune:before{content:"";grid-area:1/1;width:89%;aspect-ratio:1;border-radius:50%;border:1px dashed currentColor;opacity:.46}
+.clash-rune svg{grid-area:1/1;width:69%;filter:drop-shadow(0 0 5px currentColor);stroke-width:1.7}
+.clash-art strong{font:600 22px 'Noto Serif TC','PMingLiU',serif;letter-spacing:.13em;padding-left:.13em}
+.clash-trigger{font-size:14px;font-weight:600;letter-spacing:.07em;padding:5px 12px;background:var(--wash);border-block:1px solid #cddbef24}
+.clash-effect{margin-top:3px;font-size:14px;color:#dde6f3;line-height:1.65;text-wrap:pretty}
+.clash-known{font-size:14px;color:#b3c1d6;margin:19px auto 0;gap:15px;flex-wrap:wrap}
+.clash-known span{color:var(--hue);gap:5px}
+.clash-known svg{font-size:22px;stroke-width:2}
+.clash-stats{
+  display:grid;grid-template-columns:repeat(6,1fr);padding:17px 0;margin:20px auto 0;
+  border-block:1px solid #f6d5964d;background:#080f1d73;
+}
+.clash-stats div{display:flex;flex-direction:column-reverse;gap:4px}
+.clash-stats div+div{border-left:1px solid #cddbef38}
+.clash-stats dt{font-size:13px;letter-spacing:.12em;color:#cad7eb}
+.clash-stats dd{margin:0;color:#a6ebff;font:600 32px/1.2 Rajdhani,system-ui,sans-serif}
+.clash-stats div:nth-child(-n+2) dd{color:#ffdd9f}
+.clash-lesson{max-width:490px;margin:18px auto 0}
+.clash-commands{margin-top:24px;gap:12px;flex-wrap:wrap}
+.clash-commands button,.clash-commands a{
+  letter-spacing:.1em;color:#ecddbf;font-size:14px;padding:11px 16px;border:1px solid #fcdca361;min-height:44px;
+}
+.clash-commands button:first-child{
+  color:#231823;font-weight:700;border-color:#ffe2a4;background:linear-gradient(135deg,#fff1bb,#e7b86b);
+}
+.clash-commands :is(button,a):hover{filter:brightness(1.14);border-color:#ffeba8}
+@media(pointer:coarse){.clash-art kbd{display:none}}
+@media(max-width:660px){
+  .clash-panel{padding:18px 11px}
+  .clash-course{font-size:12px;gap:20px;letter-spacing:.03em;margin-top:13px}
+  .clash-course li{flex-direction:column;gap:4px}
+  .clash-course li+li:before{top:12px;right:calc(100% + 5px);width:10px}
+  .clash-panel h2{margin-top:14px}
+  .clash-panel p{font-size:14px}
+  .clash-offers{grid-template-columns:minmax(0,1fr);gap:9px;margin-top:14px}
+  .clash-art{display:grid;grid-template-columns:48px 1fr;gap:4px 12px;text-align:left;padding:12px}
+  .clash-rune{width:48px;grid-row:1/3;margin:0}
+  .clash-art kbd{left:auto;right:10px}
+  .clash-art strong{font-size:17px;padding:0}
+  .clash-trigger{font-size:13px;padding:0;border:none;background:none}
+  .clash-effect{grid-column:1/-1;line-height:1.5;font-size:13px}
+  .clash-known{gap:8px;margin-top:14px;font-size:13px}
+  .clash-known svg{font-size:18px}
+  .clash-stats{padding:12px 0}
+  .clash-stats dt{font-size:12px;letter-spacing:0}
+  .clash-stats dd{font-size:24px}
+  .clash-commands{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .clash-commands button,.clash-commands a{padding:11px 5px}
+  .clash-panel[data-state=lost] .clash-commands button:first-child{grid-column:1/-1}
+}
+@media(max-height:540px) and (min-width:661px){
+  .clash-panel{padding:10px 16px}
+  .clash-cap{display:none}
+  .clash-course,.clash-panel h2,.clash-offers,.clash-known,.clash-commands,.clash-lesson,.clash-stats{margin-top:8px}
+  .clash-panel h2{font-size:22px;margin-bottom:2px}
+  .clash-art{padding:10px;gap:5px}
+  .clash-rune{width:44px;margin:0}
+  .clash-art strong{font-size:17px}
+  .clash-effect,.clash-trigger,.clash-panel p{font-size:13px;line-height:1.48}
+  .clash-trigger{padding:3px 8px}
+  .clash-stats{padding:7px 0}
+}
