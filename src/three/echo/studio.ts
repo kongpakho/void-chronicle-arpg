@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {baseURL,edition,v11} from './version'
 import {frame,enemy,type Point} from './combat'
 import {layout,loading,loadError,ui} from './hud'
 import {createStage} from './stage'
@@ -6,6 +7,8 @@ import {loadOptions} from './preferences'
 import {bladeTrail} from './bladeTrail'
 import {playback} from './playback'
 import {studioOutfit} from './studioOutfit'
+import {weapons,weaponIds,isWeapon,type WeaponId} from './weapons'
+import {previewEvolution,skinNames as finishes,gemNames} from './evolution'
 import './style.css'
 import './studio.css'
 
@@ -21,7 +24,7 @@ export async function studio(){
   let stage:Awaited<ReturnType<typeof createStage>>
   try{stage=await createStage(ui('arena'),loading)}
   catch(e){console.error(e);loadError();return}
-  document.title='時之殘響  ·  模型檢視  /  v10.9'
+  document.title='時之殘響  ·  模型檢視  /  v'+edition
   stage.setQuality(loadOptions().quality)
   const {camera,scene,setStage,obtain,render}=stage
   const host=ui('arena'),root=ui('root')
@@ -30,9 +33,10 @@ export async function studio(){
   root.className='studio'
   const controls=(labels:readonly string[])=>labels.map((name,i)=>`<button data-index="${i}">${name}</button>`).join('')
   bar.innerHTML=`
-    <a class="back" href="?v=10">‹　返回星界聖所</a>
+    <a class="back" href="${baseURL}">‹　返回星界聖所</a>
     <div id="locations">${controls(rooms)}</div>
     <div id="outfit" hidden role="group" aria-label="本體外觀預覽，不影響遊戲進度"></div>
+    ${v11?'<div id="fitting" hidden role="group" aria-label="整套裝備試穿，不影響背包"></div>':''}
     <div id="tools">
       <button id="near" aria-label="放大">＋</button><button id="far" aria-label="縮小">−</button>
       <button id="resetView" aria-label="重設鏡頭" title="重設鏡頭">↺</button>
@@ -59,11 +63,62 @@ export async function studio(){
   let phase=1,time=0,spin=0,pitch=0,zoom=1,prevSpin=0
   let framing=1
   const controls3d=playback()
-  const outfit=studioOutfit(ui('outfit'),()=>obtain('hero'))
+  const updateLink=()=>history.replaceState(null,'',url)
+  const outfit=studioOutfit(ui('outfit'),()=>obtain('hero'),v11?{
+    host:ui('fitting'),params:url.searchParams,onChange:updateLink
+  }:undefined)
   const gold=bladeTrail(scene,false),blue=bladeTrail(scene,true)
+  const requested=url.searchParams.get('weapon')
+  let weapon:WeaponId=isWeapon(requested)?requested:'sword'
+  const choice=(key:string,names:readonly string[])=>names.findIndex((_,i)=>url.searchParams.get(key)===String(i))
+  let finish=Math.max(0,choice('skin',finishes)),gem=choice('gem',gemNames)
+  let applied=''
+  if(v11){
+    const holder=document.createElement('label')
+    const picker=document.createElement('select')
+    picker.id='fittingWeapon'
+    picker.setAttribute('aria-label','試用武器')
+    for(const id of weaponIds)picker.add(new Option(weapons[id].name,id))
+    picker.value=weapon
+    picker.onchange=()=>{
+      if(!isWeapon(picker.value))return
+      const follow=Math.abs(spin-defaultSpin())<.001
+      weapon=picker.value
+      if(follow)spin=defaultSpin()
+      url.searchParams.set('weapon',weapon)
+      gold.clear();blue.clear();green?.clear()
+      updateLink()
+      picker.blur()
+    }
+    holder.append(picker)
+    ui('fitting').prepend(holder)
+    for(const [id,label,names] of [['skin','武器幻化',finishes],['gem','寶石預覽',gemNames]] as const){
+      const group=document.createElement('label')
+      const change=document.createElement('select')
+      change.id='preview-'+id
+      change.setAttribute('aria-label',label)
+      if(id==='gem')change.add(new Option('無寶石','-1'))
+      names.forEach((n,i)=>change.add(new Option(n,String(i))))
+      change.value=String(id==='skin'?finish:gem)
+      change.onchange=()=>{
+        const value=Number(change.value)
+        if(id==='skin')finish=value
+        else gem=value
+        if(value===-1)url.searchParams.delete(id)
+        else url.searchParams.set(id,String(value))
+        updateLink()
+        change.blur()
+      }
+      group.append(change)
+      if(id==='skin')holder.after(group)
+      else ui('fitting').append(group)
+    }
+  }
   let pose=frame(0,0)
   let subject:ReturnType<typeof enemy>|undefined
   const key=()=>views[index][0]
+  const defaultSpin=()=>key()==='twin'?.61:!v11?.18:
+    weapon==='greatsword'||weapon==='staff'?-.48:weapon==='spear'?.42:.18
   const fill=new T.PointLight(0xffdfaf,0,7,1.34)
   const rim=new T.DirectionalLight(0xb9d8ff,1.15)
   rim.position.set(2,2,-3)
@@ -82,7 +137,7 @@ export async function studio(){
   const reset=()=>{
     zoom=1
     if(index===0)spin=0
-    else if(!subject)spin=key()==='twin'?.61:.18
+    else if(!subject)spin=defaultSpin()
     else spin=key()==='hound'?.85:key()==='astron'?-.34:-.36
     pitch=index===0?[.75,.51,.64][wave]:key()==='twin'?.23:.168
   }
@@ -105,7 +160,7 @@ export async function studio(){
     ui('motion').hidden=!index&&!wave
     ui('motion').textContent=!index?(wave===1?'鳴鐘':'開爐'):role==='astron'?'轉階 · '+['Ⅰ','Ⅱ','Ⅲ'][phase-1]:'出招'
     url.searchParams.set('model',role);url.searchParams.set('room',String(wave+1))
-    history.replaceState(null,'',url)
+    updateLink()
   }
   function animate(){
     if(key()==='astron'||!index&&wave===2)phase=phase%3+1
@@ -154,7 +209,7 @@ export async function studio(){
   }
   host.onlostpointercapture=e=>{tap=undefined;pointers.delete(e.pointerId)}
   document.addEventListener('keydown',e=>{
-    if(e.altKey||e.metaKey||e.ctrlKey)return
+    if(e.altKey||e.metaKey||e.ctrlKey||e.target instanceof HTMLSelectElement)return
     if(e.code==='Space'&&e.target instanceof Element&&e.target.closest('#outfit'))return
     if(e.code==='ArrowRight'||e.code==='ArrowLeft')select(index+(e.code==='ArrowRight'?1:-1),wave)
     if(e.code==='Space'){e.preventDefault();if(!e.repeat)animate()}
@@ -178,7 +233,7 @@ export async function studio(){
     last=now;time+=dt
     const light=wave===2?phase:0
     if(controls3d.paused){
-      const stamp=[time,index,wave,phase,pitch,zoom,spin,outfit.stamp,stage.viewport.width,stage.viewport.height].join(',')
+      const stamp=[time,index,wave,phase,pitch,zoom,spin,outfit.stamp,weapon,finish,gem,stage.viewport.width,stage.viewport.height].join(',')
       if(frozen===stamp)return
       frozen=stamp
     }else frozen=''
@@ -193,6 +248,7 @@ export async function studio(){
     if(role!=='hall'){
       const boss=role==='astron',hound=role==='hound'
       const blade=role==='hero'||role==='echo'||trio
+      const long=v11&&blade&&weapon!=='sword'&&weapon!=='twins'
       // Leave space for the sword point and hammerhead at full extension.
       // A tall viewport already adds this clearance when fitting the width.
       const space=controls3d.attacking?(boss?1.265:blade?1.29:1.08):1
@@ -201,8 +257,21 @@ export async function studio(){
       height*=1-.32*(framing-1)
       distance=(boss?9.9:hound?2.69:role==='oracle'?6.26:role==='warden'?5.97:4.91)*
         clamp((boss||hound?1.19:blade?1.06:.96)/camera.aspect,framing,2.6)
+      if(long){
+        const staff=weapon==='staff',spear=weapon==='spear'
+        height+=(spear?.14:staff?.46:.32)*Math.max(0,1-2*(framing-1))
+        distance=Math.max(distance,(staff?6.4:6.15)*Math.max(1,(spear?1.3:1.02)/camera.aspect))
+      }
       if(trio)distance=Math.max(6.24*framing,(11.2+3*(framing-1))/camera.aspect)
+      // On a short portrait viewport, fit helmet and boots between the
+      // playback and fitting controls. Manual zoom still takes precedence.
+      const view=stage.viewport
+      if(v11&&(role==='hero'||trio)&&view.width<=760&&view.height>=541){
+        const usable=view.height-2*208
+        distance=Math.max(distance,(long?1.72:1.3)/Math.tan(T.MathUtils.degToRad(camera.fov*.5))*view.height/usable)
+      }
       if(blade||boss)centre=-height*.12
+      if(long&&!trio&&weapon==='spear')centre=.24
       contact.scale.set(hound?2.5:boss?5.8:2.9,hound?3.6:boss?4.6:2.1,1)
       fill.color.setHex(role==='echo'?0x5bd8ff:boss?0xff8b48:0xffe8c6)
       fill.position.set(-height,height*1.68,height*1.08)
@@ -210,6 +279,25 @@ export async function studio(){
       pose.yaw=spin
       if(subject&&boss&&phase>1&&pose.pose==='idle')subject.stun=.52
       const body=obtain(trio?'hero':role)
+      if(v11&&blade){
+        pose.weapon=weapon
+        const stamp=[role,outfit.stamp,weapon,finish,gem,scene.userData.echoLowPower].join('/')
+        if(applied!==stamp){
+          applied=stamp
+          const tier=choice('set',['0','1','2','3'])
+          const affix=choice('affix',['0','1','2','3'])
+          const look=previewEvolution(finish,affix<0?undefined:affix)
+          look.low=!!scene.userData.echoLowPower
+          look.legendary.fill(tier===3)
+          look.gems.fill(tier<0?-1:gem)
+          if(tier<0)look.set=0
+          const jewel=ui('preview-gem') as HTMLSelectElement
+          jewel.disabled=tier<0
+          jewel.title=tier<0?'先選試穿裝備，再選寶石':'試穿時所有部位預覽同款寶石'
+          body.setFinery?.(look)
+          if(trio)for(const role of ['twin','echo'] as const)obtain(role).setFinery?.(look)
+        }
+      }
       body.update(pose,time,dt,subject)
       if(blade){
         const trail=role==='echo'?blue:gold

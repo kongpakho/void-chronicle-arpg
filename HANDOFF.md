@@ -1,5 +1,30 @@
 # 交接文件（給接手的 AI / 開發者）
 
+## v11.18 本機整合版
+
+在 `codex/void-chronicle-3d` 的 v10.9 基準上開發。先讀[版本順序與驗收](docs/V11.md)、[移動與擊飛](docs/KINETICS.md)及[蝕月地城攻略](docs/SAGA.md)。v11.0 至 v11.18 使用同一入口 `?v=11`，v10.9 與獨立破勢試煉仍保留。下方 v10.9 的「下一步」是歷史紀錄。
+
+- `stage.ts` 在進入 v11 時並行載入 GLB、CMU 動捕和 Rapier。後兩者可分別回退。`art.mocap` 供 `mocapMotion.ts`、`strikeCapture.ts` 取樣。重建步驟和致謝見[動捕來源](docs/MOCAP_SOURCES.md)。
+- `ragdollRuntime.ts` 管理人形的物理生命週期，`ragdollHound.ts` 處理骨犬。傷害與擊飛時序仍由 60 Hz 戰鬥模擬決定。改骨架或判定後請跑 `node tests/engine/v11-performance-flow.mjs` 比對五種載入組合，見[實戰指南與量測](docs/PERFORMANCE.md)。
+
+- `locomotion.ts` 處理 60 Hz 自由跑動。`gait.ts`、`footContacts.ts` 固定支撐腳，`heroBalance.ts`、`weaponMotion.ts` 和 `mantle.ts` 處理重心、握持及布料。殘響重播已記錄的座標與面向，避免再跑一次移動積分。
+- `impulse.ts` 以場地碰撞解算水平推力，`tumble.ts` 驅動浮空、倒地、起身及硬直保護，技能暈眩另計。`hurtMotion.ts` 與 `fallMotion.ts` 將命中方位和物理狀態套入角色骨架。觸地只發出一次 `land`，不造成額外傷害。槍兵陪練走 `sparring.ts` 的獨立破勢戰鬥，不讀寫遠征。
+
+- `campaign.readExtra` 將結構完整、含九或十個模組的舊版 `extra.version=1` 資料升級到版本 2，補上技能、蝕月地城和裝備進化。版本 2 必須完整通過驗證。測試遷移請使用獨立連接埠及測試存檔。
+- `techniques.ts` 管理五把武器的招式、升級和選用狀態。`techniqueCast.ts`、`techniqueMotion.ts` 和 `techniqueFX.ts` 共用戰鬥時序。`evolution.ts` 保存寶石與幻化設定，依穿戴裝備計算套裝加成，`evolutionLook.ts` 處理外觀。
+- `eclipse.ts` 管理五戰路線和獎勵，`eclipseAI.ts`、`eclipseBoss.ts` 與 `eclipseZones.ts` 負責攻擊和預警。`eclipseCourt.ts`、`eclipseLook.ts` 在既有場地與模型上建立地城及三階段造型。以 `node tests/engine/v11-saga-flow.mjs --extended` 驗證兩種模式的跨系統流程。
+
+- [武器庫](docs/WEAPONS.md)以 `arsenal.ts` 管理持有、鍛造和結算掉落。`campaign.readExtra` 讀取只有原九個模組的舊存檔時，補上長劍。已存在但損壞的武器紀錄仍會拒絕載入。遠征只讀取存檔中的裝備，網址的 `weapon` 僅供練習與預覽。
+- `Duel.weapon` 仍是共用的鐵匠等級。`Duel.weaponId` 與 `Frame.weapon` 指定武器種類。`weapons.ts` 記錄每段攻擊與武技的時序，`weaponArt.ts` 和 `weaponFX.ts` 依同一戰鬥幀判定及繪製。`weaponMotion.ts` 將模型掛到角色手部，`clashAfterimage.ts` 在換武器後重建殘影。
+
+- [星技與裝備](docs/ARTS.md)分為遠征和預覽。遠征用 `campaign.ts` 從背包取得穿戴狀態，鑄王練習和模型檢視用 `fittingSet` 提供外觀。預覽不寫入裝備或提供屬性加成。
+- `astral.ts` 定義星技的傷害時點，`combat.ts` 執行判定，`heroMotion.ts` 和 `astralFX.ts` 依戰鬥時間播放動作與光效。`wornKit.ts` 在原角色骨架掛接四個部位，`gearWake.ts` 處理拖尾與足跡。`showcase.ts` 依部位與品質讀取裝備圖集。
+
+- 在 `src/three/echo/` 中，`expansion.ts` 定義模組介面，`campaign.ts` 註冊十三個持久化模組，`handbook.ts` 與 `guide.ts` 顯示手冊。開發新模組時請同時處理資料驗證、升級與測試。
+- `adventure.ts` 控制出發、房間、結算與加成。`journey.ts` 會先複製、驗證、寫入，再更新介面。獎勵只在結算交易發放。保留 `saves.ts` 中的兩個獨立儲存位置，勿在載入失敗時直接覆蓋舊檔。
+- `clash.ts` 共用破勢核心，透過 `standaloneClash` 分開試煉選招與遠征星印。解謎房使用一般 Duel。地城差異集中在 `reef.ts`、`reefLook.ts`、`spire.ts`。
+- 新增 `pnpm run test:v11`。整合測試位於 `tests/engine/v11-integration.mjs`，檢查進行中舊檔遷移、跨分頁衝突、四路線存檔與領獎。v12.0 尚待真人平衡測試、實機驗收、載入效能分析及發行。
+
 ## 2026-12-29　v10.9 GitHub 存檔點
 
 目前可試玩版本為 [`6fc4bfc`](https://github.com/kongpakho/void-chronicle-arpg/commit/6fc4bfced6e87c78a056458e3ab777473162c31c)，包含從 v9.1 基準 `2d06145` 接續的整套 v10.0 至 v10.9、破勢試煉與擴建戰場。交接文件及戰場手冊在後續的文件提交。接手請先核對 `git status --short --branch` 與 `git log -2 --oneline`。

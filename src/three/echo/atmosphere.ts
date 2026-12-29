@@ -44,7 +44,7 @@ const composite = /* glsl */`
   varying vec2 screen;
   uniform sampler2D source, depths, radiance;
   uniform vec2 clipping, pixel;
-  uniform float fire, focus;
+  uniform float fire, focus, lensSamples;
   uniform vec4 clash; // Contact UV (bottom-left origin), envelope, cool accent.
   float rangeAt(vec2 p){
     float z=texture2D(depths,p).r;
@@ -92,8 +92,13 @@ const composite = /* glsl */`
     // Six evenly spaced depth taps. Keep the world-space contact width
     // stable across viewport sizes and the adaptive-resolution settings.
     vec2 radius=pixel*clamp(.117/(d*pixel.y),2.5,10.);
-    float occlusion=contact(d,vec2(radius.x,0.))
-                   +contact(d,radius*vec2(.5,.866))+contact(d,radius*vec2(-.5,.866));
+    float occlusion;
+    if(lensSamples<10.){
+      occlusion=1.5*(contact(d,vec2(radius.x,0.))+contact(d,vec2(0.,radius.y)));
+    }else{
+      occlusion=contact(d,vec2(radius.x,0.))
+                +contact(d,radius*vec2(.5,.866))+contact(d,radius*vec2(-.5,.866));
+    }
     vec3 lit=texture2D(source,screen).rgb;
     if(focus>0. && d>focus*1.27){
       // Behind the subject only. Reject foreground samples at silhouette edges.
@@ -104,7 +109,8 @@ const composite = /* glsl */`
       // A denser, feathered lens avoids duplicate outlines on candles and
       // ironwork. Only portrait and cinematic cameras enter this branch.
       for(int i=0;i<12;i++){
-        float radius2=(float(i)+.5)/12.;
+        if(float(i)>=lensSamples)break;
+        float radius2=(float(i)+.5)/lensSamples;
         vec2 q=screen+orbit*pixel*blur*sqrt(radius2)*4.56;
         float mask=(1.-.49*radius2)*smoothstep(1.12,1.35,rangeAt(q)/focus);
         sum+=texture2D(source,q).rgb*mask;
@@ -113,7 +119,14 @@ const composite = /* glsl */`
       }
       lit=mix(lit,sum/weight,blur)*mix(1.,.73,blur);
     }
-    lit*=1.-.117*occlusion;
+    // Cool skylight in crevices, warm reflected light in the forge. Haze
+    // rolls off with depth, excluding bright lamps and red warning marks.
+    float red=smoothstep(.04,.2,lit.r-max(lit.g*1.4,lit.b*1.2));
+    float ambient=(1.-red)*(1.-smoothstep(.19,1.,max(max(lit.r,lit.g),lit.b)));
+    vec3 shadeLoss=mix(vec3(.146,.127,.098),vec3(.10,.127,.146),fire);
+    lit*=vec3(1.)-mix(vec3(.117),shadeLoss,ambient)*occlusion;
+    vec3 mist=mix(vec3(.052,.092,.164),vec3(.175,.069,.044),fire);
+    lit=mix(lit,mist,.16*smoothstep(18.,43.,d)*ambient);
     lit+=texture2D(radiance,screen).rgb*mix(.15,.18,fire);
     float luma=dot(lit,vec3(.2126,.7152,.0722));
     // A cool toe separates dark metal from its warm surroundings. Leave
@@ -162,7 +175,7 @@ export function atmosphere(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Persp
   const grade=pass(composite,{
     source:{value:frame.texture},depths:{value:depth},radiance:{value:horizontal.texture},
     clipping:{value:new T.Vector2(camera.near,camera.far)},pixel:{value:pixel},fire:{value:0},focus:{value:0},
-    clash:{value:clash},
+    clash:{value:clash},lensSamples:{value:12},
   })
   const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const screen=new T.Mesh(new T.PlaneGeometry(2,2),bright)
@@ -176,24 +189,32 @@ export function atmosphere(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Persp
     screen.geometry.dispose()
     for(const pass of [bright,blur,grade,frame,horizontal,vertical])pass.dispose()
   }
+  let lastDivisor=0
   function render(phase:number,focus=0){
     if(scene.userData.echoLowPower)return direct()
     renderer.getDrawingBufferSize(size)
-    if(size.x!==frame.width||size.y!==frame.height){
+    // The balanced preset keeps full-resolution geometry, telegraphs and
+    // frame compositing. Only the soft glow buffers use the coarser grid.
+    const balanced=renderer.domElement.dataset.quality==='balanced'
+    const divisor=balanced?6:4
+    if(size.x!==frame.width||size.y!==frame.height||lastDivisor!==divisor){
       const w=Math.max(1,size.x),h=Math.max(1,size.y)
       frame.setSize(w,h)
       pixel.set(1/w,1/h)
-      horizontal.setSize(Math.ceil(w/4),Math.ceil(h/4))
+      lastDivisor=divisor
+      grade.uniforms.lensSamples.value=balanced?6:12
+      horizontal.setSize(Math.ceil(w/divisor),Math.ceil(h/divisor))
       vertical.setSize(horizontal.width,horizontal.height)
     }
     renderer.setRenderTarget(frame)
     renderer.render(scene,camera)
     blit(bright,horizontal)
     blur.uniforms.source.value=horizontal.texture
-    blur.uniforms.stepUV.value.set(1.46/horizontal.width,0)
+    const spread=1.46*4/divisor
+    blur.uniforms.stepUV.value.set(spread/horizontal.width,0)
     blit(blur,vertical)
     blur.uniforms.source.value=vertical.texture
-    blur.uniforms.stepUV.value.set(0,1.46/horizontal.height)
+    blur.uniforms.stepUV.value.set(0,spread/horizontal.height)
     blit(blur,horizontal)
     grade.uniforms.fire.value=phase/3
     grade.uniforms.focus.value=focus

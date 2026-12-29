@@ -16,12 +16,14 @@ export function overture(root:HTMLElement,d:Direction){
   brand.role='status'
   brand.hidden=true
   brand.innerHTML='<i></i><b>熔印</b>　離開紅圈或翻滾'
+  const markName=brand.querySelector('b')!
   root.querySelector('#boss')!.append(brand)
   const skip=layer.querySelector('button')!
   skip.onclick=()=>{d.skip();clear()}
   const coarse=matchMedia('(pointer:coarse)')
   function clear(){
     layer.hidden=brand.hidden=true
+    delete layer.dataset.beat
     root.classList.remove('cine')
   }
   function draw(g:Duel,preview:boolean){
@@ -34,8 +36,9 @@ export function overture(root:HTMLElement,d:Direction){
       layer.dataset.beat=d.beat
       skip.hidden=!arrival
       act.hidden=!arrival&&!ending
-      sub.textContent=arrival?'A S T R O N　 /　熔爐之主':d.beat==='execute'?'T E M P O R A L　 /　E C H O':'A S T R O N'
-      name.textContent=arrival?'深淵鑄王':d.beat==='execute'?'雙星處決':'鑄王殞落'
+      sub.textContent=d.beat==='execute'?'T E M P O R A L　 /　E C H O':g.expeditionName||(arrival?'A S T R O N　 /　熔爐之主':'A S T R O N')
+      name.textContent=arrival?g.bossName||'深淵鑄王':d.beat==='execute'?'雙星處決':(g.bossName||'鑄王')+'殞落'
+      markName.textContent=g.sealName
       note.textContent=arrival?(coarse.matches?'拖曳移動即可開戰':'移動或出劍即可開戰'):''
     }
     brand.hidden=!g.brand

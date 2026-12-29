@@ -3,6 +3,9 @@ import {basic,box,mesh,PI,turn} from './art'
 import {drawRecording} from './recording'
 import {pathMarks,resonanceMark,shockwave} from './pathMarks'
 import {contactSparks} from './contactSparks'
+import {weapons} from './weapons'
+import {lastPulse} from './impact'
+import {fallTilt,type Tumble} from './tumble'
 import {guardArc,linkedCut} from './strikeRibbons'
 import {chargedBlade,clearBladeContacts,noteBladeContact} from './bladeTrail'
 import {clashEffects} from './clashEffects'
@@ -75,9 +78,15 @@ function telegraph(c:CanvasRenderingContext2D,w:Warning,court:Court|null){
 function ring(c:CanvasRenderingContext2D,p:Point,r:number,color:string,width:number){
   c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.arc(p.x,p.z,r,0,turn);c.stroke()
 }
-function shadow(c:CanvasRenderingContext2D,p:Point,r:number){
+function shadow(c:CanvasRenderingContext2D,p:Point,r:number,t?:Tumble){
   c.save()
   c.translate(p.x,p.z)
+  if(t&&(t.phase==='air'||t.phase==='down'||t.phase==='rise')){
+    const tilt=fallTilt(t)
+    c.globalAlpha*=1/(1+1.35*t.height)
+    c.rotate(tilt*Math.atan2(Math.cos(t.angle),Math.sin(t.angle)))
+    c.scale(1+.57*tilt+.16*t.height,1+.14*t.height)
+  }
   c.scale(1,.72)
   const gradient=c.createRadialGradient(0,0,0,0,0,r)
   gradient.addColorStop(0,'rgba(2,4,9,.98)');gradient.addColorStop(.44,'rgba(1,2,5,.6)')
@@ -86,7 +95,7 @@ function shadow(c:CanvasRenderingContext2D,p:Point,r:number){
 }
 function tint(e:Event){
   switch(e.kind){
-    case 'hit':return e.blocked?0xb3d5ff:e.ghost?0x43ceff:0xffb34a
+    case 'hit':return e.blocked?0xb3d5ff:e.ghost?0x43ceff:e.tint??(e.weapon?weapons[e.weapon].color:0xffb34a)
     case 'block':return 0xb3d5ff
     case 'wall':case 'rupture':return 0xff9027
     case 'evade':case 'flashcut':return 0x51ddff
@@ -122,6 +131,9 @@ function exchange(c:CanvasRenderingContext2D,e:Event,f:number){
 }
 
 type Burst={ev:Event;age:number;life:number}
+const scatter=Array.from({length:62},(_,i)=>({
+  angle:i*2.4,x:Math.sin(i*2.4),z:Math.cos(i*2.4),radius:Math.sin(i),rise:2+Math.cos(i*33)*2,
+}))
 export const cleaveSeconds=.36
 // Opposed sword sweeps skim the cleave radius. On a detonation the clock
 // splits into two rising helices in the opposite direction.
@@ -181,7 +193,7 @@ export function effects(scene:T.Scene){
   function add(ev:Event){
     // The wrist-driven ribbon already draws a miss. Only an actual impact
     // should light the armour or cast sparks, including on the third swing.
-    if(sword(ev))return
+    if(sword(ev)||ev.kind==='bolt'||ev.kind==='weaponCut')return
     if(ev.kind==='wall')ev={...ev,angle:wallNormal(ev)}
     const impact=ev.kind==='rupture'||ev.kind==='wall'
     const covered=(impact||ev.kind==='hit'||guard(ev)||ev.kind==='shatter')&&clash.crossed(ev)
@@ -205,8 +217,11 @@ export function effects(scene:T.Scene){
       ev.kind==='quake'?85:ev.kind==='execute'?47:ev.kind==='rupture'?48:ev.kind==='wall'?31:
       ev.kind==='evade'?12:radial(ev)?39:
       contact?6+(ev.force??.62)*23:teleport(ev)||ev.kind==='slow'?18:0
-    if(!power||power<=flash.intensity)return
-    flash.color.setHex(tint(ev));flash.intensity=power
+    // Repeated pulses illuminate the impact point, not the whole arena.
+    const light=ev.kind==='hit'&&ev.weaponSkill?
+      power*(!lastPulse(ev)?.29:ev.technique===3?.94:ev.chained?.82:.66):power
+    if(!light||light<=flash.intensity)return
+    flash.color.setHex(tint(ev));flash.intensity=light
     const p=ev.contact
     flash.position.set(p?.x??ev.x,(p?.y??1.09)+.19,(p?.z??ev.z)+.15)
   }
@@ -226,7 +241,9 @@ export function effects(scene:T.Scene){
     if(game.mode==='ready'&&lastTick===game.time)return
     // Always draw a new combat tick or seek position. Between simulation
     // updates only the animated ground marks need refreshing, at most 60 Hz.
-    const reduced=!!motion?.matches,low=scene.userData.echoLowPower
+    const reduced=!!motion?.matches,low=!!scene.userData.echoLowPower
+    const stalled=dt>.034
+    const budget=low?(stalled?48:108):stalled?128:270
     const warning=!!game.brand||game.enemies.some(e=>e.hp&&e.warning)
     const accent=warning?.62:1
     contacts.draw(dt,reduced,low||!!game.brand)
@@ -236,7 +253,7 @@ export function effects(scene:T.Scene){
       ctx.clearRect(-width/2,-depth/2,width,depth)
       if(court)clipFloor(ctx,court)
       shadow(ctx,game.hero,.78)
-      for(const e of game.enemies)if(e.hp)shadow(ctx,e,e.radius*1.67)
+      for(const e of game.enemies)if(e.hp)shadow(ctx,e,e.radius*1.67,e.tumble)
       pathMarks(ctx,game,reduced,preview)
       for(const e of game.enemies){
         if(!e.hp)continue
@@ -250,7 +267,7 @@ export function effects(scene:T.Scene){
       const a=game.arrows[0];bolt.position.set(a.x,.95,a.z);bolt.rotation.y=a.yaw
     }
     let index=0,trailIndex=0
-    flash.intensity*=Math.exp(-dt*11)
+    flash.intensity=reduced?0:flash.intensity*Math.exp(-dt*11)
     if(game.clash){
       const charge=chargedBlade(scene)
       if(charge&&!reduced&&game.hero.art==='charge'){
@@ -262,12 +279,37 @@ export function effects(scene:T.Scene){
           flash.intensity=light
         }
       }
-      const used=clash.draw(game,dt,t,repaint?ctx:null,trails,stars,reduced,low,warning)
+      const used=clash.draw(game,dt,t,repaint?ctx:null,trails,stars,reduced,low||stalled,warning)
       index=used.index;trailIndex=used.trailIndex
     }
     clearBladeContacts(scene)
     for(const b of bursts){
       const e=b.ev,f=b.age/b.life
+      b.age+=dt
+      if(e.kind==='land'){
+        // Keep chips close to the floor. Never cover a new warning with a
+        // second, competing telegraph, even when several enemies land at once.
+        if(reduced)continue
+        const power=e.force??.7
+        if(repaint&&!warning){
+          ctx.globalAlpha=.45*(1-f)**2
+          ring(ctx,e,.22+power*f*(2-f)*1.26,'#d2e9ea',.022+.035*(1-f))
+          ctx.globalAlpha=1
+        }
+        const n=stalled?3:low||warning?6:13
+        color.setHex(game.wave===2?0xe8b580:0xc6deed)
+        for(let i=0;i<n&&index<budget;i++){
+          const p=scatter[i],a=f*(1.36+.32*p.radius)
+          if(a>=1)continue
+          const d=.31+a*(.72+.16*p.rise)*power
+          const w=(1-a)*(.021+.007*p.radius)
+          spark.position.set(e.x+p.x*d,.03+a*(1-a)*power*(.29+.23*p.rise),e.z+p.z*d)
+          spark.rotation.set(a*5,p.angle,i+a)
+          spark.scale.set(w*1.7,w,w)
+          spark.updateMatrix();stars.setMatrixAt(index,spark.matrix);stars.setColorAt(index++,color)
+        }
+        continue
+      }
       const area=radial(e),rewind=e.kind==='rewind'
       const link=paired(e),swapping=teleport(e),finale=e.kind==='execute'&&e.foe==='astron'
       color.setHex(tint(e))
@@ -326,8 +368,8 @@ export function effects(scene:T.Scene){
       if(!reduced&&finale){
         // The gold and echo sides shear apart during the 1.7 s close-up.
         // Keep the spindles away from the face and fade before the camera exits.
-        const count=low?21:42
-        for(let i=0;i<count&&index<270;i++){
+        const count=stalled?14:low?21:42
+        for(let i=0;i<count&&index<budget;i++){
           const s=i%2?1:-1,u=(i*.618034)%1
           const age=(f-u*.34)*1.65
           if(age<0||age>=1)continue
@@ -347,7 +389,7 @@ export function effects(scene:T.Scene){
       }else if(!reduced&&e.kind==='slow'){
         // Twelve clock indices turn backwards around the caster.
         color.multiplyScalar(2.1)
-        for(let i=0;i<12&&index<270;i++){
+        for(let i=0;i<12&&index<budget;i++){
           const a=i*turn/12-f*PI*.57,r=.91+f*(2-f)
           spark.position.set(e.x+Math.sin(a)*r,.32+f,e.z+Math.cos(a)*r)
           spark.rotation.set(PI*.32,a,0,'YXZ')
@@ -357,22 +399,31 @@ export function effects(scene:T.Scene){
       }else if(!reduced&&e.kind!=='splash'&&!link&&!guard(e)){
         let count=e.kind==='quake'?62:area?32:e.kind==='drop'?9:16
         if(low||warning)count=Math.ceil(count/2)
-        for(let i=0;i<count&&index<270;i++){
-          const a=area?turn*i/count:i*2.4
-          const d=area?e.value*(.44+.48*f+.1*Math.sin(i)):(e.kind==='quake'?4:1.78)*f*(1.35+Math.sin(i))*.62
-          const y=.81+f*(2+Math.cos(i*33)*2)-3.4*f*f
+        for(let i=0;i<count&&index<budget;i++){
+          // Retain the original angles when temporarily shedding particles.
+          if(stalled&&(swapping?i%4>=2:i%2))continue
+          const p=scatter[i],a=area?turn*i/count:p.angle
+          const d=area?e.value*(.44+.48*f+.1*p.radius):(e.kind==='quake'?4:1.78)*f*(1.35+p.radius)*.62
+          const y=.81+f*p.rise-3.4*f*f
           const at=swapping&&i%2?e.origin!:e
-          spark.position.set(at.x+Math.sin(a)*d,y,at.z+Math.cos(a)*d)
+          spark.position.set(at.x+(area?Math.sin(a):p.x)*d,y,at.z+(area?Math.cos(a):p.z)*d)
           spark.rotation.set(f,a,-i*f,'YXZ')
           spark.scale.set(.021*(1-f),.093*(1-f),.021*(1-f))
           spark.updateMatrix();stars.setMatrixAt(index,spark.matrix);stars.setColorAt(index++,color)
         }
       }
-      b.age+=dt
     }
     for(let i=trailIndex;i<trails.length;i++)trails[i].obj.visible=false
-    stars.count=index;stars.instanceMatrix.needsUpdate=true
-    if(stars.instanceColor)stars.instanceColor.needsUpdate=true
+    stars.count=index
+    if(index){
+      // Only dirty the live prefix. Quiet frames do not upload a full pool.
+      for(const attr of [stars.instanceMatrix,stars.instanceColor]){
+        if(!attr)continue
+        attr.clearUpdateRanges()
+        attr.addUpdateRange(0,index*attr.itemSize)
+        attr.needsUpdate=true
+      }
+    }
     for(let i=bursts.length-1;i>=0;i--)if(bursts[i].age>=bursts[i].life)bursts.splice(i,1)
     if(repaint){
       // The danger fill and its dark rim stay above every friendly glyph.

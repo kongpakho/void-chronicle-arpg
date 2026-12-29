@@ -12,6 +12,13 @@ import {skinNames,offers} from './progression'
 import {rooms,type Save} from './adventure'
 import type {createStage} from './stage'
 import './town.css'
+import {v11} from './version'
+import {points,type Mastery} from './mastery'
+import {expeditionName} from './campaign'
+import {gearWake} from './gearWake'
+import {equippedItems,type Gear,type GearItem} from './gear'
+import type {Arsenal} from './arsenal'
+import {evolutionLook} from './evolution'
 
 const sites=[
   {id:'smith',name:'鐵匠鋪',x:-4.5,z:-2.5,h:2.9,icon:'M4 26L18 12M10 6L15 2L28 15L23 20ZM3 23L9 29L6 31L1 26Z'},
@@ -22,7 +29,7 @@ const sites=[
   {id:'ember',name:'燼星門',x:-2.25,z:-4.73,h:3.02,icon:'M16 2C15 12 4 13 5 21Q6 30 16 30T27 21Q28 14 21 10L20 16ZM16 18Q6 30 16 30T16 18Z'},
 ] as const
 type Site=typeof sites[number]
-export type Place=Site['id']|'menu'|'archive'
+export type Place=Site['id']|'menu'|'archive'|'book'
 const icon=(d:string)=>'<svg aria-hidden="true" viewBox="0 0 32 32"><path d="'+d+'"/></svg>'
 const coarse=matchMedia('(pointer:coarse)')
 const clamp=T.MathUtils.clamp
@@ -37,6 +44,7 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
   const citizens=townsfolk(scene,art,smoke)
   const ember=emberDoor(scene,smoke)
   const body=actor(art,smoke,'hero')
+  let kit:GearItem[]=[],wake:ReturnType<typeof gearWake>|undefined
   const shadow=new T.Mesh(new T.PlaneGeometry(2.1,1.6),new T.MeshBasicMaterial({
     map:smoke,color:0x11091b,transparent:true,opacity:.94,depthWrite:false
   }))
@@ -51,11 +59,12 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
   const layer=document.createElement('div')
   layer.id='town'
   const links=sites.map(s=>'<button type="button" data-go="'+s.id+'">'+icon(s.icon)+'<span>'+s.name+'</span></button>')
-  layer.innerHTML='<div class="town-brand"><small>VOID CHRONICLE　/　X</small><h2>星界聖所</h2><span id="armory"></span></div>'+
+  const book=v11?'<button id="book" title="行者手冊 (B)" aria-label="行者手冊">'+icon('M16 7Q10 3 2 5V26Q10 24 16 28Q22 24 30 26V5Q22 3 16 7V28M6 11L11 12M6 16L11 17M23 9L26 15L23 21L20 15Z')+'<span>行者手冊</span></button>':''
+  layer.innerHTML='<div class="town-brand"><small>VOID CHRONICLE　/　'+(v11?'XI':'X')+'</small><h2>星界聖所</h2><span id="armory"></span></div>'+
     '<div class="town-funds"><div id="purse"></div><button id="archive" aria-label="管理存檔" title="管理存檔">'+icon('M5 4H23L27 8V27H5ZM11 4V13H21V4M10 27V18H22V27')+'</button>'+
     '<button id="menu" aria-label="聖所選單" title="聖所選單 (Esc)">'+icon('M5 8H27M5 16H27M5 24H27')+'</button></div>'+
     '<div id="places">'+links.join('')+'</div><div id="town-stick"><i></i></div>'+
-    '<div id="shortcuts">'+links.slice(0,4).join('')+'</div><button id="nearby"></button>'+
+    '<div id="shortcuts">'+book+links.slice(0,4).join('')+'</div><button id="nearby"></button>'+
     '<button id="depart" data-go="gate">'+icon(sites[4].icon)+'<span></span>　›</button>'
   root.insertBefore(layer,document.getElementById('cover'))
   const $=(id:string)=>document.getElementById(id)!
@@ -78,6 +87,18 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
     $('purse').setAttribute('aria-label',$('purse').title)
     $('armory').textContent=skinNames[f.skin]+'　+'+f.weapon+'　·　鑄王討伐 '+f.wins
     $('depart').querySelector('span')!.textContent=s.run?'繼續 · '+rooms[s.run.step]:'進入地城'
+    if(s.extra){
+      kit=equippedItems(s.extra.data.gear as Gear)
+      body.setWeapon?.((s.extra.data.arsenal as Arsenal).equipped)
+      body.setGear?.(kit)
+      if(kit.length)wake??=gearWake(scene,smoke)
+      const finery=evolutionLook(s.extra.data)
+      finery.low=!!scene.userData.echoLowPower
+      body.setFinery?.(finery)
+      wake?.setFinery(finery)
+      $('armory').textContent='Lv. '+(1+points(s.extra.data.mastery as Mastery))+'　·　'+skinNames[f.skin]+' +'+f.weapon+'　·　'+(s.extra.combat==='break'?'破勢':'經典')
+      if(s.run&&s.extra.trail!=='standard')$('depart').querySelector('span')!.textContent='繼續 · '+expeditionName(s)
+    }
     layer.classList.toggle('claimable',offers(f,'quests').some(q=>!q.disabled))
     labels.invalidate()
   }
@@ -95,7 +116,7 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
     }
     const site=sites.find(s=>s.id===btn.dataset.go)
     if(site)enter(site.id)
-    else if(btn.id==='menu'||btn.id==='archive')enter(btn.id)
+    else if(btn.id==='menu'||btn.id==='archive'||btn.id==='book')enter(btn.id)
   }
   window.addEventListener('keydown',e=>{
     if(!active()||e.metaKey||e.altKey||e.ctrlKey||e.defaultPrevented)return
@@ -103,6 +124,7 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
     if(e.repeat)return
     if(e.code==='KeyE'&&near){enter(near.id);return}
     if(e.code==='KeyM'||e.code==='Escape'){e.preventDefault();enter('menu');return}
+    if(v11&&e.code==='KeyB'){e.preventDefault();enter('book');return}
     if(e.code==='Enter'&&!(e.target instanceof HTMLButtonElement)){enter(near?.id??'gate');return}
     if(/^[1-6]$/.test(e.key)){enter(sites[Number(e.key)-1].id);return}
     keys.add(e.code)
@@ -175,12 +197,13 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
     camera.position.set(aim.x,aim.y+rise,aim.z+back)
     camera.lookAt(aim);camera.updateMatrixWorld()
     body.update(hero,clock,dt)
+    wake?.(body,hero,kit,dt,still)
     shadow.position.set(hero.x,.042,hero.z)
     tracks(walker.destination,moved,clock,dt)
     skyline(clock,dt);plaza(clock,dt);citizens(still?.61:clock,dt);ember(clock,unlocked)
     labels.draw(w,h,near,unlocked)
     const action=near?(coarse.matches?'輕觸　':'E　')+near.name:
-      coarse.matches?'拖曳移動　·　點選設施':w<860?'WASD 移動　·　靠近按 E':'WASD 移動　·　靠近按 E　·　Esc 選單'
+      coarse.matches?'拖曳移動　·　點選設施':w<860?'WASD 移動　·　靠近按 E':v11?'WASD 移動　·　B 行者手冊　·　Esc 選單':'WASD 移動　·　靠近按 E　·　Esc 選單'
     if(action!==nearby.textContent){nearby.textContent=action;nearby.disabled=!near}
     stage.renderTown(scene,camera,dt)
   }

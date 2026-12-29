@@ -213,7 +213,10 @@ export function courtView(scene:T.Scene,art:Art,halo:T.Texture){
       }
     }
     const still=!!motion?.matches
-    current?.device?.draw(g,still?0:t,scene.userData.echoLowPower===true,still)
+    if(current?.device){
+      current.device.root.visible=!g.eclipse
+      if(!g.eclipse)current.device.draw(g,still?0:t,scene.userData.echoLowPower===true,still)
+    }
   }
   return {draw}
 }

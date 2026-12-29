@@ -6,9 +6,24 @@ type Project=(p:Point,h:number)=>number[]
 // While a finisher is possible it is more useful than the damage multiplier.
 export function bossReadout(g:Duel,m:Enemy){
   if(!m.hp)return {state:'defeated',text:'已擊破'}
-  if(g.clash&&g.brand)return {state:'closed',text:'熔印蓄力'}
+  if(g.sparring){
+    if(m.broken)return {state:'exposed',text:'破勢　可追斬'}
+    const t=m.tumble
+    if(t?.phase==='air')return {state:'exposed',text:'浮空'}
+    if(t?.phase==='down')return {state:'exposed',text:'倒地'}
+    if(t?.phase==='rise')return {state:'stagger',text:'起身'}
+    if(m.stun>0)return {state:'stagger',text:'硬直'}
+    if(t?.immune||t?.resist)return {state:'closed',text:t.immune?'起身保護':'抗硬直'}
+    return {state:'closed',text:m.warning?'突刺蓄力':'可擊飛'}
+  }
+  if(g.eclipse){
+    if(m.broken||m.stun>0)return {state:'exposed',text:m.broken?'破勢　可追斬':'硬直'}
+    if(g.executable(m))return {state:'execute',text:'共鳴可處決'}
+    return {state:'closed',text:g.eclipse.label}
+  }
+  if(g.clash&&g.brand)return {state:'closed',text:g.sealName+'蓄力'}
   if(g.clash&&m.broken)return {state:'exposed',text:'破勢　可追斬'}
-  if(g.clash&&m.armored&&!m.fracture)return {state:'closed',text:'熔甲　格擋或精閃'}
+  if(g.clash&&m.armored&&!m.fracture)return {state:'closed',text:(g.sealName==='熔印'?'熔甲':'護甲')+'　格擋或精閃'}
   if(g.clash&&(m.broken??0)>0)return {state:'rupture',text:'破勢可追斬'}
   if(g.executable(m))return {state:'execute',text:'共鳴可處決'}
   if(m.stun>0&&m.phase>1)return {state:'exposed',text:'核心暴露 ×1.75'}

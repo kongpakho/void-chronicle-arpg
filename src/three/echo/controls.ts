@@ -1,5 +1,8 @@
 import {dist,emptyInput,HZ,MEMORY,pathInfo,type Duel,type EchoStyle,type Point} from './combat'
 import {blocked,confine,route} from './courts.ts'
+import {weapons} from './weapons.ts'
+import {techniqueReady} from './techniqueCast.ts'
+import {techniqueFor} from './techniques.ts'
 
 interface Hooks {
   duel(): Duel
@@ -45,6 +48,9 @@ function trigger(){
 export function controls(h:Hooks){
   const keys=new Set<string>(),fingers=new Map<number,HTMLElement>()
   const light=trigger(),heavy=trigger()
+  const astralEdges=new Set<Source>()
+  const weaponEdges=new Set<Source>()
+  const techniqueEdges=new Map<Source,'technique'|'ultimate'>()
   const arena=ui('arena'),pad=ui('pad')
   const drag={x:0,y:0},touch={x:0,z:0}
   let stick:number|null=null,destination:Point|null=null
@@ -65,6 +71,14 @@ export function controls(h:Hooks){
     if(g.clash)g.cancelCharge()
   }
   function clear(){
+    astralEdges.clear()
+    weaponEdges.clear()
+    techniqueEdges.clear()
+    if(h.duel().technique)h.duel().cancelTechnique()
+    const art=h.duel().weaponArt
+    if(art)art.pending=0
+    const runes=h.duel().astral
+    if(runes)runes.pending=0
     hold=mouse=destination=null;aim=undefined
     keys.clear();light.clear();cancelCharge();resetPad()
     input=emptyInput()
@@ -98,12 +112,34 @@ export function controls(h:Hooks){
       else if(g.mode==='fight'&&!g.interlude){
         h.tip((g.echo?'本次已發動':'重演時按 F 發動')+pathInfo[g.style].skill)
       }
+    }else if((name==='technique'||name==='ultimate')&&g.technique&&!g.exploring&&!g.interlude){
+      const s=g.technique,ultimate=name==='ultimate'
+      if(s.effect||g.weaponArt?.effect||g.astral?.effect){h.tip('收招後可施放');return}
+      if(ultimate&&s.energy<100){h.tip('終極技能量 '+s.energy+' / 100　·　攻擊命中或格擋蓄能');return}
+      if(!ultimate&&s.cooldown){h.tip('技能冷卻　'+Math.ceil(s.cooldown/HZ)+' 秒');return}
+      if(!techniqueReady(g,ultimate)){
+        const spec=techniqueFor(s.id,ultimate?3:s.slot)
+        if(spec.shape==='target')h.tip(spec.name+'需要 '+spec.reach+' 公尺內可見的敵人')
+        return
+      }
+      techniqueEdges.set(source,name);destination=null
+    }else if(name==='weapon-skill'&&g.weaponArt&&!g.exploring&&!g.interlude){
+      if(g.technique?.effect){h.tip('收招後可施放武技');return}
+      if(g.weaponArt.cooldown)h.tip('武技冷卻　'+Math.ceil(g.weaponArt.cooldown/HZ)+' 秒')
+      else if(g.astral?.effect)h.tip('星技結束後可施放武技')
+      else{weaponEdges.add(source);destination=null}
+    }else if(name==='astral'&&g.astral&&!g.exploring&&!g.interlude){
+      if(g.technique?.effect){h.tip('收招後可施放星技');return}
+      if(g.weaponArt?.effect){h.tip('武技結束後可施放星技');return}
+      if(!g.astral.cooldown){astralEdges.add(source);destination=null}
+      else h.tip('星技冷卻　'+Math.ceil(g.astral.cooldown/HZ)+' 秒')
     }else if(name==='attack')light.press(source)
     else if(name==='heavy'&&g.clash)heavy.press(source)
     else if(name==='dash')input.dash=true
     else if(name==='parry')input.parry=true
   }
   function release(source:Source,cancelled=false){
+    if(cancelled){astralEdges.delete(source);weaponEdges.delete(source);techniqueEdges.delete(source)}
     light.release(source,cancelled)
     if(heavy.release(source,cancelled)&&cancelled&&!heavy.active)cancelCharge()
     if(hold?.source!==source)return
@@ -113,6 +149,7 @@ export function controls(h:Hooks){
   }
   window.addEventListener('keydown',e=>{
     if(!h.enabled()||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return
+    if((e.target as Element|null)?.tagName==='SELECT')return
     if(e.code==='Escape'){
       e.preventDefault()
       if(!e.repeat&&!cancel())h.pause()
@@ -130,7 +167,9 @@ export function controls(h:Hooks){
     if(e.code==='KeyQ'&&!e.repeat&&g.exploring){cancel();h.leave();return}
     // Space on a focused UI button keeps its native keyboard activation.
     if(e.code==='Space'&&e.target instanceof Element&&e.target.closest('button'))return
-    const action=g.clash&&e.code==='KeyL'?'heavy':bindings[e.code]
+    const action=g.technique&&e.code==='KeyX'?'technique':g.technique&&e.code==='KeyV'?'ultimate':
+      g.weaponArt&&e.code==='KeyC'?'weapon-skill':g.astral&&e.code==='KeyR'?'astral':
+      g.clash&&e.code==='KeyL'?'heavy':bindings[e.code]
     if(action||e.code.startsWith('Arrow'))e.preventDefault()
     if(e.repeat)return
     if(g.mode==='ready'&&slot>=0){h.wake();h.equip(styles[slot]);return}
@@ -144,9 +183,9 @@ export function controls(h:Hooks){
     if(e.pointerType==='mouse'||navigator.userActivation?.hasBeenActive)h.wake()
   },{capture:true})
   window.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')h.wake()},{capture:true})
-  for(const id of ['attack','heavy','parry','dash','echo']){
+  for(const id of ['attack','heavy','parry','dash','echo','astral','weapon-skill','technique','ultimate']){
     const el=ui(id)
-    if(!el&&id==='heavy')continue
+    if(!el)continue
     const action=()=>id==='echo'&&h.duel().canSkill?'swap':id
     el.onpointerdown=e=>{
       if(e.button!==0||!h.hot()||(id==='heavy'&&!h.duel().clash)||(h.duel().clash&&hold))return
@@ -220,14 +259,18 @@ export function controls(h:Hooks){
         m.hp&&dist(m,p)<1.3&&!blocked(g.court,g.hero,m)&&
         (g.clash?dist(g.hero,m)<g.reach+m.radius+.8:dist(g.hero,p)<g.reach+.9))
       if(g.clash){
+        // After clearing the room, a nearby barrel/crate can be slashed by
+        // clicking it. A distant or occluded click remains a walk command.
+        const box=g.exploring&&p&&!covered&&g.field?.containers.find(c=>
+          !c.broken&&dist(c,p)<c.radius+.45&&dist(g.hero,c)<=g.reach+c.radius-.1&&!blocked(g.court,g.hero,c))
         // Lock the down gesture. A slight move while aiming should not
         // turn into a walk order, or a ground drag into a new attack.
         e.preventDefault()
-        const action=middle?'heavy':close?'attack':'move'
+        const action=middle?'heavy':close||box?'attack':'move'
         mouse={id:e.pointerId,action}
         destination=action==='move'?p:null
         if(action!=='move'){
-          aim=close?p:undefined
+          aim=box||(close?p:undefined)
           press(action,'mouse')
         }
       }else{
@@ -278,6 +321,9 @@ export function controls(h:Hooks){
     const g=h.duel()
     input.x=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')+touch.x
     input.z=key('KeyS','ArrowDown')-key('KeyW','ArrowUp')+touch.z
+    if(g.weaponId)input.walk=keys.has('ShiftLeft')||keys.has('ShiftRight')||
+      (stick!==null&&Math.hypot(input.x,input.z)<.58)
+    else delete input.walk
     if(input.x||input.z)destination=null
     if(destination){
       // Preserve the final click through every turn. Re-evaluate the next
@@ -295,9 +341,32 @@ export function controls(h:Hooks){
       if(input.aim&&blocked(g.court,g.hero,input.aim))input.aim=undefined
       if(!heavy.has('mouse'))releaseAim=undefined
     }
+    if(techniqueEdges.size){
+      for(const action of techniqueEdges.values())input[action]=true
+      techniqueEdges.clear()
+    }
+    if(weaponEdges.size){
+      const target=g.astralTarget
+      if(g.weaponId==='staff'&&(!target||dist(g.hero,target)>weapons.staff.skillReach))
+        h.tip('隕石風暴需要 '+weapons.staff.skillReach+' 公尺內可見的敵人')
+      else input.weaponSkill=true
+      weaponEdges.clear()
+    }
+    if(astralEdges.size){
+      if(g.style==='shift'&&!g.astralTarget)h.tip('星隕需要視線，先繞過掩體')
+      else input.astral=true
+      astralEdges.clear()
+    }
     g.step(input)
     light.consume();heavy.consume()
-    input.echo=input.parry=input.dash=input.swap=false
+    // During a cast, hold the F edge until the first actionable frame.
+    // Clear it on a lost echo, interruption or pause just like other inputs.
+    input.swap=!!(input.swap&&g.canSkill&&g.hero.pose==='cast')
+    input.echo=input.parry=input.dash=false
+    if(input.astral)input.astral=false
+    if(input.weaponSkill)input.weaponSkill=false
+    if(input.technique)input.technique=false
+    if(input.ultimate)input.ultimate=false
   }
   return {
     clear,step,cancel,

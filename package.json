@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "test:v11": "node --test --test-concurrency=2 \"tests/engine/v11-*.mjs\"",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test:echo": "node tests/engine/echo.mjs && node tests/engine/echo-paths.mjs && node tests/engine/echo-sigils.mjs && node tests/engine/echo-runs.mjs && node tests/engine/echo-motion.mjs && node tests/engine/echo-studio.mjs && node tests/engine/echo-field.mjs && node tests/engine/echo-town-models.mjs && node tests/engine/echo-progression.mjs && node tests/engine/echo-vault.mjs && node tests/engine/echo-adventure.mjs && node tests/engine/echo-impact.mjs && node tests/engine/echo-reactions.mjs && node tests/engine/echo-cloth.mjs && node tests/engine/echo-audio.mjs && node tests/engine/echo-balance.mjs && node tests/engine/echo-settings.mjs && pnpm run test:clash",

@@ -1,5 +1,7 @@
 import {dist,face,STEP,rollSeconds,type Duel,type Frame,type Enemy,type Input,type Point} from './combat.ts'
 import {blocked,travel} from './courts.ts'
+import {sigil} from './sigils.ts'
+import {weapons} from './weapons.ts'
 
 const stepDown=(n:number)=>Math.max(0,n-STEP)
 type Cut='quick'|'smash'|'rush'|'verdict'
@@ -65,18 +67,21 @@ export class Swordplay{
     const h=g.hero
     if(this.intent&&!k.aim)k={...k,aim:this.intent}
     this.intent=undefined
-    const [contact,duration]=art==='quick'?timing[combo]:art==='rush'?[6,22]:
+    const move=art==='quick'&&h.weapon&&h.weapon!=='sword'?weapons[h.weapon].combo[combo]:undefined
+    const [contact,duration]=move?[move.hit,move.ticks]:art==='quick'?timing[combo]:art==='rush'?[6,22]:
       art==='verdict'?[8,35]:combo===1?[10,28]:[10,33]
-    const range=art==='rush'?(g.techniques.includes(1)?5.2:4.15):art==='verdict'?3.5:3.06
+    const reach=move?move.reach+(g.active.has(sigil.beam)?.8:0):0
+    const range=move?reach+move.lunge:art==='rush'?(g.techniques.includes(1)?5.2:4.15):art==='verdict'?3.5:3.06
     this.locked=aim??target(g,k,range)
     if(this.locked)h.yaw=face(h,this.locked)
     else if(k.aim)h.yaw=face(h,k.aim)
     else if(Math.hypot(k.x,k.z)>.1)h.yaw=Math.atan2(k.x,k.z)
     setPose(h,'swing',duration*STEP)
     h.combo=combo;h.art=art;h.held=held;h.contactAt=contact*STEP
+    if(move){h.range=reach;h.arc=move.arc/2}
     h.empowered=empowered
-    this.distance=art==='rush'?range-1.16:art==='verdict'?2.45:art==='smash'?.92:[.48,.53,.74][combo]
-    if(!this.locked&&art==='quick')this.distance=.17
+    this.distance=move?move.lunge:art==='rush'?range-1.16:art==='verdict'?2.45:art==='smash'?.92:[.48,.53,.74][combo]
+    if(!this.locked&&art==='quick')this.distance=Math.min(this.distance,.17)
     this.jab=this.charge=this.pending=0
     if(art!=='quick')g.chain=g.nextCombo=0
     if(art==='verdict')g.invulnerable=Math.max(g.invulnerable,.39)
@@ -103,14 +108,14 @@ export class Swordplay{
       this.jab=this.pending=this.guard=this.dash=this.charge=g.chain=g.nextCombo=0
       if(dodge){
         this.origin={x:h.x,z:h.z};this.dodged=false
-        g.invulnerable=Math.max(.29,g.invulnerable);g.dashCD=.74
+        g.invulnerable=Math.max(.29,g.invulnerable);g.dashCD=g.dashLimit
         if(run)h.yaw=yaw
         setPose(h,'roll',rollSeconds);g.emit('dash',h,h.yaw)
       }else{
-        g.parryCD=.83
+        g.parryCD=g.parryLimit
         const m=target(g,k,4.3)
         if(m)h.yaw=face(h,m)
-        setPose(h,'guard',.38)
+        setPose(h,'guard',g.active.has(sigil.resolve)?.46:.38)
       }
     }
     if(cross&&!this.dash&&!this.guard&&h.pose!=='roll'&&h.pose!=='guard'){
@@ -167,10 +172,12 @@ export class Swordplay{
         h.hit=true
         if(h.art==='quick'){g.chain=.75;g.nextCombo=(h.combo+1)%3}
       }else if(run)translate(g,h,yaw,STEP*(h.age>hit+.09?3.45:1.2))
+    }else if(!h.duration&&h.art!=='charge'&&g.weaponId){
+      g.steer(k,run,5.65*(g.active.has(sigil.chase)?1.3:1))
     }else if(!h.duration&&h.art!=='charge'){
       setPose(h,run?'run':'idle',0)
       if(run){
-        h.yaw=yaw;translate(g,h,yaw,STEP*5.65)
+        h.yaw=yaw;translate(g,h,yaw,STEP*5.65*(g.active.has(sigil.chase)?1.3:1))
         if(Math.floor(h.age*5)!==Math.floor((h.age-STEP)*5))g.emit('splash',h)
       }
     }

@@ -3,6 +3,9 @@ import {Field,type FieldKind} from './field.ts'
 import {courts} from './courts.ts'
 import {bonuses,emptyReward,freshProfile,grant,readProfile,type Profile,type Reward} from './progression.ts'
 import {draft,sigil} from './sigils.ts'
+import {armCampaign,campaignDuel} from './clash.ts'
+import {boosts,canEnter,cleared,enter,freshExtra,prepare,readExtra,settle} from './campaign.ts'
+import type {Extra,Trail} from './expansion.ts'
 
 export type Step=FieldKind|'choice1'|'choice2'|'fork1'|'fork2'|'event'|'won'|'lost'|'retreat'
 export type Run={
@@ -10,8 +13,9 @@ export type Run={
   active:number[];choices:number[];redrawn:boolean;reward:Reward
   seconds:number;counters:number;pincers:number;executions:number;echoes:number
 }
-export type Save={profile:Profile;style:EchoStyle;run:Run|null}
+export type Save={profile:Profile;style:EchoStyle;run:Run|null;extra?:Extra}
 export const freshSave=():Save=>({profile:freshProfile(),style:'shift',run:null})
+export const freshV11=():Save=>({...freshSave(),extra:freshExtra()})
 export const rooms={
   chapel:'淹水禮拜堂',skirmish:'沉沒迴廊',event:'神秘事件',tower:'失落鐘樓',
   elite:'精英討伐',puzzle:'雙星機關',forge:'深淵鑄爐',choice1:'第一枚星印',choice2:'第二枚星印',
@@ -28,12 +32,13 @@ function runOf(s:Save){
   check(s.run)
   return s.run
 }
-export function begin(s:Save,deep:boolean,seed:number){
-  check(!s.run&&(!deep||s.profile.wins>0))
+export function begin(s:Save,deep:boolean,seed:number,trail:Trail='standard',now=Date.now()){
+  check(!s.run&&(!deep||s.profile.wins>0&&trail==='standard')&&canEnter(s,trail))
   const potion=s.profile.potions>0
   if(potion)s.profile.potions--
   s.run={seed:seed>>>0,deep,step:'chapel',route:[],hp:hpMax,potion,active:[],choices:[],redrawn:false,
     reward:emptyReward(),seconds:0,counters:0,pincers:0,executions:0,echoes:0}
+  if(s.extra)enter(s,trail,now)
 }
 
 // A checkpoint is always a fresh room or a pending decision. Avoid trying
@@ -41,14 +46,16 @@ export function begin(s:Save,deep:boolean,seed:number){
 export function makeDuel(s:Save){
   const r=runOf(s),room=r.step
   check(isRoom(room))
-  const g=new Duel(r.seed,s.style)
+  const breaking=s.extra?.combat==='break'&&room!=='puzzle'
+  const g=breaking?campaignDuel(r.seed,s.style):new Duel(r.seed,s.style)
   g.wave=room==='forge'?2:room==='chapel'||room==='skirmish'?0:1
   g.active=new Set(r.active)
   g.encounter()
   g.health=r.hp;g.potion=r.potion;g.deep=r.deep;g.redrawn=r.redrawn
   g.skin=s.profile.skin;g.weapon=s.profile.weapon
-  const b=bonuses(s.profile)
-  g.power=b.power;g.guard=b.guard;g.syncBonus=b.sync;g.recovery+=b.heal
+  const b=bonuses(s.profile),extra=boosts(s)
+  g.power=b.power+extra.power;g.guard=b.guard+extra.guard
+  g.syncBonus=b.sync+extra.sync;g.recovery+=b.heal+extra.heal
   g.field=new Field(room,r.seed,courts[g.wave])
   // The ember gate changes each formation. Keep one actor of each kind
   // per room so a rig is never shared by two living enemies.
@@ -84,9 +91,15 @@ export function makeDuel(s:Save){
       m.wind*=.9
     }
   }
+  if(s.extra)prepare(s,g)
+  if(breaking)armCampaign(g)
   return g
 }
 export function finishRoom(s:Save,g:Duel){
+  applyResult(s,g)
+  if(s.extra)cleared(s,g)
+}
+function applyResult(s:Save,g:Duel){
   const r=runOf(s),room=r.step
   check(isRoom(room)&&g.field&&g.field.kind===room&&g.seed===r.seed)
   const choice=room==='chapel'||room==='tower'
@@ -116,7 +129,7 @@ export function finishRoom(s:Save,g:Duel){
   }
 }
 export function recovery(s:Save){
-  return intermissionHeal+bonuses(s.profile).heal
+  return intermissionHeal+bonuses(s.profile).heal+boosts(s).heal
 }
 function offer(s:Save,rejected:number[]=[]){
   const r=runOf(s)
@@ -133,7 +146,8 @@ export function chooseSigil(s:Save,id:number){
   check((r.step==='choice1'||r.step==='choice2')&&r.choices.includes(id)&&!r.active.includes(id))
   r.active.push(id);r.choices=[]
   r.hp=id===sigil.vow?hpMax:Math.min(hpMax,r.hp+recovery(s))
-  r.step=r.step==='choice1'?'fork1':'fork2'
+  const first=r.step==='choice1'
+  r.step=s.extra?.trail==='eclipse'?(first?'skirmish':'elite'):(first?'fork1':'fork2')
 }
 export function eventFor(r:Run){
   const table=[
@@ -183,12 +197,14 @@ export function returnToTown(s:Save,g:Duel){
   s.style=g.style
   if(g.exploring&&g.leaveRoom())finishRoom(s,g)
 }
-export function bank(s:Save){
+export function bank(s:Save,now=Date.now()){
   const r=runOf(s)
   check(isEnd(r.step))
   grant(s.profile,r.reward)
   if(r.potion)s.profile.potions++
+  const messages=s.extra?settle(s,now):[]
   s.run=null
+  return messages
 }
 
 const integer=(n:number,limit=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=0&&n<=limit
@@ -206,9 +222,18 @@ export function readSave(raw:unknown):Save{
   check(s&&typeof s==='object'&&isStyle(s.style)&&Object.hasOwn(s,'run'))
   const profile=readProfile(s.profile)
   const r=s.run
-  if(r===null)return {profile,style:s.style,run:null}
+  const checked:Save={profile,style:s.style,run:r}
+  if(Object.hasOwn(s,'extra')){
+    checked.extra=readExtra(s.extra)
+    if(checked.extra.trail!=='standard')check(r&&!r.deep&&canEnter(checked,checked.extra.trail))
+  }
+  if(r===null)return checked
   check(r&&typeof r==='object'&&typeof r.step==='string'&&Object.hasOwn(rooms,r.step))
   validRoute(r)
+  if(checked.extra?.trail==='eclipse'){
+    check(!['fork1','fork2','event','puzzle'].includes(r.step))
+    check(!r.route.includes('event')&&!r.route.includes('puzzle'))
+  }
   check(integer(r.seed,0xffffffff)&&typeof r.deep==='boolean'&&(!r.deep||profile.wins>0))
   check(typeof r.potion==='boolean'&&(!r.potion||profile.potions<9)&&typeof r.redrawn==='boolean')
   check(integer(r.hp,hpMax)&&(r.hp===0)===(r.step==='lost'))
@@ -221,9 +246,9 @@ export function readSave(raw:unknown):Save{
     check(r.active.length===Number(count>=1&&r.step!=='choice1')+Number(count>=3&&r.step!=='choice2'))
   }
   if(r.step==='choice1'||r.step==='choice2'){
-    const initial=offer(s)
+    const initial=offer(checked)
     const options=[initial]
-    if(r.redrawn)options.push(offer(s,initial))
+    if(r.redrawn)options.push(offer(checked,initial))
     check(r.choices.length===3&&options.some(opt=>opt.every((n,i)=>n===r.choices[i])))
   }else check(!r.choices.length)
   check(r.reward&&Object.keys(r.reward).length===Object.keys(emptyReward()).length)
@@ -231,5 +256,5 @@ export function readSave(raw:unknown):Save{
   check(r.reward.wins===Number(r.step==='won')&&r.reward.deepWins===Number(r.step==='won'&&r.deep))
   check(r.reward.puzzles===Number(r.route.includes('puzzle'))&&r.reward.elites===Number(r.route.includes('elite')))
   check(r.reward.chests<=4)
-  return structuredClone({profile,style:s.style,run:r})
+  return structuredClone(checked)
 }

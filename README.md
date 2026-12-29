@@ -1,5 +1,13 @@
 # VOID CHRONICLE // 遺跡戰線
 
+**時之殘響 v11.18 本機試玩版**　啟動後選「V.11.18 星界聖所」或加上 `?v=11`，按 **B** 開啟行者手冊。見[開發順序、玩法與存檔轉移](docs/V11.md)。[v10.9](docs/ECHO.md) 仍可透過 `?v=10` 進入，兩版使用獨立存檔。
+
+[試玩巨劍對槍兵](http://127.0.0.1:5175/?v=11&mode=practice&boss=6&weapon=greatsword)　按住 **Shift + WASD** 慢走，放開 **Shift** 跑步。按 **J** 揮劍、**C** 擊飛槍兵。等「可擊飛」亮起，再蓄滿 **L** 放開。練習不影響存檔。[實戰短片](outputs/v11.18/motion.mp4) · [真人動捕與布娃娃物理](docs/PERFORMANCE.md) · [移動、受擊與起身指南](docs/KINETICS.md)
+
+[試打蝕日君王](http://127.0.0.1:5175/?v=11&mode=practice&boss=5&weapon=spear&skill=2)或[用法杖挑戰逆鐘織夢者](http://127.0.0.1:5175/?v=11&mode=practice&boss=3&weapon=staff&skill=1)。練習開始時能量已滿，按 **V** 可直接施放終極技。按住 **J** 連擊，接 **X** 強化出招。要連戰五名首領，從[星界聖所](http://127.0.0.1:5175/?v=11)的行者手冊選「蝕月地城」。詳見[技能、裝備進化與首領攻略](docs/SAGA.md)。
+
+[鑄王練習](http://127.0.0.1:5175/?v=11&mode=practice&weapon=greatsword)可在開戰前試選長劍、雙刀、巨劍、長槍或法杖。按住 **J** 連擊，按 **C** 施放武技。按 **1、2 或 3** 選流派後用 **R** 施放星技。[模型試穿](http://127.0.0.1:5175/?v=11&view=models&model=hero&set=3&weapon=spear)可近看武器和傳說裝備，切換動作及詞綴光色。詳見[武器庫與鍛造](docs/WEAPONS.md)和[星技與裝備](docs/ARTS.md)。
+
 一款以 **React 19 + Three.js + TypeScript + Rapier + Vite** 打造的暗黑科幻奇幻單機動作 RPG（ARPG），結合「探索區掛機刷素材」與「手動操作頭目討伐 / 深淵高塔」雙循環玩法。
 
 > 線上試玩（啟用 GitHub Pages 後可用）：`https://kongpakho.github.io/void-chronicle-arpg/`

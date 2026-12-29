@@ -1,8 +1,16 @@
 // Deterministic 60 Hz combat. Poses and the exact impact frame share one clock.
 import {draft,isStyle,sigil,SYNC_TICKS,type EchoStyle} from './sigils.ts'
 import type {Field} from './field.ts'
-import {displacement,impactAt,swordForce,type Impact} from './impact.ts'
+import {displacement,impactAt,lastPulse,swordForce,type Impact} from './impact.ts'
+import {Locomotion} from './locomotion.ts'
+import {advanceImpulse,clearImpulse,hitImpulse} from './impulse.ts'
+import {fallen,stepTumble,tumbleHit,type Tumble} from './tumble.ts'
 import {blocked,confine,courts,originalBounds,rayLimit,route,travel} from './courts.ts'
+import {arts,contactTick,castTicks,pulseTick,type Astral} from './astral.ts'
+import {isWeapon,weapons,type WeaponId} from './weapons.ts'
+import {advanceWeaponArt,interruptWeaponArt,resetWeaponArt,thrusting,weaponArtState,type WeaponArt} from './weaponArt.ts'
+import {advanceTechnique,comboContact,createTechnique,dashingTechnique,interruptTechnique,techniqueReady,type Technique} from './techniqueCast.ts'
+import {advanceEclipse,phaseEclipse,type EclipseFight} from './eclipseAI.ts'
 export {isStyle,pathInfo,relics,SYNC_TICKS,type EchoStyle} from './sigils.ts'
 
 export const HZ = 60
@@ -18,11 +26,15 @@ export const rollSeconds=.43, guardSeconds=.46, strikeSeconds=.48
 export const SLASH_HALF_ARC = Math.acos(-.08)
 export type Point = {x:number; z:number}
 export type Input = Point & {attack:boolean; dash:boolean; parry:boolean; echo:boolean; swap:boolean
-  heavy?:boolean; tap?:boolean; aim?:Point}
+  heavy?:boolean; tap?:boolean; aim?:Point; astral?:boolean; weaponSkill?:boolean
+  technique?:boolean;ultimate?:boolean;walk?:boolean}
 export type BladeArt='quick'|'charge'|'smash'|'rush'|'verdict'
 export const emptyInput = (): Input => ({x:0,z:0,attack:false,dash:false,parry:false,echo:false,swap:false})
 export type Pose = 'idle' | 'run' | 'roll' | 'guard' | 'swing' | 'strike' | 'cast' | 'stagger'
 export type Frame = Point & {
+  invocation?:EchoStyle
+  weapon?:WeaponId;weaponSkill?:WeaponId
+  technique?:number;chained?:boolean
   yaw:number; pose:Pose; age:number; duration:number; combo:number; hit:boolean; warp?:boolean
   art?:BladeArt;contactAt?:number;held?:number
   arc?:number;range?:number;empowered?:boolean
@@ -47,7 +59,13 @@ export function enemy(kind:Species,x:number,z:number,delay=.6) {
   return {...frame(x,z), ...info, kind, max:info.hp, cooldown:delay, stun:0, flash:0, dead:0,
     elite:false,impactYaw:0,impactForce:0,moves:0, phase:1, warning:null as Warning|null, lastSlash:null as Strike|null, fracture:0, poise:0}
 }
-export type Enemy = ReturnType<typeof enemy> & {resolve?:number;resolveMax?:number;broken?:number;armored?:boolean}
+export type Enemy = ReturnType<typeof enemy> & {
+  resolve?:number;resolveMax?:number;broken?:number;armored?:boolean
+  impactWeapon?:WeaponId;impactSkill?:boolean;impactCombo?:number;impactBlocked?:boolean
+  impactHeight?:number;impactX?:number;impactZ?:number;impactSerial?:number
+  tumble?:Tumble
+}
+export const windScale=(m:Enemy)=>m.wind/foes[m.kind].wind
 export function warningFor(m:Enemy,target:Point):Warning{
   const boss=m.kind==='astron'
   const type:Spell=m.kind==='archer'?'arrow':m.kind==='oracle'?'circle':m.kind==='lancer'?'line':
@@ -62,7 +80,10 @@ export type Cue = 'blade'|'blue'|'block'|'damage'|'counter'|'hit'|'drop'|'shatte
   |'cleave'|'riposte'|'twin'|'slow'|'rewind'|'detonate'|'shelter'|'rebirth'
   |'break'|'chest'|'solved'|'potion'|'arrival'
   |'rupture'|'evade'|'wall'|'charged'|'windup'|'intercept'|'flashcut'
+  |'weaponCut'|'bolt'|'land'
 export type Event = Point & Partial<Impact> & {
+  invocation?:EchoStyle
+  weapon?:WeaponId
   kind:Cue; angle:number; value:number; origin?:Point; partner?:Point; foe?:Species; brokeArmor?:boolean
   normal?:Point; terrain?:'gate'|'vent'
 }
@@ -80,10 +101,12 @@ export function executable(m:Enemy,normal=25,boss=12){
   return m.hp>0 && (m.kind==='astron' ? m.phase===3 && m.hp*100<=m.max*boss : m.hp*100<=m.max*normal)
 }
 const clamp = (n:number,max:number)=>Math.max(-max,Math.min(n,max))
+const still={x:0,z:0}
 // Discard rounding dust so a 0.2s immunity ends after 12 steps, not 13.
 const tick = (value:number,dt=STEP)=>value<=dt+1e-10?0:value-dt
 function pose(f:Frame,id:Pose,duration=0){
   if(f.pose===id && !duration)return
+  if(f.weapon&&id!=='swing')f.range=f.arc=f.contactAt=undefined
   f.pose=id; f.age=0; f.duration=duration
 }
 export function danger(w:Warning,p:Point) {
@@ -95,7 +118,39 @@ export function danger(w:Warning,p:Point) {
 }
 
 export class Duel {
+  readonly locomotion=new Locomotion()
+  sparring=false
+  outfit:import('./gear.ts').GearItem[]=[]
+  finery?:import('./evolutionLook.ts').EvolutionLook
+  eclipse?:EclipseFight
+  technique?:Technique
+  astral?:Astral
+  weaponArt?:WeaponArt
+  // "weapon" is the forge rank from the original save. The equipped weapon
+  // itself lives on the pose, so each replay keeps its own reach and timing.
+  get weaponId(){return this.hero.weapon}
+  setWeapon(id:WeaponId){
+    if(this.mode!=='ready'||!isWeapon(id))return
+    if(this.technique&&this.technique.id!==id)this.technique=undefined
+    this.hero.weapon=id
+    this.hero.weaponSkill=undefined
+    this.weaponArt=weaponArtState(id)
+  }
+  setTechnique(slot:0|1|2,rank:number){
+    if(this.mode==='ready'&&this.weaponId)this.technique=createTechnique(this.weaponId,slot,rank)
+  }
+  cancelTechnique(){
+    if(this.technique)this.technique.pending=0
+  }
   readonly clash:boolean=false
+  // Trial progression is separate from the combat rules shared with expeditions.
+  get standaloneClash(){return this.clash&&!this.field&&!this.eclipse&&!this.sparring}
+  roomTitle=''
+  expeditionName?:string
+  bossName?:string
+  sealName='熔印'
+  battleHint?:string
+  onEnemyTick?:(delta:number)=>void
   techniques:number[]=[]
   breaks=0
   verdicts=0
@@ -105,14 +160,34 @@ export class Duel {
   get clashHint(){return ''}
   get punish(){return false}
   cancelCharge(){}
+  get astralTarget(){
+    return this.enemies.filter(m=>m.hp>0&&!blocked(this.court,this.hero,m))
+      .sort((a,b)=>dist(this.hero,a)-dist(this.hero,b))[0]
+  }
   // Campaign rooms and permanent bonuses are opt-in. The arcade trial,
   // practice and studio keep the original neutral rules.
   field:Field|null=null
-  get court(){return this.clash||this.field&&this.field.kind!=='puzzle'?courts[this.wave]:null}
+  get court(){return this.eclipse||this.clash||this.field&&this.field.kind!=='puzzle'?courts[this.wave]:null}
   vents=Array.from({length:courts[2].pads.length},()=>({warm:0,cool:0}))
   private crossed=false
   private move(p:Point & {radius?:number},yaw:number,speed:number){
     travel(this.court,p,Math.sin(yaw)*speed,Math.cos(yaw)*speed,p.radius)
+  }
+  // Both combat styles use the same free movement. Locked attacks, rolls,
+  // casts and swaps move on their own authored trajectories instead.
+  steer(input:Input,running:boolean,maxSpeed:number){
+    const h=this.hero
+    const s=this.locomotion.step(running?input:still,h.yaw,maxSpeed,!!input.walk)
+    h.art=h.held=h.empowered=h.arc=h.range=h.contactAt=undefined
+    pose(h,s.moving?'run':'idle')
+    h.yaw=s.yaw
+    if(!s.moving)return
+    const x=h.x,z=h.z
+    this.move(h,s.heading,s.distance)
+    if(Math.hypot(h.x-x,h.z-z)<.0001){
+      // Do not run in place or bank momentum against a column.
+      pose(h,'idle');this.locomotion.reset()
+    }else if(Math.floor(h.age*5)!==Math.floor((h.age-STEP)*5))this.emit('splash',h)
   }
   connects(f:Frame,m:Enemy,reach=this.reach){
     return hitsSlash(f,m,reach)&&!blocked(this.court,f,m)
@@ -186,7 +261,10 @@ export class Duel {
   get syncTicks(){return SYNC_TICKS[this.style]+(this.active.has(sigil.harmony)?15:0)}
   get executePercent(){return this.style==='blade'?35:25}
   get bossExecutePercent(){return this.style==='blade'?15:12}
-  executable(m:Enemy){return executable(m,this.executePercent,this.bossExecutePercent)}
+  executable(m:Enemy){
+    if(this.eclipse)return m.phase===3&&m.hp>0&&m.hp*100<=m.max*this.bossExecutePercent
+    return executable(m,this.executePercent,this.bossExecutePercent)
+  }
   get canSkill(){
     return this.mode==='fight' && !this.skillUsed && !!this.echo &&
       this.echoTime<this.playback.length && this.interlude===0
@@ -203,7 +281,11 @@ export class Duel {
     this.equipped=style
     return true
   }
-  get reach(){return this.active.has(sigil.beam)?3:2.2}
+  get reach(){
+    const id=this.weaponId
+    const base=id&&id!=='sword'?weapons[id].combo[this.hero.combo].reach:2.2
+    return base+(this.active.has(sigil.beam)?.8:0)
+  }
   // Callers use the same frame coordinates, yaw, reach and arc as slash().
   // Reading the preview never advances the tape or mutates a stored pose.
   preview(){
@@ -211,11 +293,25 @@ export class Duel {
     return {path,start:this.echoTime,reach:this.reach,halfArc:SLASH_HALF_ARC}
   }
   encounter(){
+    this.locomotion.reset()
+    this.sparring=false
+    if(this.eclipse){this.eclipse=undefined;this.onEnemyTick=undefined}
+    if(this.technique){
+      const {id,slot,rank}=this.technique
+      interruptTechnique(this)
+      this.technique=createTechnique(id,slot,rank)
+    }
+    if(this.astral){this.astral.effect=null;this.astral.cooldown=this.astral.pending=0}
+    if(this.weaponArt){
+      resetWeaponArt(this)
+      this.hero.range=this.hero.arc=this.hero.contactAt=undefined
+    }
     this.exploring=false
     this.crossed=false
     for(const v of this.vents)v.warm=v.cool=0
     this.brand=null
     Object.assign(this.hero,frame(-1.6,2.15,2.54))
+    this.hero.invocation=undefined
     this.hero.warp=false
     this.skillUsed=this.rollingEdge=this.riposte=false
     this.spent.clear()
@@ -254,6 +350,13 @@ export class Duel {
     this.events.push({kind,x:p.x,z:p.z,angle,value,foe})
   }
   protected attackDamage(_m:Enemy,points:number){return points}
+  weaponStrike(m:Enemy,points:number,yaw:number){
+    this.wound(m,this.attackDamage(m,points),yaw,impactAt(m,yaw,.88,this.hero))
+  }
+  techniqueStun(m:Enemy){
+    if(this.eclipse||m.kind==='astron')return
+    m.warning=null;m.stun=Math.max(m.stun,.45)
+  }
   wound(m:Enemy,points:number,yaw:number,impact?:Impact){
     if(m.hp<=0)return
     const hit=impact??impactAt(m,yaw,Math.min(.92,.18+points/105))
@@ -262,13 +365,27 @@ export class Duel {
     m.hp-=points; m.flash=.13
     m.impactYaw=yaw
     m.impactForce=hit.force
+    m.impactWeapon=hit.weapon;m.impactSkill=!!hit.weaponSkill
+    m.impactCombo=hit.combo;m.impactBlocked=hit.blocked
+    if(this.weaponId){
+      m.impactHeight=hit.contact.y
+      m.impactX=hit.contact.x-m.x
+      m.impactZ=hit.contact.z-m.z
+      // A short flurry can refresh flash on consecutive ticks. Keep its
+      // contacts distinct, without replaying one at every rendered frame.
+      if(points>0&&!hit.blocked)m.impactSerial=(m.impactSerial??0)+1
+    }
     this.events.push({kind:'hit',x:m.x,z:m.z,angle:yaw,value:points,foe:m.kind,...hit})
     if(!m.hp){
+      clearImpulse(m)
+      m.tumble=undefined
       this.kills++
       if(m.kind==='astron')this.brand=null
       m.warning=null; m.lastSlash=null
       this.events.push({kind:'drop',x:m.x,z:m.z,angle:yaw,value:0,foe:m.kind,...hit})
       if(this.active.has(sigil.ember))this.heal(12)
+    }else if(this.eclipse){
+      phaseEclipse(this,m)
     }else if(m.kind==='astron'){
       const next=m.hp<=m.max*.33?3:m.hp<=m.max*.68?2:1
       if(next>m.phase){
@@ -283,6 +400,14 @@ export class Duel {
         }
         this.emit('quake',m,0,next,m.kind)
       }
+    }else if(this.weaponId){
+      if(hit.weapon&&points>0&&lastPulse(hit)){
+        const heavy=hit.art==='smash'&&hit.held===1||
+          hit.weaponSkill==='greatsword'&&hit.technique===undefined
+        tumbleHit(this,m,yaw,{heavy,finish:!!hit.chained,ultimate:hit.technique===3,
+          basic:!hit.weaponSkill&&(!hit.art||hit.art==='quick'),ghost:hit.ghost,blocked:hit.blocked})
+      }
+      hitImpulse(this,m,yaw,hit)
     }else if(!this.clash)this.move(m,yaw,displacement(m,hit))
   }
   protected strike(m:Enemy,f:Frame,ghost:boolean,damage:number,force:number){
@@ -297,16 +422,17 @@ export class Duel {
     // Count the approach at each impact. An enemy may move between the two.
     const pincer=paired && bearing!==null && paired.bearing!==null &&
       Math.cos(bearing-paired.bearing)<=-.5+1e-10
-    const shield=m.kind==='warden'&&m.stun<=0
+    const shield=m.kind==='warden'&&m.stun<=0&&!fallen(m)
     const frontal=bearing!==null && Math.cos(bearing-m.yaw)>.1
     const exposed=m.kind==='astron'&&m.phase>1&&m.stun>0&&(!this.clash||!this.brand)
-    const blocked=shield&&frontal&&!ghost&&!pincer&&!(f.combo===2&&this.active.has(sigil.sundering))
+    const sundering=f.combo===2&&this.active.has(sigil.sundering)
+    const blocked=shield&&frontal&&!ghost&&!pincer&&!sundering
     const impact=impactAt(m,f.yaw,blocked?.16:force,f,ghost,blocked)
     if(blocked){
       this.events.push({kind:'block',x:m.x,z:m.z,angle:m.yaw,value:0,foe:m.kind,...impact})
       damage*=.2
     }else{
-      if(shield&&!this.clash){
+      if(shield&&(!this.clash||sundering&&!ghost)){
         m.stun=1.65
         m.warning=null
         impact.force=Math.max(.72,impact.force)
@@ -345,32 +471,65 @@ export class Duel {
     }else damage=this.attackDamage(m,damage)
     this.wound(m,damage,f.yaw,impact)
   }
-  slash(f:Frame,ghost:boolean,twin=false){
-    const third=f.combo===2
-    const riposte=!ghost&&third&&this.riposte
-    let damage=third?(this.active.has(sigil.dawn)?86:43):f.combo===1?27:24
+  // Apply gear and sigils once at blade contact, before resolving each target
+  // (one swing can connect with several enemies or only break a container).
+  protected swordDamage(base:number,third:boolean,ghost:boolean,twin:boolean,counter:number){
+    let damage=third&&this.active.has(sigil.dawn)?base*2:base
     damage*=1+this.power
     if(this.active.has(sigil.lastHour)&&this.health<hpMax*.5)damage*=1.7
     if(this.active.has(sigil.zenith)&&this.health>=hpMax*.75)damage*=1.35
     if(ghost){
-      damage*=this.active.has(sigil.binary)?1.5:.75
+      damage*=this.active.has(sigil.binary)||this.techniques.includes(5)?1.5:.75
       if(twin)damage*=.5
       if(third&&this.active.has(sigil.crescendo))damage+=30
     }else{
-      if(riposte){damage+=32;this.riposte=false}
+      if(counter){damage+=counter;this.riposte=false}
       if(this.rollingEdge){damage+=24;this.rollingEdge=false}
     }
+    return damage
+  }
+  // Emit from the same pose and line of sight as collision, including a
+  // shifted echo. A staff shot fans out to its actual targets. On a miss it
+  // stops at the first column rather than travelling through a wall.
+  protected weaponTrace(f:Frame,ghost:boolean,range:number){
+    const weapon=f.weapon
+    if(!weapon||weapon==='sword')return
+    const origin={x:f.x,z:f.z}
+    if(weapon==='staff'){
+      let hit=false
+      for(const m of this.enemies){
+        if(!m.hp||!this.connects(f,m,range))continue
+        hit=true
+        this.events.push({kind:'bolt',weapon,origin,ghost,combo:f.combo,x:m.x,z:m.z,angle:face(f,m),value:dist(f,m)})
+      }
+      if(hit)return
+    }
+    const value=rayLimit(this.court,f,f.yaw,range)
+    this.events.push({kind:weapon==='staff'?'bolt':'weaponCut',weapon,origin,ghost,combo:f.combo,
+      angle:f.yaw,value,x:f.x+Math.sin(f.yaw)*value,z:f.z+Math.cos(f.yaw)*value})
+  }
+  slash(f:Frame,ghost:boolean,twin=false){
+    const before=this.damageDealt
+    const third=f.combo===2
+    const riposte=!ghost&&third&&this.riposte
+    const move=f.weapon&&f.weapon!=='sword'?weapons[f.weapon].combo[f.combo]:undefined
+    const range=move?f.range??move.reach+(this.active.has(sigil.beam)?.8:0):this.reach
+    const arc=move?move.arc/2:SLASH_HALF_ARC
+    if(move&&!ghost){f.range=range;f.arc=arc}
+    const damage=this.swordDamage(move?.damage??(third?43:f.combo===1?27:24),third,ghost,twin,riposte?32:0)
     const force=swordForce(f.combo,ghost,twin,riposte)
     this.events.push({kind:ghost?(twin?'twin':'blue'):(riposte?'riposte':'blade'),x:f.x,z:f.z,
-      angle:f.yaw,value:this.reach,ghost,combo:f.combo,force})
-    this.field?.strike(f,this.reach,SLASH_HALF_ARC,this.court)
+      angle:f.yaw,value:range,ghost,combo:f.combo,force})
+    if(move)this.weaponTrace(f,ghost,range)
+    this.field?.strike(f,range,arc,this.court)
     for(const m of this.enemies){
-      if(!m.hp||!this.connects(f,m))continue
+      if(!m.hp||!this.connects(f,m,range))continue
       this.strike(m,f,ghost,damage,force)
       if(!ghost&&third&&this.active.has(sigil.harvest))this.heal(6)
     }
+    if(!ghost&&this.technique&&this.damageDealt>before)comboContact(this.technique,f)
   }
-  protected slow(seconds:number){
+  slow(seconds:number){
     const ticks=Math.round(seconds*HZ)
     if(ticks<=this.slowTicks)return
     this.slowTicks=ticks
@@ -399,6 +558,7 @@ export class Duel {
     if(this.invulnerable>0||this.health<=0||m.hp<=0)return
     if(!eruption&&h.pose==='guard'&&h.age<(this.active.has(sigil.resolve)?.42:.32)){
       this.counters++; this.invulnerable=.52
+      if(this.technique)this.technique.energy=Math.min(100,this.technique.energy+12)
       m.stun=m.kind==='astron'?1:1.85; m.warning=null
       const angle=face(h,m)
       this.events.push({kind:'counter',x:h.x,z:h.z,angle,value:0,foe:m.kind,force:.92,
@@ -427,6 +587,8 @@ export class Duel {
     }
     if(!damage)return
     this.health-=damage
+    if(this.technique)interruptTechnique(this)
+    if(this.weaponArt)interruptWeaponArt(this)
     const yaw=eruption&&dist(eruption,h)>.01?face(eruption,h):face(m,h)
     this.emit('damage',h,yaw,damage,m.kind)
     if(this.active.has(sigil.frost))this.slow(1.5)
@@ -439,6 +601,10 @@ export class Duel {
     }
     if(this.health===0)this.mode='lost'
   }
+  protected rollEffects(){
+    if(this.active.has(sigil.mine))this.arm(this.hero,.8,2,24)
+    if(this.active.has(sigil.comet))this.rollingEdge=true
+  }
   control(keys:Input){
     const h=this.hero
     h.hit=false;h.warp=false
@@ -450,29 +616,34 @@ export class Duel {
     if(keys.attack)this.buffer=.16
     if(keys.dash&&!this.dashCD&&h.pose!=='roll'){
       this.dashCD=this.dashLimit; this.invulnerable=Math.max(.39,this.invulnerable); h.yaw=running?yaw:h.yaw
-      if(this.active.has(sigil.mine))this.arm(h,.8,2,24)
-      if(this.active.has(sigil.comet))this.rollingEdge=true
+      this.rollEffects()
       pose(h,'roll',rollSeconds); this.emit('dash',h,h.yaw)
     }else if(keys.parry&&!this.parryCD&&h.pose!=='roll'){
       this.parryCD=this.parryLimit
       if(nearest)h.yaw=face(h,nearest)
       pose(h,'guard',guardSeconds)
     }
-    if(h.duration&&h.age>=h.duration)pose(h,'idle')
+    const weapon=h.weapon&&h.weapon!=='sword'?weapons[h.weapon]:undefined
+    if(h.duration&&h.age>=h.duration-(weapon?1e-9:0))pose(h,'idle')
     if(!h.duration&&this.buffer>0){
       h.combo=this.riposte?2:this.chain>0?this.nextCombo:0
       this.buffer=0
       this.nextCombo=(h.combo+1)%3; this.chain=1.01
-      if(nearest&&dist(h,nearest)<4.1)h.yaw=face(h,nearest)
+      const move=weapon?.combo[h.combo]
+      if(nearest&&dist(h,nearest)<(move?Math.max(4.1,this.reach+nearest.radius):4.1))h.yaw=face(h,nearest)
       else if(running)h.yaw=yaw
-      pose(h,'swing',swingSeconds[h.combo])
+      pose(h,'swing',move?move.ticks*STEP:swingSeconds[h.combo])
+      if(move){h.contactAt=move.hit*STEP;h.range=this.reach;h.arc=move.arc/2}
     }
     if(h.pose==='roll')this.move(h,h.yaw,STEP*10*(1-.72*h.age/h.duration))
     else if(h.pose==='swing'){
-      const impact=impactSeconds[h.combo]
-      if(h.age<impact&&nearest&&dist(h,nearest)>1.12)this.move(h,h.yaw,STEP*1.7)
+      const move=weapon?.combo[h.combo]
+      const impact=move?move.hit*STEP-1e-9:impactSeconds[h.combo]
+      if(h.age<impact&&nearest&&dist(h,nearest)>1.12)this.move(h,h.yaw,move?move.lunge/move.hit:STEP*1.7)
       if(h.age>=impact&&h.age-STEP<impact)h.hit=true
       if(running)this.move(h,yaw,STEP*1.25)
+    }else if(h.pose!=='guard'&&this.weaponId){
+      this.steer(keys,running,this.active.has(sigil.chase)?6.55:5.05)
     }else if(h.pose!=='guard'){
       pose(h,running?'run':'idle')
       if(running){
@@ -545,7 +716,15 @@ export class Duel {
         if(!this.keepRecording)this.history=[]
       }
     }
-    this.history.push({...this.hero})
+    // Weapon abilities spend a cooldown once. A replay carries the route
+    // through a cast, but never the skill animation, hit or damage pulse.
+    const sample={...this.hero}
+    if(sample.weaponSkill){
+      sample.weaponSkill=undefined;sample.hit=false
+      sample.technique=sample.chained=sample.contactAt=undefined
+      sample.pose='idle';sample.age=sample.duration=0
+    }
+    this.history.push(sample)
     if(this.history.length>MEMORY)this.history.shift()
   }
   warn(m:Enemy){
@@ -557,10 +736,22 @@ export class Duel {
   }
   advance(m:Enemy,dt=STEP){
     if(m.hp<=0){m.dead+=STEP;return}
+    if(this.weaponId&&!this.clash)advanceImpulse(this,m,dt)
     m.flash=tick(m.flash); m.age+=dt
     m.fracture=tick(m.fracture);m.poise=tick(m.poise)
     if(m.lastSlash && this.stepNumber-m.lastSlash.tick>this.syncTicks)m.lastSlash=null
+    if(m.tumble){
+      const falling=m.tumble.phase==='air'
+      if(stepTumble(m,dt)){
+        if(falling&&m.tumble.phase==='down'){
+          this.events.push({kind:'land',x:m.x,z:m.z,angle:m.tumble.angle,foe:m.kind,
+            value:0,force:Math.min(1,Math.sqrt(m.tumble.maxHeight/1.47)*(m.kind==='hound'?.66:1))})
+        }
+        return
+      }
+    }
     if(m.stun>0){m.stun=tick(m.stun,dt);pose(m,'stagger');return}
+    if(this.eclipse){advanceEclipse(this,m,dt);return}
     this.advanceActive(m,dt)
   }
   protected advanceActive(m:Enemy,dt:number){
@@ -598,6 +789,7 @@ export class Duel {
   }
   separate(){
     const alive=this.enemies.filter(e=>e.hp>0)
+    const crossing=this.hero.pose==='roll'||this.weaponArt&&thrusting(this)||this.technique&&dashingTechnique(this)
     for(const [i,m] of alive.entries()){
       const separate=(other:Point,r:number)=>{
         const delta=r-dist(m,other)
@@ -606,12 +798,13 @@ export class Duel {
         if(!m.warning)this.move(m,yaw,-delta*.5)
         if(other===this.hero||!(other as Enemy).warning)this.move(other,yaw,delta*(m.warning?1:.5))
       }
-      if(this.hero.pose!=='roll')separate(this.hero,m.radius+.39)
+      if(!crossing)separate(this.hero,m.radius+.39)
       for(let j=0;j<i;j++)separate(alive[j],alive[j].radius+m.radius)
     }
   }
   protected clearedRoom(){
     this.exploring=false
+    if((this.eclipse||this.sparring)&&!this.field){this.mode='won';return}
     if(this.wave===2||this.field&&this.field.kind!=='chapel'&&this.field.kind!=='tower')this.mode='won'
     else{
       this.mode='choice'
@@ -626,7 +819,7 @@ export class Duel {
   private crossDeck(){
     const h=this.hero
     if(h.pose!=='roll'||!h.age)this.crossed=false
-    if(this.crossed||h.pose!=='roll'||this.wave!==1||!this.court)return
+    if(this.eclipse||this.crossed||h.pose!=='roll'||this.wave!==1||!this.court)return
     const ends=this.court.pads
     for(let i=0;i<ends.length;i++){
       if(dist(h,ends[i])>ends[i].r)continue
@@ -645,7 +838,7 @@ export class Duel {
   }
   private heatFloor(dt:number){
     const boss=this.enemies[0],court=this.court
-    if(this.wave!==2||!court||!boss?.hp||!this.health)return
+    if(this.eclipse||this.wave!==2||!court||!boss?.hp||!this.health)return
     for(let i=0;i<court.pads.length;i++){
       const p=court.pads[i],v=this.vents[i]
       if(v.cool){v.cool=tick(v.cool,dt);continue}
@@ -663,8 +856,63 @@ export class Duel {
       if(!this.health||!boss.hp)return
     }
   }
+  // A short input buffer lets R follow a combo without eating a roll, parry
+  // or charged hit. A casting frame never sets hit on the echo's sword tape.
+  private invoke(keys:Input){
+    const state=this.astral
+    if(!state)return false
+    const h=this.hero
+    if(state.cooldown>0)state.cooldown--
+    if(state.effect&&++state.effect.tick>=88)state.effect=null
+    if(this.interlude||this.exploring)state.pending=0
+    else if(keys.astral&&!state.cooldown)state.pending=32
+    if(this.exploring){state.effect=null;return false}
+    if(state.pending){
+      state.pending--
+      if(!keys.parry&&!keys.dash&&!keys.heavy&&!keys.swap&&
+        (h.pose==='run'||h.pose==='idle'||h.pose==='swing'&&h.art!=='charge'&&h.age>(h.contactAt??impactSeconds[h.combo])+.045)){
+        const nearest=this.astralTarget
+        if(this.style==='shift'&&!nearest){state.pending=0;return false}
+        const at=this.style==='shift'&&nearest?nearest:h
+        if(nearest)h.yaw=face(h,nearest)
+        state.effect={style:this.style,tick:0,x:at.x,z:at.z,yaw:h.yaw,origin:{x:h.x,z:h.z}}
+        state.cooldown=arts[this.style].cd*HZ
+        state.pending=this.buffer=this.chain=this.nextCombo=0
+        this.cancelCharge()
+        h.art=h.range=h.arc=h.held=h.empowered=h.contactAt=undefined
+        pose(h,'cast',castTicks*STEP)
+        h.invocation=this.style
+        this.invulnerable=Math.max(this.invulnerable,.36)
+        this.events.push({kind:'windup',invocation:this.style,x:h.x,z:h.z,angle:h.yaw,value:0})
+      }
+    }
+    const e=state.effect
+    if(!e)return false
+    if(pulseTick(e.style,e.tick)){
+      const {damage,radius}=arts[e.style]
+      if(e.tick===contactTick){
+        if(e.style==='focus'){this.slow(2.5);this.heal(12)}
+        else this.emit(e.style==='blade'?'riposte':'blue',e,e.yaw)
+      }
+      for(const m of this.enemies){
+        if(!m.hp||dist(e,m)>radius+m.radius||blocked(this.court,e,m))continue
+        this.wound(m,this.attackDamage(m,damage*(1+this.power)),face(e,m))
+      }
+    }
+    if(e.tick>=castTicks){
+      if(h.pose==='cast')pose(h,'idle')
+      h.invocation=undefined
+      return false
+    }
+    h.age=e.tick*STEP;h.hit=false;h.warp=false
+    this.invulnerable=tick(this.invulnerable)
+    this.dashCD=tick(this.dashCD);this.parryCD=tick(this.parryCD)
+    return true
+  }
   step(keys:Input){
-    if(this.mode==='ready'&&(keys.x||keys.z||keys.attack||keys.dash||keys.parry||(this.clash&&keys.heavy)))this.mode='fight'
+    if(this.mode==='ready'&&(keys.x||keys.z||keys.attack||keys.dash||keys.parry||(this.clash&&keys.heavy)||
+      (keys.astral&&this.astral)||(keys.weaponSkill&&this.weaponArt)||
+      (keys.technique&&techniqueReady(this))||(keys.ultimate&&techniqueReady(this,true))))this.mode='fight'
     if(this.mode!=='fight')return
     this.time=++this.stepNumber/HZ
     const mark=this.brand
@@ -673,10 +921,15 @@ export class Duel {
     this.advanceBombs()
     // Resolve an F + J chord as one gesture. Prime the new swing before
     // control selects a clip, but move the hero before contact as usual.
-    if(keys.swap&&this.canSkill&&this.active.has(sigil.falcon))this.riposte=true
-    this.control(keys)
+    const usingTechnique=this.technique&&advanceTechnique(this,keys)
+    const intent=this.technique?.pending&&(keys.weaponSkill||keys.astral)?{...keys,weaponSkill:false,astral:false}:keys
+    const usingWeapon=!usingTechnique&&this.weaponArt&&advanceWeaponArt(this,intent,STEP)
+    const casting=usingTechnique||usingWeapon||this.invoke(intent.weaponSkill&&this.weaponArt?.pending?{...intent,astral:false}:intent)
+    if(!casting&&keys.swap&&this.canSkill&&this.active.has(sigil.falcon))this.riposte=true
+    if(!casting)this.control(keys)
     this.crossDeck()
-    if(keys.swap)this.useSkill()
+    if(keys.swap&&!casting)this.useSkill()
+    if(this.weaponId&&(this.hero.warp||(this.hero.pose!=='run'&&this.hero.pose!=='idle')))this.locomotion.reset()
     this.separate()
     // Apply and record a swing at the identical world position, including any
     // movement, separation or time swap on the impact tick.
@@ -693,6 +946,7 @@ export class Duel {
     if(this.slowTicks>0)this.slowTicks--
     this.heatFloor(enemyStep)
     for(const m of this.enemies)this.advance(m,enemyStep)
+    this.onEnemyTick?.(enemyStep)
     if(mark&&mark===this.brand){
       mark.time=tick(mark.time,enemyStep)
       if(!mark.time){

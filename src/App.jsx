@@ -919,7 +919,7 @@ export default function App() {
 
         {/* Context Action Button + Audio / Help / Settings */}
         <div className="top-actions">
-          {isHub && <a className="echo-entry" href="?v=10" title="前往星界聖所，使用獨立存檔">V10.9 星界聖所</a>}
+          {isHub && <a className="echo-entry" href="?v=11" title="前往新版星界聖所，使用獨立存檔。聖所選單可返回 v10.9">V11.18 星界聖所</a>}
           <button className="icon-btn" title="切換立體畫面（主要畫面，新內容只做在 3D）" onClick={() => changeView(false)}>3D</button>
           {isHub ? (
             <button

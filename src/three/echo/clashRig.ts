@@ -3,6 +3,8 @@ import {impactSeconds,type Frame} from './combat'
 
 const {clamp,lerp,smoothstep}=T.MathUtils
 const ease=(u:number)=>smoothstep(u,0,1)
+// Authored forearm roll at each classic GLB contact, in avatar space.
+const classicRoll=[-1.034,1.391,-2.176]
 
 // The lower body still follows the authored clip. Articulated hands drive
 // the handle through a separate arc, including a real held pose. Neither
@@ -11,7 +13,9 @@ export function clashMotion(){
   const stance={sample:0,knee:0,twist:0,pitch:0,roll:0,weight:0,both:0,entering:false,
     handle:new T.Vector3(),elevation:0,heading:0}
   return (f:Frame,contact:number)=>{
-    if(f.pose!=='swing'||!f.art)return
+    // An equipped v11 longsword can follow the same hand path in classic
+    // combat. Its original clip still owns the exact contact sample.
+    if(f.pose!=='swing'||!f.art&&(f.weapon!=='sword'||f.hit))return
     const s=stance
     const hit=Math.max(.001,f.contactAt??impactSeconds[f.combo])
     const wind=f.hit?1:clamp(f.age/hit,0,1)
@@ -93,9 +97,12 @@ function arm(avatar:T.Object3D,left:boolean){
   const tilt=new T.Euler(0,0,0,'YXZ')
   const wrist=new T.Vector3(),oldGrip=new T.Quaternion(),oldPole=new T.Vector3()
   const start=new T.Vector3(),startGrip=new T.Quaternion(),startElbow=new T.Vector3()
-  let adjusted=false,captured=false
+  const swing=new T.Quaternion(),turn=new T.Quaternion(),zAxis=new T.Vector3(0,0,1)
+  const minSpan=Math.sqrt(lengths[0]**2+lengths[1]**2-2*lengths[0]*lengths[1]*Math.cos(.68))
+  let adjusted=false,captured=false,lastTwist=0
   function capture(enabled:boolean){
     captured=enabled
+    lastTwist=0
     if(!enabled)return
     avatar.worldToLocal(hand.getWorldPosition(start))
     avatar.worldToLocal(elbow.getWorldPosition(startElbow))
@@ -116,7 +123,7 @@ function arm(avatar:T.Object3D,left:boolean){
     bone.quaternion.copy(rotation).normalize()
     parent.invert().multiply(bone.quaternion).normalize()
   }
-  function solve(s:ClashPose,handle:T.Vector3,offset:T.Vector3,weight:number){
+  function solve(s:ClashPose,handle:T.Vector3,offset:T.Vector3,weight:number,longsword=false,clipRoll?:number){
     if(weight<=0&&(!s.entering||!captured))return
     for(const {joint,q} of joints)q.copy(joint.quaternion)
     adjusted=true
@@ -124,8 +131,12 @@ function arm(avatar:T.Object3D,left:boolean){
     for(let node=shoulder.parent;node&&node!==avatar;node=node.parent)parent.premultiply(node.quaternion)
     parent.normalize()
     avatar.worldToLocal(shoulder.getWorldPosition(origin))
-    grip.setFromEuler(tilt.set(-s.elevation,s.heading,side*1.25))
+    grip.setFromEuler(tilt.set(-s.elevation,s.heading,clipRoll??side*1.25))
     target.copy(handle).sub(before.copy(offset).applyQuaternion(grip))
+    // Classic B/C lean far forward. Follow the animated wrist so that
+    // the hilt stays in front of the helmet while the blade rotates.
+    if(clipRoll!==undefined)avatar.worldToLocal(hand.getWorldPosition(target))
+    if(weight>=1)lastTwist=0
     if(weight<1){
       // Blend Cartesian endpoints, not three separate joint angles.
       // During an interrupted cut this keeps the point on a short arc.
@@ -136,13 +147,26 @@ function arm(avatar:T.Object3D,left:boolean){
         oldGrip.copy(parent).multiply(shoulder.quaternion).multiply(elbow.quaternion).multiply(hand.quaternion)
         avatar.worldToLocal(elbow.getWorldPosition(oldPole))
       }
-      grip.slerp(oldGrip,1-weight)
+      if(longsword){
+        // Blend the blade axis separately from wrist pronation. Slerping
+        // the whole grip can switch arcs when the opposing cut crosses π.
+        before.copy(zAxis).applyQuaternion(oldGrip)
+        after.copy(zAxis).applyQuaternion(grip)
+        swing.setFromUnitVectors(before,after)
+        turn.multiplyQuaternions(swing,oldGrip).invert().multiply(grip)
+        const roll=2*Math.atan2(turn.z,turn.w)
+        // Unwrap on the same branch until the current blend has finished.
+        const twist=roll+Math.round((lastTwist-roll)/(2*Math.PI))*2*Math.PI
+        lastTwist=twist
+        grip.identity().slerp(swing,weight).multiply(oldGrip)
+          .multiply(turn.setFromAxisAngle(zAxis,weight*twist))
+      }else grip.slerp(oldGrip,1-weight)
       target.lerp(wrist,1-weight)
       oldPole.sub(origin)
     }
     line.subVectors(target,origin)
     const [a,b]=lengths
-    const distance=clamp(line.length(),Math.abs(a-b)+.009,a+b-.001)
+    const distance=clamp(line.length(),longsword?minSpan:Math.abs(a-b)+.009,a+b-.001)
     line.normalize()
     target.copy(origin).addScaledVector(line,distance)
     const along=(a*a-b*b+distance*distance)/(2*distance)
@@ -159,10 +183,12 @@ function arm(avatar:T.Object3D,left:boolean){
 export function clashHands(avatar:T.Object3D,weapon:T.Group){
   const right=arm(avatar,false),left=arm(avatar,true)
   const pommel=new T.Vector3()
-  let art:Frame['art'],age=-1,combo=-1
+  let art:Frame['art'],age=-1,combo=-1,longsword=false,classic=false
   return {
     restore(f:Frame,reset:boolean){
-      const next=f.pose==='swing'?f.art:undefined
+      const next=f.pose==='swing'?f.art??(f.weapon==='sword'?'quick':undefined):undefined
+      longsword=f.weapon==='sword'&&next==='quick'
+      classic=longsword&&!f.art
       if(next&&(reset||next!==art||f.combo!==combo||f.age<age)){
         right.capture(!reset);left.capture(!reset)
       }
@@ -170,7 +196,7 @@ export function clashHands(avatar:T.Object3D,weapon:T.Group){
       right.restore();left.restore()
     },
     drive(s:ClashPose){
-      right.solve(s,s.handle,weapon.position,s.weight)
+      right.solve(s,s.handle,weapon.position,s.weight,longsword,classic?classicRoll[combo]:undefined)
       if(!s.both)return
       // Follow the real handle after the right elbow's reach is clamped.
       avatar.worldToLocal(weapon.localToWorld(pommel.set(0,-.184,0)))

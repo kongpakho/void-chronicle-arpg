@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type {Actor} from './knight'
 import type {Event,Frame} from './combat'
+import {weapons,type WeaponId} from './weapons.ts'
 
 // Simulation emits contacts before the rigs update. Keep them only until
 // this scene's next effects pass; a missed swing must never stick to a foe.
@@ -33,11 +34,11 @@ const columns=[.18,.51,.668,.689,.711,.778,.8,.821,.912,.966,.986,1,1.021,1.064]
 const opacity=[0,.034,.064,.28,.078,.11,.34,.11,.16,.45,.92,.71,.23,0]
 const duration=[.158,.183,.224]
 export function bladeTrail(scene:T.Scene,echo:boolean|'twin'){
-  const count=32,substeps=4
+  const count=32,maxSubsteps=4
   const motion=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null
   const rows=Array.from({length:count},()=>({tip:new T.Vector3(),heel:new T.Vector3(),age:0}))
   const path=new T.BufferGeometry()
-  const maxRows=(count-1)*substeps+1
+  const maxRows=(count-1)*maxSubsteps+1
   const attribute=(size:number)=>new T.BufferAttribute(new Float32Array(maxRows*columns.length*size),size).setUsage(T.DynamicDrawUsage)
   const positions=attribute(3),colours=attribute(4)
   path.setAttribute('position',positions)
@@ -69,13 +70,14 @@ export function bladeTrail(scene:T.Scene,echo:boolean|'twin'){
   const heel=new T.Vector3(),tip=new T.Vector3(),stopPoint=new T.Vector3()
   const charging={tip:new T.Vector3(),heel:new T.Vector3()}
   let lastArt:Frame['art'],stopped=false,empowered=false
+  let metal:WeaponId|undefined
   let size=0,start=0,age=-1,combo=-1,x=0,z=0
   const sample=(i:number)=>rows[(start+T.MathUtils.clamp(i,0,size-1))%count]
   function clear(){
     size=0;start=0;age=-1;combo=-1;stopped=false;lastArt=undefined;empowered=false
     ribbon.visible=false;path.setDrawRange(0,0)
   }
-  function draw(actor:Actor,f:Frame,dt:number,turn=0){
+  function draw(actor:Pick<Actor,'blade'>,f:Frame,dt:number,turn=0){
     if(!actor.blade||f.warp){clear();return}
     if(f.art==='charge'){
       clear()
@@ -86,6 +88,17 @@ export function bladeTrail(scene:T.Scene,echo:boolean|'twin'){
       return
     }
     const reduced=!!motion?.matches
+    if(!echo&&f.weapon!==metal){
+      metal=f.weapon
+      clear()
+      const tone=metal&&metal!=='sword'?weapons[metal].color:0
+      body.setHex(tone||0xff8a24).multiplyScalar(1.82)
+      sun.setHex(tone||0xffb54b).multiplyScalar(tone?2.03:2.83)
+      edge.setHex(tone||0xffe7ae)
+      if(tone)edge.lerp(new T.Color(0xffffff),.56)
+      edge.multiplyScalar(3.3)
+      filament.copy(body).lerp(edge,.29)
+    }
     const startAt=f.art==='smash'?(f.contactAt??0)*.31:f.art?0:.04
     const swing=f.pose==='swing'&&f.age>=startAt&&f.age<f.duration*.91
     // Even the root moves more than 1.6 m between thrust samples at 15 Hz.
@@ -146,19 +159,28 @@ export function bladeTrail(scene:T.Scene,echo:boolean|'twin'){
     }
     ribbon.visible=size>=2
     if(!ribbon.visible)return
+    // Preserve every sampled wrist position. Only shed interpolated rows
+    // when over budget so the last vertex still lands on the struck plate.
+    const light=!!scene.userData.echoLowPower||reduced
+    const substeps=light?(dt>.034?1:2):dt>.034?2:maxSubsteps
     const steps=(size-1)*substeps
     const strength=heavy?1.18+.22*(f.held??0):stroke===2?1.19:1
     const etched=!echo&&!!art
     const brightness=(reduced?.58:1)*(echo==='twin'?.72:echo?.87:etched?1.22:1.08)*strength
     for(let i=0;i<=steps;i++){
       const segment=Math.floor(i/substeps),u=(i%substeps)/substeps
-      const a=sample(segment-1),b=sample(segment),c=sample(segment+1),d=sample(segment+2)
-      smooth(heel,a.heel,b.heel,c.heel,d.heel,u)
-      smooth(tip,a.tip,b.tip,c.tip,d.tip,u)
+      const b=sample(segment),c=sample(segment+1)
+      if(!u){
+        heel.copy(b.heel);tip.copy(b.tip)
+      }else{
+        const a=sample(segment-1),d=sample(segment+2)
+        smooth(heel,a.heel,b.heel,c.heel,d.heel,u)
+        smooth(tip,a.tip,b.tip,c.tip,d.tip,u)
+      }
       const elapsed=T.MathUtils.lerp(b.age,c.age,u)
       const fade=(1-elapsed/life)**(etched?.95:1.17)
       const taper=brightness*fade*Math.min(1,i/substeps)
-      const wave=Math.sin(elapsed*93+stroke)*.012*(1-fade)
+      const wave=light?0:Math.sin(elapsed*93+stroke)*.012*(1-fade)
       const width=(art==='rush'?.33:heavy?1.08:art==='quick'?.68:stroke===0?.71:stroke===1?.88:1)*(.22+.78*fade)
       if(etched){
         const cool=empowered?1:T.MathUtils.smoothstep(1-fade,.12,.72)

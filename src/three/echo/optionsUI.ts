@@ -1,10 +1,11 @@
 import {defaults,type Options} from './preferences'
 import './options.css'
+import {edition} from './version'
 
 export function showOptions(host:HTMLElement,o:Options,apply:()=>boolean,close:()=>void){
   const panel=document.createElement('article')
   panel.id='echo-options'
-  panel.innerHTML=`<small>VOID CHRONICLE II　/　10.9</small><h2>畫面與音效</h2>
+  panel.innerHTML=`<small>VOID CHRONICLE II　/　${edition}</small><h2>畫面與音效</h2>
     <fieldset><legend>畫質</legend>
       <div role="group" aria-label="畫質">
         <button data-quality="auto">自動</button><button data-quality="full">細緻</button>

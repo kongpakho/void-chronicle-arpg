@@ -1,11 +1,15 @@
 import {isEnd,rooms,type Save} from './adventure'
 import {skinNames} from './progression'
 import {pathInfo} from './sigils'
-import type {Vault} from './vault'
+import {legacyKey,type Vault} from './vault'
 import './archive.css'
+import {previewSave} from './saves'
+import type {Gear} from './gear'
+import type {Mastery} from './mastery'
+import type {Spire} from './spire'
 
-function summary({profile:p,style,run}:Save){
-  const place=run?(run.deep?'深層':'常層')+' · '+rooms[run.step]:'無'
+function summary({profile:p,style,run,extra}:Save):Record<string,string>{
+  const place=run?(extra?.trail==='eclipse'?'蝕月地城':extra?.trail==='reef'?'霜潮遺跡':extra?.trail==='spire'?'迴星塔':run.deep?'深層':'常層')+' · '+rooms[run.step]:'無'
   return {
     金幣:p.gold.toLocaleString('zh-TW'),
     星砂:p.shards.toLocaleString('zh-TW'),
@@ -16,6 +20,12 @@ function summary({profile:p,style,run}:Save){
     星盤:p.talents.reduce((sum,n)=>sum+n,0)+' 級',
     地城進度:!run?place:isEnd(run.step)?place+' · 待結算':place+' · 生命 '+run.hp,
     未結算獎勵:run?run.reward.gold+' 金幣 · '+run.reward.shards+' 星砂':'無',
+    ...(extra?{
+      戰鬥:extra.combat==='break'?'破勢':'經典',
+      專精:(extra.data.mastery as Mastery).xp+' 經驗',
+      背包:(extra.data.gear as Gear).items.length+' 件裝備',
+      迴星塔:'通過 '+(extra.data.spire as Spire).cleared+' 層',
+    }:{}),
   }
 }
 
@@ -45,6 +55,7 @@ export function showArchive(host:HTMLElement,vault:Vault<Save>,current:Save,repl
           </div>
           <div><h3>匯入備份</h3>
             <button data-archive="file">選擇檔案</button>
+            ${current.extra?'<button data-archive="legacy">預覽本機 v10 進度</button>':''}
             <button data-archive="paste">貼上備份文字</button>
             <input type="file" accept=".json,application/json" hidden>
           </div>
@@ -69,6 +80,18 @@ export function showArchive(host:HTMLElement,vault:Vault<Save>,current:Save,repl
   const area=get<HTMLTextAreaElement>('textarea')
   const file=get<HTMLInputElement>('input')
   const status=get('.archive-status')
+  if(current.extra){
+    get('#archive-title').textContent='v11 本機存檔'
+    get('.archive-home p').textContent='可匯入 v11 或 v10 備份。匯入 v10 時保留舊檔，以經典戰鬥繼續。新增的裝備、專精和戰誌從零開始。'
+    get('.archive-warning').textContent='確認後會取代目前的 v11 進度，包括背包和戰誌。原本的 v10 存檔不受影響。'
+    button('legacy').onclick=()=>{
+      try{
+        const text=localStorage.getItem(legacyKey)
+        if(text)preview(text)
+        else message('這個網址沒有 v10 存檔。可在原網址匯出 JSON，再選擇檔案。',true)
+      }catch{message('無法讀取本機 v10 存檔，請改用備份檔。',true)}
+    }
+  }
   if(temporary){
     get('#archive-title').textContent='暫存模式'
     get('.archive-home p').textContent='目前僅暫存在本頁，關閉或重新整理前請先匯出備份。'
@@ -119,7 +142,7 @@ export function showArchive(host:HTMLElement,vault:Vault<Save>,current:Save,repl
   }
   function preview(text:string){
     try{
-      const next=vault.parseText(text)
+      const next=previewSave(vault,text,!!current.extra)
       view('preview',next)
       // Enter after a file selection must never accept the replacement.
       button('cancel').focus({preventScroll:true})
@@ -143,7 +166,7 @@ export function showArchive(host:HTMLElement,vault:Vault<Save>,current:Save,repl
     try{
       const blob=new Blob([vault.exportText(current)],{type:'application/json'})
       const link=document.createElement('a')
-      link.download='void-chronicle-v10-'+new Date().toISOString().slice(0,10)+'.json'
+      link.download='void-chronicle-'+(current.extra?'v11-':'v10-')+new Date().toISOString().slice(0,10)+'.json'
       link.href=URL.createObjectURL(blob)
       try{link.click()}finally{setTimeout(()=>URL.revokeObjectURL(link.href),1000)}
       message('已請瀏覽器下載備份。若找不到檔案，可改用備份文字。')

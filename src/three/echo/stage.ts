@@ -7,6 +7,20 @@ import {forgeGate} from './forge'
 import {atmosphere} from './atmosphere'
 import {RenderBudget} from './pacing'
 import type {Court} from './courts'
+import {v11} from './version'
+import {loadMocap} from './mocapMotion'
+import type {Rapier} from './ragdollTypes'
+
+let physics:Promise<Rapier|undefined>|undefined
+function loadPhysics(){
+  return physics??=import('@dimforge/rapier3d-compat').then(async({default:R})=>{
+    await R.init()
+    return R
+  }).catch(error=>{
+    console.warn('Ragdoll solver unavailable, using the animated recovery.',error)
+    return undefined
+  })
+}
 
 // The playable build and model viewer use the same assets, lights, character
 // rigs and stage transitions. Neither renderer owns a second copy of these.
@@ -20,13 +34,25 @@ export async function createStage(host:HTMLElement,progress:(value:number)=>void
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.09
   const art=new Art()
-  await art.load(progress)
+  if(v11){
+    // Both enhancements are optional. Load them alongside the model; a
+    // missing pack must leave the original animation and combat operable.
+    const [mocap,rapier]=await Promise.all([
+      loadMocap('./echo/mocap.json'),loadPhysics(),art.load(progress)
+    ])
+    art.mocap=mocap;art.rapier=rapier
+    renderer.domElement.dataset.capture=mocap?'cmu':'clips'
+    renderer.domElement.dataset.physics=rapier?'rapier':'kinematic'
+  }else await art.load(progress)
   const smoke=halo()
   const lighting=buildChapel(scene,art,smoke)
   const tower=belfry(scene,art,smoke)
   const gate=forgeGate(scene,art,smoke)
   const display=atmosphere(renderer,scene,camera)
   const actors=new Map<ActorSlot,Actor>()
+  function resetPhysics(){
+    for(const a of actors.values())a.resetPhysics?.()
+  }
   const obtain=(slot:ActorSlot)=>{
     if(!actors.has(slot)){
       const body=actor(art,smoke,slot)
@@ -84,6 +110,6 @@ export async function createStage(host:HTMLElement,progress:(value:number)=>void
     prepare(target,-2,dt)
     renderer.render(target,view)
   }
-  return {scene,camera,viewport,obtain,setStage,render:display.render,cue:tower.cue,smoke,art,renderTown,
+  return {scene,camera,viewport,obtain,setStage,render:display.render,cue:tower.cue,smoke,art,renderTown,resetPhysics,
     setQuality:budget.setQuality.bind(budget)}
 }

@@ -1,12 +1,16 @@
 import * as T from 'three'
 import type {Actor} from './knight'
 import type {Duel,Event} from './combat'
+import {lastPulse} from './impact.ts'
 
 // Armour plates have a single rigid influence per vertex (regalia.ts).
 // Snapshot their actual posed vertices, the sword and the simulated cloth.
 // The live actor keeps its mixer, skeleton, materials and draw ranges.
 function silhouette(hero:Actor){
   const root=hero.root,hand=root.getObjectByName('hand_r')
+  const other=root.getObjectByName('hand_l')
+  const equipped=(node:T.Mesh)=>node.parent?.parent===hand||
+    (node.parent?.parent===other&&node.parent?.name.startsWith('weapon:twins:'))
   const shell=root.getObjectByName('Armour steel') as T.SkinnedMesh
   const skeleton=shell.skeleton
   const joints=skeleton.bones.map(()=>new T.Matrix4())
@@ -17,7 +21,7 @@ function silhouette(hero:Actor){
     // translucent layers would otherwise obscure the shape of the pose.
     if(node===shell||node.name==='Armour glow'||node.name==='Armour fabric'||node.name==='Armour suit'||
       node.name==='Star mantle'||node.name==='Horsehair'||
-      (hand&&node.parent?.parent===hand&&node.name!=='Sword inlays'))parts.push(node)
+      (hand&&equipped(node)&&node.name!=='Sword inlays'))parts.push(node)
   })
   let vertices=0,indices=0
   for(const part of parts){
@@ -30,7 +34,7 @@ function silhouette(hero:Actor){
   let base=0,k=0
   for(const part of parts){
     const {index,attributes}=part.geometry,n=attributes.position.count
-    ink.fill(part.name==='Armour glow'?255:part.parent?.parent===hand?189:0,base,base+n)
+    ink.fill(part.name==='Armour glow'?255:equipped(part)?189:0,base,base+n)
     const start=k
     if(index)for(let i=0;i<index.count;i++)faces[k++]=base+index.getX(i)
     else for(let i=0;i<n;i++)faces[k++]=base+i
@@ -78,7 +82,9 @@ const styles={
   evade:     {lit:0xb9ffff,tail:0x3179fd,life:.278,gain:.51},
   flashcut:  {lit:0xfff4c6,tail:0x29dbff,life:.234,gain:.47},
   verdict:   {lit:0xffdf86,tail:0xff6964,life:.216,gain:.41},
-  intercept: {lit:0xfff8c8,tail:0xf29832,life:.19,gain:.44}
+  intercept: {lit:0xfff8c8,tail:0xf29832,life:.19,gain:.44},
+  chain:     {lit:0xffefbf,tail:0xd88b4e,life:.16,gain:.32},
+  ultimate:  {lit:0xfff7dc,tail:0xae6bff,life:.254,gain:.43}
 }
 type Sign=keyof typeof styles
 const vertexShader=/* glsl */`
@@ -104,7 +110,10 @@ const fragmentShader=/* glsl */`
     float rim = edge * edge;
     float wash = smoothstep(-.45, .36, height * .54 - age * .82);
     vec3 color = mix(tail, lit, clamp(.13 + .48 * wash + .4 * rim + .32 * trim - age * .48, 0., 1.));
-    float light = .064 + rim * .89 + .42 * trim;
+    // A moving edge catches the armour seams and blade, not the entire
+    // body. It uses the captured vertex heights with no new texture pass.
+    float seam = 1. - smoothstep(.026,.19,abs(height - mix(-.12,2.55,age)));
+    float light = .056 + rim * .86 + .39 * trim + seam*(.08+.37*trim+.21*rim);
     gl_FragColor = vec4(color * (1.6 + rim), gain * light * (.24 + .76 * wash));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -130,20 +139,28 @@ export function clashAfterimage(scene:T.Scene,hero:Actor){
   const slots:ReturnType<typeof impression>[]=[]
   let shape:ReturnType<typeof silhouette>|undefined
   let pending:Sign|undefined,last:typeof slots[number]|undefined
+  let tint:number|undefined
   let motion:Sign|undefined,lastAge=-1,wave=-1
+  let weapon:Duel['weaponId']
   function clear(){
     for(const slot of slots)slot.mesh.visible=false
-    last=motion=pending=undefined
+    last=motion=pending=tint=undefined
     lastAge=wave=-1
   }
   function cue(e:Event){
     if(e.ghost)return
+    if(e.kind==='hit'&&e.technique!==undefined&&!e.blocked&&lastPulse(e)&&(e.chained||e.technique===3)){
+      pending=e.technique===3?'ultimate':'chain'
+      tint=e.tint
+      return
+    }
+    if(pending==='ultimate'||pending==='chain')return
     if(e.kind==='evade'||e.kind==='flashcut'||e.kind==='intercept')pending=e.kind
     else if(e.kind==='blade'&&e.art==='verdict')pending='verdict'
     else if(e.kind==='dash'&&!pending)pending='dash'
   }
   function record(kind:Sign,x:number,z:number,low:boolean){
-    if(low&&kind==='dash')return
+    if(low&&(kind==='dash'||kind==='chain'))return
     const style=styles[kind]
     const near=last?.mesh.visible&&Math.hypot(x-last.x,z-last.z)<.42
     // Upgrade the roll's silhouette in place on a perfect dodge. A counter
@@ -166,19 +183,32 @@ export function clashAfterimage(scene:T.Scene,hero:Actor){
     slot.mesh.visible=true
     slot.style=style;slot.age=0
     slot.uniforms.lit.value.setHex(style.lit)
-    slot.uniforms.tail.value.setHex(style.tail)
+    slot.uniforms.tail.value.setHex(tint??style.tail)
+    if(tint!==undefined)slot.uniforms.lit.value.lerp(slot.uniforms.tail.value,.31)
     slot.uniforms.gain.value=style.gain
     slot.uniforms.age.value=0
     last=slot
   }
   function draw(g:Duel,dt:number,preview:boolean){
+    // The number of vertices can change when a new expedition equips
+    // a different weapon. Rebuild the snapshot on the next dodge only.
+    if(weapon!==g.weaponId){
+      weapon=g.weaponId
+      for(const {mesh} of slots){
+        mesh.removeFromParent();mesh.geometry.dispose();mesh.material.dispose()
+      }
+      slots.length=0;shape=last=undefined
+    }
     const h=g.hero
-    if(!g.clash||preview||reduced?.matches||g.mode!=='fight'||g.interlude||h.warp){
+    if(!g.clash&&pending!=='ultimate'&&pending!=='chain')pending=undefined
+    const finish=pending==='ultimate'||pending==='chain'||
+      (last?.mesh.visible&&(last.style===styles.ultimate||last.style===styles.chain))
+    if((!g.clash&&!g.technique)||preview||reduced?.matches||g.mode!=='fight'||(g.interlude&&!finish)||h.warp){
       clear();return
     }
     if(wave!==g.wave&&wave!==-1)clear()
     wave=g.wave
-    const low=!!scene.userData.echoLowPower
+    const low=!!scene.userData.echoLowPower||dt>.034
     for(const slot of slots){
       if(!slot.mesh.visible)continue
       const elapsed=(slot.age+=dt)/slot.style.life
@@ -186,14 +216,14 @@ export function clashAfterimage(scene:T.Scene,hero:Actor){
       slot.uniforms.age.value=elapsed
       slot.uniforms.gain.value=slot.style.gain*(1-elapsed)**1.38
     }
-    const action=h.pose==='roll'?'dash':h.art==='rush'&&h.empowered?'flashcut':
+    const action=!g.clash?undefined:h.pose==='roll'?'dash':h.art==='rush'&&h.empowered?'flashcut':
       h.art==='verdict'?'verdict':undefined
     const start=action!==motion||h.age<lastAge
     const travelling=action&&action!=='dash'&&h.age<(h.contactAt??.14)
     const spaced=last&&Math.hypot(last.x-h.x,last.z-h.z)>.79
     if(pending)record(pending,h.x,h.z,low)
     else if(action&&((start&&h.age<.13)||(!low&&travelling&&spaced)))record(action,h.x,h.z,low)
-    pending=undefined
+    pending=tint=undefined
     motion=action;lastAge=h.age
   }
   return {draw,cue,clear}

@@ -1,6 +1,7 @@
 import type {Duel} from './combat'
 import {arts} from './clashArts'
 import './clashPanel.css'
+import {baseURL} from './version'
 
 const rooms=['鐵衛決鬥','槍弓合圍','鑄王試煉']
 const runes=[
@@ -76,7 +77,7 @@ export function clashPanel(host:HTMLElement,g:Duel){
       ${known?`<div class="clash-known">已習得 ${known}</div>`:''}
       ${choosing?'':`<div class="clash-commands">
         ${g.mode==='lost'?'<button data-do="retry">再挑戰本房</button>':''}
-        <button data-do="reset">從頭挑戰</button><a href="?v=10">返回聖所</a>
+        <button data-do="reset">從頭挑戰</button><a href="${baseURL}">返回聖所</a>
       </div>`}
     </section>`
   host.scrollTop=0

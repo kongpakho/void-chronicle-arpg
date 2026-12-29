@@ -8,7 +8,21 @@ import {footwork,rollContacts,shortest,soleHeight,stride,step,type Gait} from '.
 import {forged} from './metalwork'
 import {impactSeconds as impactTime,type Enemy,type Frame,type Species} from './combat'
 import {droppedItem,groundSupport,hammerBeat,reaction,type HammerBeat} from './reactions'
+import {hurtRig} from './hurtMotion'
+import {mocapMotion} from './mocapMotion'
+import type {Court} from './courts'
+import {ragdollRuntime} from './ragdollRuntime'
+import {ragdollHound} from './ragdollHound'
+import {shieldGrip} from './ragdollPose'
+import {fallMotion} from './fallMotion'
+import {fallen} from './tumble'
 import {clashHands,clashMotion,type ClashPose} from './clashRig'
+import {heroMotion,invocationPose} from './heroMotion'
+import {wornKit} from './wornKit'
+import type {GearItem} from './gear'
+import {weaponMotion} from './weaponMotion'
+import type {WeaponId} from './weapons'
+import {finery,type EvolutionLook} from './evolutionLook'
 
 export type Role = Species | 'hero' | 'echo'
 // The split echo needs its own mixer, bones and cloth, but wears the same
@@ -17,11 +31,16 @@ export type ActorSlot = Role | 'twin'
 export type Response = 'damage' | 'execute' | 'sync' | 'swap' | 'riposte'
 export type Actor = {
   root:T.Group
-  update:(frame:Frame,t:number,dt:number,enemy?:Enemy)=>void
-  react?:(kind:Response)=>void
+  update:(frame:Frame,t:number,dt:number,enemy?:Enemy,court?:Court|null,defeat?:number,angle?:number)=>void
+  resetPhysics?:()=>void
+  react?:(kind:Response,angle?:number,damage?:number)=>void
   blade?:(tip:T.Vector3,heel:T.Vector3)=>void
+  offBlade?:(tip:T.Vector3,heel:T.Vector3)=>boolean
   hammerHead?:(out:T.Vector3)=>T.Vector3
   setSkin?:(id:number,level:number)=>void
+  setGear?:(items:GearItem[])=>void
+  setWeapon?:(id:WeaponId)=>void
+  setFinery?:(look:EvolutionLook)=>void
 }
 
 // Only the hero's own surfaces change. Keep the cached plate geometry
@@ -75,6 +94,7 @@ function spectral(avatar:T.Object3D,twin:boolean) {
   avatar.traverse(n=>{
     if(!(n instanceof T.Mesh))return
     const source=n.material
+    if(n.parent?.parent?.name==='hand_r'&&!n.userData.weaponFinish)n.userData.weaponFinish=source.name
     if(!glass.has(source)){
       const bright=['edge','glow','gold','silver'].includes(source.name)
       const mat=new T.MeshPhongMaterial({
@@ -125,12 +145,16 @@ function animate(avatar:T.Object3D,clips:T.AnimationClip[],role:Role) {
   const upper=avatar.getObjectByName('upperarm_l')!,forearm=avatar.getObjectByName('lowerarm_l')!
   const arm=upper.quaternion.clone(),elbow=forearm.quaternion.clone()
   let previous='',age=-1,blend=0,elapsed=0,locomotion=0,initial=0
-  return (f:Frame,g:Gait,dt:number,reset:boolean,stance?:ClashPose)=>{
-    const clip=f.pose==='swing'?swordClips[f.art==='charge'?2:f.combo]:
+  return (f:Frame,g:Gait,dt:number,reset:boolean,stance?:ClashPose,braced=false)=>{
+    // The deep lean in B and C can bring the helmet through a returning
+    // grip during a quick cancel. Use A's footwork beneath the same
+    // independent wrist, elbow and torso curves for those attacks.
+    const quick=f.weapon==='sword'&&f.art==='quick'
+    const clip=braced?idle:f.pose==='swing'?swordClips[quick?0:f.art==='charge'?2:f.combo]:
       f.pose==='roll'?'Roll':f.pose==='run'?'Jog_Fwd_Loop':
       f.pose==='strike'?(shield?'Shield_OneShot':ranged?'Spell_Simple_Shoot':'Sword_Attack'):
       f.pose==='guard'?'Sword_Block':f.pose==='stagger'?'Hit_Chest':
-      f.pose==='cast'?'Spell_Simple_Shoot':idle
+      f.pose==='cast'&&f.invocation!=='blade'&&(!f.weaponSkill||f.weaponSkill==='staff')?'Spell_Simple_Shoot':idle
     if(reset||previous!==clip||f.age<age){
       // A new action can interrupt an existing fade. Start at the current
       // mixture, rather than briefly restoring the interrupted clip to 100%.
@@ -159,9 +183,13 @@ function animate(avatar:T.Object3D,clips:T.AnimationClip[],role:Role) {
     }else if(f.pose==='stagger')pos=Math.min(.41,f.age*2.4)
     else if(f.pose==='guard')pos=Math.min(.53,pos*1.62)
     else if(f.pose==='strike'&&!shield&&!ranged)pos=.326+pos*.64
+    const contact=f.contactAt??impactTime[f.combo]
+    const recover=quick&&f.pose==='swing'&&!f.hit
+      ?T.MathUtils.smoothstep(f.age-contact,(f.duration-contact)*.31,(f.duration-contact)*.88):0
     for(const layer of layers){
       const {action,name,duration}=layer
-      const target=f.pose==='run'?(name===clip?jog:name===idle?1-jog:0):Number(name===clip)
+      const target=f.pose==='run'?(name===clip?jog:name===idle?1-jog:0):
+        recover?(name===clip?1-recover:name===idle?recover:0):Number(name===clip)
       layer.weight=T.MathUtils.lerp(layer.start,target,mix)
       if(!layer.weight){
         if(action.isScheduled())action.stop()
@@ -250,54 +278,109 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
   const crest=ally||shield?plume(avatar.getObjectByName('Head')!,shield):null
   if(ghost)spectral(avatar,slot==='twin')
   const sample=animate(avatar,src.animations,role)
+  const capture=mocapMotion(avatar,art.mocap)
   const motionArt=ally?clashMotion():null
+  const channel=ally?invocationPose():null
+  const torso=ally?heroMotion(avatar,art.mocap?.clips.strike):null
+  const kit=role==='hero'?wornKit(avatar,halo):null
+  const decor=ally?finery(halo,ghost):null
+  function setFinery(look:EvolutionLook){
+    decor?.setFinery(look)
+    kit?.setFinery(look)
+  }
+  const plates:(()=>number)[]=[]
+  function setGear(items:GearItem[]){
+    kit!.setGear(items)
+    plates.length=0
+    if(items.length)avatar.traverse(node=>{
+      if(node instanceof T.Group&&node.name.startsWith('Worn '))plates.push(groundSupport(node))
+    })
+  }
   const hands=ally?clashHands(avatar,weapon):null
+  const arms=ally?weaponMotion(avatar,weapon,m,ghost?model=>spectral(model,slot==='twin'):undefined):null
   const gait=stride(size)
   const legs=footwork(avatar)
   const temp=new T.Vector3()
   const feet=['ball_l','ball_r','foot_l','foot_r'].map(k=>avatar.getObjectByName(k)!)
   const reactToHit=ally?null:reaction(root,size)
+  const hurt=ally?null:hurtRig(avatar)
+  const fall=ally?null:fallMotion(root,avatar)
   const contact=groundSupport(avatar,weapon)
   const release=ally?null:droppedItem(weapon)
   const shieldFloor=wall?droppedItem(wall,true):null
+  const dynamics=!ghost&&art.rapier?ragdollRuntime(avatar,art.rapier):undefined
+  const shieldMount=dynamics&&wall?shieldGrip(root,avatar,wall):undefined
+  function resetPhysics(){
+    if(dynamics){dynamics.reset();blink=true}
+  }
   const gripPosition=weapon.position.clone()
   const collapse:Frame={x:0,z:0,yaw:0,pose:'stagger',age:0,duration:0,combo:0,hit:false}
   let last=-1,impact=0,pulse=0,gilt=0,height=.06,prevDead=0,deflection=0,blink=false
-  function react(kind:Response){
-    if(kind==='damage')impact=1
+  let inputYaw=NaN,solvedYaw=0
+  let incoming:number|undefined
+  function react(kind:Response,angle?:number,damage?:number){
+    if(kind==='damage'){
+      impact=damage===undefined?1:T.MathUtils.clamp(.69+damage/46,.78,1.26)
+      incoming=angle
+    }
     else if(kind==='swap')blink=true
     else if(kind==='riposte')gilt=1
     else pulse=kind==='execute'?1:.48
   }
-  function update(f:Frame,t:number,dt:number,enemy?:Enemy){
+  function update(f:Frame,t:number,dt:number,enemy?:Enemy,court:Court|null=null,defeat?:number,angleOfBlow?:number){
     const dead=enemy?.dead||0
-    root.visible=dead<(boss?.81:.708)
-    if(!root.visible)return
-    const reset=blink||!!f.warp||last<0||t-last>.28||prevDead>dead||
+    const tumble=enemy&&fallen(enemy)?enemy.tumble:undefined
+    root.visible=dead<(dynamics?1.35:boss?.81:.708)
+    if(!root.visible){if(dynamics?.active)resetPhysics();return}
+    const reset=blink||!!f.warp&&defeat===undefined||last<0||t-last>.28||prevDead>dead||
       Math.hypot(f.x-root.position.x,f.z-root.position.z)>1.67
+    // Sample the previous *displayed* pose before the mixer restores
+    // temporary IK and recoil. Each actor owns its simulation only in flight.
+    dynamics?.begin({court,enemy,defeat,angle:angleOfBlow,reset,dt,x:f.x,z:f.z})
+    const physical=dynamics?.active
     if(reset){impact=0;pulse=0;gilt=0;height=.06;deflection=0}
     last=t;prevDead=dead;blink=false
     const flash=Math.min(1,(enemy?.flash||0)/.13)*(1-T.MathUtils.smoothstep(dead,0,.152))
     impact=Math.max(flash,impact*Math.exp(-dt*14))
     pulse*=Math.exp(-dt*7)
     gilt*=Math.exp(-dt*6)
-    const recoil=ally?.16*impact+.066*pulse:0
+    // Most of the response is carried by the upper spine. Tilting the
+    // whole body here would slide the planted foot on every hit.
+    const recoil=ally?.023*impact+.012*pulse:0
     const yawDelta=shortest(f.yaw-root.rotation.y)
-    const locked=reset||dt===0||dead>0||f.pose==='roll'||f.hit||!!enemy?.warning
+    const locked=reset||dt===0||dead>0||!!tumble||f.pose==='roll'||f.hit||!!enemy?.warning
     const rate=f.pose==='swing'?45:f.pose==='guard'?39:24
-    const yaw=locked?f.yaw:f.yaw-yawDelta*Math.exp(-dt*rate)
+    // Keep the damped heading at pause. A previewer can still deliberately
+    // turn a frozen character by supplying a different requested yaw.
+    const yaw=dt===0&&!reset&&f.yaw===inputYaw?solvedYaw:
+      locked?f.yaw:f.yaw-yawDelta*Math.exp(-dt*rate)
+    inputYaw=f.yaw;solvedYaw=yaw
     const motion=gait(f,yaw,dt,reset,enemy?.speed??5.05)
     const response=enemy?reactToHit?.(enemy,yaw,dt,reset):undefined
-    if(!response){
+    if(physical){
+      root.position.set(f.x,.028,f.z)
+      root.rotation.set(0,yaw,0,'YXZ')
+    }else if(!response){
       root.position.set(f.x,.028,f.z)
       root.rotation.set(-recoil,yaw,recoil*.26,'YXZ')
     }
     const beat=effort?.(f,enemy)
-    const stance=motionArt?.(f,bladeImpact[f.combo])
+    const impactClip=f.weapon==='sword'&&f.art==='quick'?0:f.combo
+    const original=channel?.(f)??motionArt?.(f,bladeImpact[impactClip])
+    const hold=arms?.prepare(f,original,reset)
+    const stance=f.pose==='swing'||f.pose==='cast'?hold:undefined
+    arms?.restore()
     hands?.restore(f,reset)
+    fall?.restore()
+    hurt?.restore()
+    torso?.restore()
     legs.restore()
+    capture?.restore()
     collapse.age=dead
-    const running=sample(dead?collapse:f,motion,dt,reset,stance)
+    // Long shafts and paired grips need a planted base.
+    const braced=arms&&!arms.standard&&f.pose==='swing'&&(!f.art||f.art==='quick')
+    const running=sample(dead?collapse:f,motion,dt,reset,stance,!!braced)
+    capture?.apply(dead?collapse:f,motion,running)
     if(!dead && f.pose!=='roll'&&(dt>0||reset)){
       if(running<1){
         // Offset the rig only. Combat and recorded positions stay untouched.
@@ -315,16 +398,21 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
     }else if(dead||f.pose==='roll')height=T.MathUtils.damp(height,.062,20,dt)
     avatar.position.y=height
     legs.adjust(dead?collapse:f,motion,dead||f.pose==='roll'?0:running,(height+root.position.y)/size,response,beat,stance)
+    torso?.apply(f,motion,dt,reset,impact,pulse,arms?.gesture,
+      f.weapon&&incoming!==undefined?incoming-yaw:undefined)
+    if(response)hurt?.(response.hurt)
     if(!dead&&(running<1||recoil>.001||response?.forward||response?.side||response?.broken||f.pose==='roll'||f.pose==='swing')){
       const back=rollFloor&&f.pose==='roll'?rollFloor():Infinity
       const floor=Math.min(soleHeight(feet[0]),soleHeight(feet[1]),back)
       const lower=stance?.235*stance.weight:.415*(response?.broken??0)
       avatar.position.y+=Math.max(-size*lower,.0028*size-floor)/Math.cos(recoil)
     }
+    const prone=!physical&&tumble&&fall&&enemy?fall.pose(tumble,yaw,enemy):0
+    const interrupted=physical||tumble?undefined:fall?.interrupted(enemy,reset)
     if(wall){
       deflection=T.MathUtils.damp(deflection,enemy?.stun||enemy?.broken?1:0,14,dt)
       const shock=impact*(enemy?.resolveMax?1.74:1)
-      wall.rotation.set(1.16*deflection-.14*shock,0,-.36*deflection)
+      wall.rotation.set(1.16*deflection-.14*shock-(response?.hurt.shield??0),0,-.36*deflection)
       wall.position.set(.25,1.05-.61*deflection+.018*Math.sin(t*3.2),.57-.093*shock)
     }
     if(archer||pole){
@@ -351,8 +439,12 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
     }
     if(ally){
       weapon.quaternion.copy(rest)
-      if(stance)hands?.drive(stance)
-      if(f.pose==='roll'){
+      if(hold){
+        capture?.carry(f,motion,hold)
+        arms?.align(hold)
+        hands?.drive(hold)
+      }
+      if(f.pose==='roll'&&arms?.standard){
         // Carry the sword outside the shoulder through the forward tumble.
         const phase=f.age/(f.duration||.43)
         const hold=T.MathUtils.smoothstep(phase,0,.25)*(1-T.MathUtils.smoothstep(phase,.57,.94))
@@ -361,35 +453,62 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
         weapon.quaternion.slerp(grip.invert().multiply(carry),hold)
       }
     }
-    if(dead)root.position.y+=.008-contact()
+    weapon.position.copy(gripPosition)
+    if(physical)shieldMount?.capture()
+    const simulated=dynamics?.apply()
+    if(simulated){
+      shieldMount?.apply()
+      // Capsule contact already supplies altitude. Only correct visible
+      // armour sinking below the paving, never snap a falling body down.
+      root.position.y+=Math.max(0,.004-contact())
+    }else if(tumble)root.position.y+=.006+tumble.height-contact()
+    else if(dead||interrupted!==undefined)root.position.y+=.008-contact()
     // In a deep lunge or a break the lower knee plate can land before
     // the soles. Keep its actual support point above the paving too.
     else if(stance||response?.broken)root.position.y+=Math.max(0,.004-contact())
-    weapon.position.copy(gripPosition)
     if(!dead){
       // Keep the mallet above the floor until the warning has expired.
       const clearance=enemy?.warning?.time??0
-      floorWeapon?.(.71*T.MathUtils.smoothstep(clearance,0,.082))
+      if(!arms||arms.standard)floorWeapon?.(.71*T.MathUtils.smoothstep(clearance,0,.082))
+      else arms.finish(f,hold)
+      // A weapon or fitted plate can become the support during a tuck.
+      // Keep attack contacts identical on the unarmoured echo skeleton.
+      if(arms&&(!arms.standard||plates.length)&&f.pose==='roll'){
+        let low=arms.bottom()
+        for(const support of plates)low=Math.min(low,support())
+        root.position.y+=Math.max(0,.003-low)
+      }
     }
-    if(response){
-      root.position.y+=response.air
-      shieldFloor?.(response.fall)
-      release?.(response.fall)
+    if(simulated){
+      const loose=dead?T.MathUtils.smoothstep(dead,.17,.66):0
+      shieldFloor?.(loose,0,!dead)
+      release?.(loose,0,!dead)
+    }else if(tumble){
+      shieldFloor?.(prone,tumble.height,true)
+      release?.(prone,tumble.height,true)
+    }else if(response){
+      root.position.y+=interrupted??response.air
+      shieldFloor?.(response.fall,interrupted)
+      release?.(response.fall,interrupted)
     }
     const lift=running*(.32+.68*motion.pace)
-    crest?.(t,lift,motion.turn,f.pose==='roll'||!!dead)
+    crest?.(t,lift,motion.turn,f.pose==='roll'||!!dead||!!tumble,reset,dt,f)
     cloak(f,t,dt,reset,yaw,lift,motion.turn)
+    kit?.update(f,t,dt)
+    if(arms&&decor){
+      decor.update(arms.current.main.root,arms.current.off?.root,f,t,dt)
+      if(arms.gesture)gilt=Math.max(gilt,arms.gesture.glint)
+    }
     m.steel.emissive.setRGB(.31*impact+.09*pulse,.062*impact+.41*pulse,.029*impact+.53*pulse)
     m.gold.emissive.setRGB(.29*pulse+1.86*gilt,.14*pulse+.91*gilt,.031*pulse+.19*gilt)
   }
-  function blade(tip:T.Vector3,heel:T.Vector3){
-    weapon.updateWorldMatrix(true,false)
-    tip.set(0,1.69,0).applyMatrix4(weapon.matrixWorld)
-    heel.set(0,.192,0).applyMatrix4(weapon.matrixWorld)
+  if(arms){
+    const {blade,offBlade,setWeapon}=arms
+    const actor={root,update,react,blade,offBlade,setWeapon,setFinery,resetPhysics}
+    return role==='hero'?{...actor,setSkin:wardrobe(avatar,weapon,m),setGear}:actor
   }
-  if(role==='hero')return {root,update,react,blade,setSkin:wardrobe(avatar,weapon,m)}
-  if(boss)return {root,update,react,hammerHead:out=>weapon.localToWorld(out.set(0,1.18,0))}
-  return ally?{root,update,react,blade}:{root,update,react}
+  if(boss)return {root,update,react,resetPhysics,hammerHead:out=>weapon.localToWorld(out.set(0,1.18,0))}
+  return {root,update,react,resetPhysics}
 }
 
 // The hound's skeleton is built here. Reuse the three rigid pieces across
@@ -428,7 +547,7 @@ function houndLegs(root:T.Group,bone:T.Material){
     rotation.setFromUnitVectors(down,axis.subVectors(to,from).normalize())
     mesh.setMatrixAt(i,matrix.compose(from,rotation,scale))
   }
-  return (body:T.Group,g:Gait,run:number,lunge:number)=>{
+  function sample(body:T.Group,g:Gait,run:number,lunge:number){
     for(let i=0;i<4;i++){
       const front=i<2,side=i%2?1:-1
       // A diagonal trot with a short delay between the shoulder and opposite hip.
@@ -452,6 +571,7 @@ function houndLegs(root:T.Group,bone:T.Material){
     }
     thigh.instanceMatrix.needsUpdate=shin.instanceMatrix.needsUpdate=paw.instanceMatrix.needsUpdate=true
   }
+  return {sample,thigh,shin,paw,upper,lower}
 }
 
 function hound(art:Art):Actor {
@@ -539,15 +659,22 @@ function hound(art:Art):Actor {
   batch(jaw,true)
   const gait=stride(1,true),legs=houndLegs(root,bone)
   const reactToHit=reaction(root,1),contact=groundSupport(root)
+  const fall=fallMotion(root)
+  const dynamics=art.rapier?ragdollRuntime(root,art.rapier,()=>ragdollHound(root,body,head,tail,legs)):undefined
   let run=0,last=-1,previousDead=0
-  return {root,update(f,t,dt,m){
+  function resetPhysics(){
+    if(dynamics){dynamics.reset();last=-1;previousDead=0}
+  }
+  return {root,resetPhysics,update(f,t,dt,m,court=null){
     const dead=m?.dead||0
-    root.visible=dead<.669
-    if(!root.visible)return
+    const tumble=m&&fallen(m)?m.tumble:undefined
+    root.visible=dead<(dynamics?1.35:.669)
+    if(!root.visible){if(dynamics?.active)resetPhysics();return}
     const reset=last<0||t-last>.28||previousDead>dead||Math.hypot(f.x-root.position.x,f.z-root.position.z)>1.67
+    dynamics?.begin({court,enemy:m,reset,dt,x:f.x,z:f.z})
     last=t;previousDead=dead
     const response=m?reactToHit(m,f.yaw,dt,reset):undefined
-    if(!response){root.position.set(f.x,0,f.z);root.rotation.set(0,f.yaw,0,'YXZ')}
+    if(!response||dynamics?.active){root.position.set(f.x,0,f.z);root.rotation.set(0,f.yaw,0,'YXZ')}
     const g=gait(f,f.yaw,dt,reset,m?.speed??2.6)
     const active=f.pose==='run'&&!dead?1:0
     run=reset?active:T.MathUtils.damp(run,active,25,dt)
@@ -564,10 +691,24 @@ function hound(art:Art):Actor {
     body.rotation.set(beat*.044+.079*crouch-.057*lunge+.09*forward,-.28*g.turn+.049*beat,.047*beat-.118*side)
     head.rotation.set(.08+.044*breath-.078*beat+.16*crouch-.29*lunge+.26*forward,
       .069*Math.sin(t*3.2)+.48*g.turn+.33*side,-.079*beat-.153*side)
+    if(response){
+      head.rotation.x+=response.hurt.nod
+      head.rotation.y+=response.hurt.turn
+      head.rotation.z+=response.hurt.roll
+    }
     jaw.rotation.x=.077+.059*breath+.52*crouch+.16*lunge+.628*bend
     tail.rotation.set(.14*breath+.24*beat-.32*crouch,.21*Math.sin(t*3.6)-.34*beat-.86*g.turn-.28*side,0)
-    legs(body,g,run,lunge)
-    if(response&&(dead||forward||side||response.air))root.position.y+=.006+response.air-contact()
+    legs.sample(body,g,run,lunge)
+    if(dynamics?.apply()){
+      root.position.y+=Math.max(0,.004-contact())
+    }else if(tumble&&m){
+      fall.pose(tumble,f.yaw,m)
+      root.position.y+=.006+tumble.height-contact()
+    }else{
+      const interrupted=fall.interrupted(m,reset)
+      if(response&&(dead||forward||side||response.air||interrupted!==undefined))
+        root.position.y+=.006+(interrupted??response.air)-contact()
+    }
     bone.emissive.setHex(m?.flash&&dead<.115?0xf35613:0x000000)
     eyes.color.setHex(0xff3909).multiplyScalar(2*(1-T.MathUtils.smoothstep(dead,.08,.413)))
   }}

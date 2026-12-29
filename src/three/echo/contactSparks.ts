@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {mulberry32} from '../../game/rng.js'
 import type {Cue,Event} from './combat'
+import {cutYaw,lastPulse} from './impact.ts'
+import {weapons,weaponIds,type WeaponId} from './weapons.ts'
 
 // A block, its chip damage and the hit number describe a single contact.
 // Keep both colours when the two blades actually meet opposite sides.
@@ -11,15 +13,19 @@ const hot=new T.Color(0xffad4a).multiplyScalar(3.4)
 const cold=new T.Color(0x54cfff).multiplyScalar(3.2)
 const steel=new T.Color(0xb3d5ff).multiplyScalar(2.34)
 const white=new T.Color(0xffedd2).multiplyScalar(4.4)
+const metals=Object.fromEntries(weaponIds.map(id=>
+  [id,new T.Color(weapons[id].color).multiplyScalar(1.62)]
+)) as Record<WeaponId,T.Color>
 const random=mulberry32(9405)
 const grains=Array.from({length:36},(_,i)=>({
-  angle:i*2.39996,speed:1.43+random()*4.71,lift:random()*5.4-1.62,
+  sin:Math.sin(i*2.39996),cos:Math.cos(i*2.39996),speed:1.43+random()*4.71,lift:random()*5.4-1.62,
   drag:2+random()*4,length:.016+random()**2*.048,
   width:.009+random()*.01,life:.17+random()*.289
 }))
 
 export function contactSparks(scene:T.Scene){
   const capacity=216
+  const ink=new T.Color()
   const geometry=new T.BufferGeometry()
   const attribute=(n:number)=>new T.BufferAttribute(new Float32Array(n*capacity*4),n).setUsage(T.DynamicDrawUsage)
   const points=attribute(3),tones=attribute(4),indices=[]
@@ -78,48 +84,76 @@ export function contactSparks(scene:T.Scene){
   }
   function draw(dt:number,reduced:boolean,low:boolean){
     if(reduced){if(spray.visible||slots.some(slot=>slot.ev))reset();return}
-    current=0;limit=low?108:capacity
+    const stalled=dt>.034
+    current=0;limit=low?(stalled?42:78):stalled?94:capacity
     for(const slot of slots){
       const e=slot.ev
       if(!e)continue
       const age=slot.age
       slot.age+=dt
       if(slot.age>.47)slot.ev=null
+      if(current>=limit)continue
       const p=e.contact??e
       const x=p.x,z=p.z+.035,y=(e.contact?.y??(e.foe==='hound'?.51:1.14))+.04
       const guard=e.kind==='counter',block=e.kind==='block'||e.blocked
       const strength=e.force??(guard?.85:.39)
-      const source=block?steel:guard||e.ghost?cold:hot
+      const weapon=guard||block?undefined:e.weapon
+      const metal=e.tint!==undefined?ink.setHex(e.tint).multiplyScalar(1.52):weapon?metals[weapon]:hot
+      const source=block?steel:guard||e.ghost?cold:metal
+      const thrust=weapon==='spear',twin=weapon==='twins',heavy=weapon==='greatsword',magic=weapon==='staff'
+      const yaw=cutYaw(e.angle,weapon,e.combo)
+      const dx=Math.sin(yaw),dz=Math.cos(yaw)
       const pair=slot.rank>=5
-      const peak=1-age/(.089+strength*.11)
-      const size=(.53+.84*strength)*(block?.73:1)
+      const final=lastPulse(e)
+      const surge=e.technique===3||e.chained
+      const peak=1-age/((.089+strength*.11)*(twin?.59:heavy?1.14:1))
+      const size=(.53+.84*strength)*(block?.73:!final?.62:surge?1.07:1)
       if(peak>0){
-        const tilt=guard?0:block?.82:e.combo===2?1.26:e.combo===1?-.44:.39
-        for(let i=0;i<10;i++){
-          const a=tilt+i*Math.PI/5
-          const r=size*peak*(i%5===0?.64:i%5===2?.38:.21)
+        // The brightest ray follows the projected thrust. Crossed blades
+        // alternate slants and the staff blooms into a six-pointed star.
+        const tilt=thrust?Math.atan2(-dz*.65,dx):heavy?1.51:twin?(e.combo===1?-.79:.79):
+          magic?age*3:guard?0:block?.82:e.combo===2?1.26:e.combo===1?-.44:.39
+        const rays=magic?6:5
+        for(let i=0;i<rays*2;i++){
+          const a=tilt+i*Math.PI/rays
+          const reach=magic?(i%2?.24:.52):i%5===0?(thrust?.87:.64):thrust?.135:i%5===2?(twin?.55:.38):.21
+          const r=size*peak*reach
           const dy=Math.sin(a)*r
           streak(x,y,z,Math.cos(a)*r,dy*.76,-dy*.65,.066*peak*size,
-            i%5===0?white:source,peak*.77)
+            i%rays===0?white:source,peak*.77)
+        }
+        // Only the final contact receives a crown of short tangential cuts.
+        // Stay close to the plate, clear of floor warnings and the cast FX.
+        if(final&&surge&&!block&&!e.ghost&&!stalled){
+          const n=low?4:e.technique===3?10:6
+          const r=size*(.24+.39*(1-peak)),edge=peak*size*.14
+          for(let i=0;i<n&&current<limit;i++){
+            const a=tilt+2*Math.PI*i/n+1-peak,cs=Math.cos(a),sn=Math.sin(a)
+            streak(x+cs*r,y+sn*r*.76,z-sn*r*.65,-sn*edge,cs*edge*.76,-cs*edge*.65,
+              size*.029,i%2?source:white,peak*.71)
+          }
         }
       }
-      const count=Math.min(grains.length,Math.ceil((block?10:13+strength*20)*(low?.56:1)))
+      const density=(low?.43:1)*(stalled?.47:1)*(twin?.72:1)*(final?1:.46)
+      const count=Math.min(grains.length,Math.ceil((block?10:13+strength*20)*density))
+      const gravity=magic?2.5:heavy?10:6.9
+      const s=Math.sin(yaw+slot.seed),c=Math.cos(yaw+slot.seed)
+      const side=twin?(e.combo===1?-.77:.77):thrust||magic?0:e.combo===1?-.29:e.combo===0?.25:0
+      const spread=thrust?.25:magic?.58:1
       for(let i=0;i<count&&current<limit;i++){
-        const g=grains[i],life=g.life*(block?.68:1)
+        const g=grains[i],life=g.life*(block?.68:twin?.59:1)
         if(age>=life)continue
-        const a=e.angle+g.angle+slot.seed
         const speed=g.speed*size
-        const side=e.combo===1?-.29:e.combo===0?.25:0
-        const vx=(Math.sin(a)+Math.cos(e.angle)*side)*speed
-        const vz=(Math.cos(a)-Math.sin(e.angle)*side)*speed
-        const vy=(g.lift+(guard?1.27:0))*size
+        const vx=((s*g.cos+c*g.sin)*spread+dz*side+(thrust?dx:0))*speed
+        const vz=((c*g.cos-s*g.sin)*spread-dx*side+(thrust?dz:0))*speed
+        const vy=(thrust?g.lift*.24:magic?1.3+Math.abs(g.lift):heavy?g.lift-1.3:g.lift+(guard?1.27:0))*size
         const time=age+.026,drag=Math.exp(-g.drag*time),distance=(1-drag)/g.drag
-        const h=y+vy*distance-6.9*time*time
+        const h=y+vy*distance-gravity*time*time
         if(h<.04)continue
-        const fade=1-(age/life)**1.45,tail=g.length*(.64+.61*fade)
-        const tint=pair&&i%2?(e.ghost?hot:cold):i%7===0?white:source
-        streak(x+vx*distance,h,z+vz*distance,vx*drag*tail,(vy*drag-13.8*time)*tail,
-          vz*drag*tail,g.width*(.47+fade*.68),tint,fade)
+        const fade=1-(age/life)**1.45,tail=g.length*(.64+.61*fade)*(thrust?1.43:twin?.77:1)
+        const tint=pair&&i%2?(e.ghost?metal:cold):i%7===0?white:source
+        streak(x+vx*distance,h,z+vz*distance,vx*drag*tail,(vy*drag-2*gravity*time)*tail,
+          vz*drag*tail,g.width*(.47+fade*.68)*(heavy?1.44:1),tint,fade)
       }
     }
     spray.visible=current>0

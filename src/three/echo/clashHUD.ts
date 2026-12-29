@@ -39,7 +39,7 @@ function posture(host:HTMLElement,boss=false){
   const track=document.createElement('div')
   track.className='clash-posture'
   track.setAttribute('role','meter')
-  track.setAttribute('aria-label',boss?'鑄王架勢':'敵人架勢')
+  track.setAttribute('aria-label',boss?'首領架勢':'敵人架勢')
   track.setAttribute('aria-valuemin','0')
   const fill=document.createElement('i'),label=document.createElement('b')
   track.append(fill,label)
@@ -86,7 +86,7 @@ export function createClashHUD(meters:HTMLElement[],touch:MediaQueryList){
 
   function draw(g:Duel,preview:number){
     const ready=g.mode==='ready'
-    root.classList.toggle('clash-engaged',!ready&&g.wave!==2)
+    root.classList.toggle('clash-engaged',!ready&&g.wave!==2&&!g.eclipse&&!g.sparring)
     if(heavy.hidden){
       root.classList.add('clash-hud')
       heavy.hidden=false
@@ -116,9 +116,11 @@ export function createClashHUD(meters:HTMLElement[],touch:MediaQueryList){
     prompt.hidden=!ready&&(!punish||!!g.echo||preview>=0)
     prompt.classList.toggle('punish',punish)
     guide.hidden=!ready
-    write(objective,ready?g.clashHint:finishHint(coarse,g))
-    bossMeter(g.wave===2?g.enemies[0]:undefined)
-    foeMeters.forEach((show,index)=>show(g.wave===2?undefined:g.enemies[index]))
+    const drill=g.sparring&&g.weaponId==='greatsword'
+    write(objective,ready?drill?(coarse?'點大地崩裂擊飛槍兵，觀察落地與起身。':'按 C 擊飛槍兵，或按住 L 蓄滿後放開。'):g.eclipse?.hint||g.clashHint:finishHint(coarse,g))
+    const primary=g.wave===2||g.eclipse||g.sparring
+    bossMeter(primary?g.enemies[0]:undefined)
+    foeMeters.forEach((show,index)=>show(primary?undefined:g.enemies[index]))
   }
 
   function clear(){

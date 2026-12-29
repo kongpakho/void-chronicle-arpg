@@ -1,6 +1,8 @@
 import './journeyUI.css'
 
 export type JourneyView={
+  location?:string
+  names?:Partial<Record<Place,string>>
   kind:'fork'|'event'|'won'|'lost'|'retreat'
   deep:boolean
   route:string[]
@@ -60,8 +62,9 @@ function routeMap(g:JourneyView){
       const line=connected?'visited':open?'open':index<g.route.length?'skipped':'ahead'
       edges.push(`<path d="${path}" class="jr-${line}" ${branch}/>`)
     })
-    const mark=`<span class="jr-medal">${icon(places[id][1])}</span><span class="jr-name">${places[id][0]}</span>`
-    const attr=`class="jr-stop jr-${state}" style="left:${x}%;top:${y}%" aria-label="${places[id][0]}，${status}"`
+    const label=escapeText(g.names?.[id]??places[id][0])
+    const mark=`<span class="jr-medal">${icon(places[id][1])}</span><span class="jr-name">${label}</span>`
+    const attr=`class="jr-stop jr-${state}" style="left:${x}%;top:${y}%" aria-label="${label}，${status}"`
     nodes.push(open?
       `<button type="button" ${attr} ${branch} data-journey="${row}" tabindex="-1" ${g.choices[row].disabled?'disabled':''}>${mark}</button>`:
       `<div ${attr} role="img" ${current?'aria-current="location"':''}>${mark}</div>`)
@@ -150,7 +153,7 @@ function content(g:JourneyView){
   const chapter=g.kind==='fork'?(g.route.length===1?'第一岔路':'第二岔路'):g.kind==='event'?'神秘事件':'遠征結算'
   const ending=g.kind!=='fork'&&g.kind!=='event'
   const intro=`<div class="jr-intro"><h2 id="jr-title">${escapeText(g.title)}</h2><p>${escapeText(g.description)}</p></div>`
-  const bar=`<div class="jr-heading"><span>${g.deep?'深層':'常層'}　/　${chapter}</span>
+  const bar=`<div class="jr-heading"><span>${escapeText(g.location??(g.deep?'深層':'常層'))}　/　${chapter}</span>
     <span class="jr-hp">${icon(symbols.heart)}生命 <b>${g.hp}</b></span>
     ${ending?'':currency(g)}</div>`
   if(g.kind==='fork')return bar+intro+routeMap(g)+options(g)

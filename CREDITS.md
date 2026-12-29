@@ -1,6 +1,22 @@
 # 素材授權與致謝（Asset Credits & Licenses）
 
-本專案使用以下免費開源遊戲美術素材，依各來源授權條款標註如下：
+## 時之殘響 v11.18 真人動作捕捉
+
+步行、跑步及劍術片段來自 [Carnegie Mellon University Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/)，資料庫由 NSF EIA-0196217 資助。使用 Bruce Hahne（cgspeed）轉換的 BVH，取自 [una-dinosauria/cmu-mocap 固定版本](https://github.com/una-dinosauria/cmu-mocap/tree/09a07f54f3bbb58797325f009282d0b2048a2871)。詳見[片段來源、重建與使用說明](docs/MOCAP_SOURCES.md)。
+
+## 時之殘響 v11.13 至 v11.16 技能與裝備進化
+
+以 OpenAI 圖像生成工具製作[技能圖集](public/echo/techniques.png)與[裝備進化圖集](public/echo/evolution.png)，分別收錄 20 格及 16 格原創圖示。蝕月地城的星盤、拱門和首領配件由 Three.js 建立，沿用既有場景材質和角色骨架。
+
+## 時之殘響 v11.12 武器
+
+本版以 OpenAI 圖像生成工具製作[武器圖集](public/echo/weapons.png)，含五種武器與一格鍛造圖案。長劍沿用原有造型，雙刀、巨劍、長槍與法杖由 `weaponModels.ts` 建立模型。
+
+## 時之殘響 v11.11 裝備
+
+本版以 OpenAI 圖像生成工具製作[裝備圖集](public/echo/gear.png)，收錄四個部位、每個部位四種品質的原創插圖。3D 裝備由專案程式建立幾何形狀，掛接至既有角色骨架。
+
+以下列出其他素材的來源與授權。
 
 ## 1. 介面、技能、裝備、素材與狀態向量圖示
 

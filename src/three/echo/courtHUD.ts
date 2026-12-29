@@ -6,9 +6,11 @@ const size=160,margin=12,resolution=3
 const turn=Math.PI*2,north=-Math.PI/2
 
 function terrainHint(g:Duel){
-  if(g.wave===2)return '踩亮噴口後離開\n引鑄王入圈破甲'
+  if(g.sparring)return '重擊蓄滿擊飛\n破勢後可追斬'
+  if(g.eclipse)return '格擋主攻\n閃避月印'
+  if(g.wave===2)return '踩亮噴口後離開\n引'+(g.bossName?'首領':'鑄王')+'入圈破甲'
   if(g.wave===1)return '翻滾穿過青盤傳送\n躲到柱後避箭'
-  return g.clash?'引鐵衛衝向石柱\n側滾讓他撞柱':'借石柱掩護\n繞到敵人身後'
+  return g.clash&&g.enemies.some(m=>m.kind==='warden')?'引鐵衛衝向石柱\n側滾讓他撞柱':'借石柱掩護\n繞到敵人身後'
 }
 
 function paint(ctx:CanvasRenderingContext2D,g:Duel,c:Court){
@@ -56,13 +58,14 @@ function paint(ctx:CanvasRenderingContext2D,g:Duel,c:Court){
   ctx.moveTo(0,z+3);ctx.lineTo(0,z-4)
   ink('','#efd19b',2)
 
-  if(g.wave===1){
+  if(!g.eclipse&&g.wave===1){
     const [a,b]=c.pads
     ctx.beginPath()
     ctx.moveTo(a.x*s,a.z*s);ctx.lineTo(b.x*s,b.z*s)
     ctx.setLineDash([3,4]);ink('','#68f8ff88',1.5);ctx.setLineDash([])
   }
   for(const [i,p] of c.pads.entries()){
+    if(g.eclipse)break
     const x=p.x*s,y=p.z*s,r=p.r*s
     if(g.wave===1){
       ring(x,y,r,'#167e9b','#82ffff',2.3)
@@ -127,7 +130,6 @@ export function courtHUD(root:HTMLElement){
   panel.hidden=true
   canvas.width=size*resolution
   canvas.setAttribute('role','img')
-  canvas.setAttribute('aria-label','戰場地圖。金箭是你，紅菱是敵人，灰柱可掩護，青圈可傳送，橙圈是噴口，棕色標記是箱桶，金星是寶箱。')
   const ctx=canvas.getContext('2d')
   panel.append(canvas,tip)
   root.insertBefore(panel,root.querySelector('#names'))
@@ -150,6 +152,9 @@ export function courtHUD(root:HTMLElement){
     if(!ctx||!c||preview>=0||(!fighting&&g.mode!=='ready')||ending)return clear()
     panel.classList.toggle('occluded',obscured)
     if(lastGame!==g||lastCourt!==c){
+      canvas.setAttribute('aria-label',g.eclipse
+        ? '蝕月地城地圖。金箭是你，紅菱是首領，灰柱可掩護，棕色標記是箱桶，金星是寶箱。'
+        : '戰場地圖。金箭是你，紅菱是敵人，灰柱可掩護，青圈可傳送，橙圈是噴口，棕色標記是箱桶，金星是寶箱。')
       panel.dataset.wave=String(g.wave)
       tip.textContent=terrainHint(g)
     }else if(lastTime===g.time&&tip.hidden===fighting)return

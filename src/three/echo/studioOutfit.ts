@@ -1,10 +1,72 @@
 import type {Actor} from './knight'
-import {freshProfile,offers,skinNames} from './progression'
+import {freshProfile,offers,skinNames} from './progression.ts'
+import {affixNames,fittingSet,materials,rarityNames,sigilColors} from './gear.ts'
 
 // Read the forge's rank limit, never its unlocks or the player's save.
 const maximum=offers(freshProfile(),'forge').find(item=>item.id==='forge:upgrade')?.max??0
 
-export function studioOutfit(host:HTMLElement,hero:()=>Pick<Actor,'setSkin'>){
+type Hero=()=>Pick<Actor,'setSkin'|'setGear'>
+type Fitting={host:HTMLElement;params:URLSearchParams;onChange:()=>void}
+
+// A showcase link describes a temporary full set. Do not touch the backpack
+// or even instantiate the hero when the viewer opens on scenery or a monster.
+function fittingRoom({host,params,onChange}:Fitting,hero:Hero){
+  const colors=['焰橙','冰藍','星紫','翠綠']
+  const read=(raw:string|null,names:readonly string[])=>names.findIndex((_,i)=>String(i)===raw)
+  let tier=read(params.get('set'),rarityNames)
+  let glow=read(params.get('affix'),affixNames)
+  let applied=false
+  host.innerHTML=`
+    <label>
+      <b>試穿</b>
+      <select id="fittingSet" aria-label="試穿裝備品質">
+        <option value="-1">未裝備</option>
+        ${rarityNames.map((name,i)=>`<option value="${i}">${name} · ${materials[i]}</option>`).join('')}
+      </select>
+    </label>
+    <label>
+      <i aria-hidden="true"></i>
+      <select id="fittingGlow" aria-label="詞綴光色">
+        <option value="-1">依部位配色</option>
+        ${affixNames.map((name,i)=>`<option value="${i}">${name} · ${colors[i]}</option>`).join('')}
+      </select>
+    </label>`
+  const set=host.querySelector<HTMLSelectElement>('#fittingSet')!
+  const light=host.querySelector<HTMLSelectElement>('#fittingGlow')!
+  function refresh(){
+    set.value=String(tier)
+    light.value=String(glow)
+    light.disabled=tier<0
+    host.style.setProperty('--gem',glow<0?'':('#'+sigilColors[glow].toString(16).padStart(6,'0')))
+  }
+  function wear(){
+    hero().setGear?.(tier<0?[]:fittingSet(tier,glow<0?undefined:glow))
+    applied=true
+  }
+  set.onchange=light.onchange=()=>{
+    if(host.hidden)return
+    tier=read(set.value,rarityNames)
+    glow=tier<0?-1:read(light.value,affixNames)
+    refresh()
+    wear()
+    if(tier<0)params.delete('set')
+    else params.set('set',String(tier))
+    if(glow<0)params.delete('affix')
+    else params.set('affix',String(glow))
+    onChange()
+  }
+  refresh()
+  return {
+    show(visible:boolean){
+      host.hidden=!visible
+      if(visible&&!applied&&tier>=0)wear()
+    },
+    get stamp(){return tier+'/'+glow}
+  }
+}
+
+export function studioOutfit(host:HTMLElement,hero:Hero,preview?:Fitting){
+  const fitting=preview&&fittingRoom(preview,hero)
   let skin=0,level=0
   host.innerHTML=`
     ${skinNames.map((name,i)=>`<button data-skin="${i}" aria-label="${name}" title="${name}"><i aria-hidden="true"></i><span>${name}</span></button>`).join('')}
@@ -36,7 +98,10 @@ export function studioOutfit(host:HTMLElement,hero:()=>Pick<Actor,'setSkin'>){
   host.onclick=e=>{if(e.detail)(e.target as Element).closest('button')?.blur()}
   refresh()
   return {
-    select(model:string){host.hidden=model!=='hero'&&model!=='twin'},
-    get stamp(){return skin+'/'+level},
+    select(model:string){
+      host.hidden=model!=='hero'&&model!=='twin'
+      fitting?.show(!host.hidden)
+    },
+    get stamp(){return skin+'/'+level+(fitting?'/'+fitting.stamp:'')},
   }
 }

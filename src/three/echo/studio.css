@@ -3,7 +3,7 @@
 .studio #edge{background:linear-gradient(#020710d6,transparent 20%,transparent 76%,#03050cef),radial-gradient(ellipse,transparent 40%,#05071683)}
 .studio .back,.studio #locations,.studio #tools,.studio #showcase,.studio #motion{position:absolute;text-shadow:0 2px 5px #030513}
 .studio #locations,.studio #showcase{left:50%;transform:translateX(-50%);text-align:center}
-.studio #locations,.studio #models,.studio #motion,.studio #tools,.studio #outfit{background:linear-gradient(#0e1b2ac9,#050d1ad9);border:1px solid #a98e617e;box-shadow:0 6px 16px #030b1880;display:flex;align-items:center}
+.studio #locations,.studio #models,.studio #motion,.studio #tools,.studio #outfit,.studio #fitting{background:linear-gradient(#0e1b2ac9,#050d1ad9);border:1px solid #a98e617e;box-shadow:0 6px 16px #030b1880;display:flex;align-items:center}
 .studio #locations,.studio .back{top:max(20px,4vh)}
 .studio .back{left:var(--edge);color:#ffe3ac;font-size:14px;line-height:43px}
 .studio #models,.studio #locations{padding:3px}
@@ -43,6 +43,36 @@
 .studio #outfit button:hover:enabled{color:var(--ice)}
 .studio #outfit button:disabled{cursor:default;opacity:.38}
 .studio #weaponLevel{color:#ffedc2;font:600 14px system-ui;min-width:28px;text-align:center}
+.studio #fitting{
+  position:absolute;top:calc(max(20px,4vh) + 54px);right:var(--edge);
+  padding:3px;gap:3px;color:var(--gold);color-scheme:dark
+}
+.studio #fitting label{position:relative;display:flex;align-items:center}
+.studio #fitting label+label{border-left:1px solid #ae9e7754}
+.studio #fitting label::after{
+  content:"";position:absolute;right:10px;top:40%;width:5px;height:5px;
+  border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);pointer-events:none
+}
+.studio #fitting b,.studio #fitting i{position:absolute;left:10px;pointer-events:none}
+.studio #fitting b{font-size:11px;font-weight:500;letter-spacing:.08em;color:#d3c6a8}
+.studio #fitting i{
+  width:8px;height:8px;transform:rotate(45deg);
+  background:var(--gem,conic-gradient(#ff6c29,#55cbff,#c087ff,#5affb1,#ff6c29));
+  box-shadow:0 0 9px var(--gem,#a3ccffa3)
+}
+.studio #fitting select{
+  appearance:none;background:#d4e2ff09;border:0;border-radius:0;color:#fff0ce;
+  font:inherit;font-size:13px;height:35px;min-width:128px;padding:0 24px 0 26px;
+  cursor:pointer;touch-action:manipulation
+}
+.studio #fitting #fittingSet{padding-left:44px;min-width:145px}
+.studio #fitting #fittingWeapon{min-width:68px;padding-left:12px;color:#ffda8c}
+.studio #fitting :is(#preview-skin,#preview-gem){min-width:0;padding-left:9px;color:#98eaff}
+.studio #fitting option{background:#101a2b;color:#ffedc2}
+.studio #fitting label:has(select:disabled){opacity:.5}
+.studio #fitting select:disabled{cursor:default}
+.studio #fitting select:enabled:hover{background:#cceaff1c}
+.studio #fitting select:focus-visible{outline:2px solid var(--ice);outline-offset:1px}
 @media(max-width:1020px){
   .studio button{font-size:13px;padding:8px 10px}
   .studio #playback{width:86px;left:14px}
@@ -58,6 +88,16 @@
   .studio #tools button{font-size:18px;width:35px;height:38px}
   .studio #hint{font-size:11px;margin-bottom:7px}
 }
+@media(max-width:1050px){
+  .studio #fitting{display:grid;grid-template-columns:auto auto auto;gap:1px}
+  .studio #fitting label:nth-child(3){grid-column:1;grid-row:2}
+  .studio #fitting label:nth-child(4){grid-column:2/4;grid-row:2}
+  .studio #fitting select,.studio #fitting #fittingSet{min-width:0;width:100%;padding-left:7px;height:30px}
+  .studio #fitting b,.studio #fitting i{display:none}
+}
+@media(max-height:540px){
+  .studio #fitting select,.studio #fitting #fittingSet{height:24px}
+}
 @media(max-width:760px) and (min-height:541px){
   .studio.trio #tools{flex-direction:row;right:50%;transform:translateX(50%);top:auto;bottom:132px}
   .studio.trio #tools button{width:43px}
@@ -71,6 +111,16 @@
   .studio #outfit{top:auto;bottom:128px;left:50%;transform:translateX(-50%)}
   .studio #outfit button{height:38px;padding-inline:8px}
   .studio.trio #outfit{top:189px;bottom:auto}
+  .studio #fitting{top:auto;bottom:96px;left:50%;right:auto;transform:translateX(-50%)}
+  .studio #fitting select{height:38px}
+  .studio:has(#fitting:not([hidden])) #hint{display:none}
+  .studio:has(#fitting) #outfit{top:auto;bottom:186px}
+  .studio.trio:has(#fitting) #tools{flex-direction:column;right:9px;top:50%;bottom:auto;transform:translateY(-50%)}
+  .studio.trio:has(#fitting) #tools button{width:35px}
+}
+@media(min-width:600px) and (max-width:760px) and (min-height:541px){
+  .studio:has(#fitting) #outfit{left:calc(50% - 3px);transform:translateX(-100%);bottom:96px}
+  .studio #fitting{left:calc(50% + 3px);transform:none}
 }
 @media(max-height:540px){
   .studio #locations,.studio .back,.studio #motion{top:8px}
@@ -89,6 +139,10 @@
   .studio #outfit button{padding-inline:6px;height:27px;font-size:11px}
   .studio #outfit div button{width:28px;font-size:15px}
   .studio #weaponLevel{min-width:23px;font-size:12px}
+  .studio #fitting{top:49px;right:9px;padding:2px}
+  .studio #fitting select,.studio #fitting #fittingSet{height:27px;font-size:11px;padding-right:20px;min-width:0}
+  .studio #fitting #fittingSet{padding-left:8px}
+  .studio #fitting b{display:none}
 }
 @media(max-width:640px) and (max-height:540px){
   .studio .back{font-size:0}
@@ -99,6 +153,22 @@
   .studio #outfit{top:42px}
   .studio #outfit [aria-pressed=false] span{display:none}
   .studio #outfit [data-skin]{min-width:26px}
+  .studio #fitting{top:42px}
+}
+@media(max-width:460px) and (max-height:540px){
+  .studio #fitting{top:auto;bottom:43px;right:50%;transform:translateX(50%)}
+}
+@media(max-width:760px){
+  .studio #fitting b{display:none}
+  .studio #fitting #fittingSet{padding-left:9px;min-width:0}
+  .studio #fitting select{min-width:0}
+}
+@media(max-width:640px){
+  .studio #fitting #fittingWeapon{min-width:0;padding-left:7px}
+  .studio #fitting select{font-size:12px;padding-right:20px}
+}
+@media(max-width:360px),(max-height:540px) and (max-width:640px){
+  .studio #fitting select,.studio #fitting #fittingSet{font-size:11px}
 }
 @media(max-width:340px) and (min-height:541px){
   .studio #outfit button{padding-inline:5px;font-size:12px;gap:4px}

@@ -237,6 +237,41 @@ footer span em{font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #000,0 0 
 .preview #stateTitle{color:var(--ice)}
 #cover,#cover button,#cover a{touch-action:pan-y}
 #cover{align-items:safe center}
+:is(#astral,#weapon-skill) span{color:var(--rune);border-color:var(--rune);background:radial-gradient(circle,color-mix(in srgb,var(--rune) 24%,#091425),#080e20 77%)}
+:is(#astral,#weapon-skill) span:has(em:empty){box-shadow:inset 0 0 10px color-mix(in srgb,var(--rune) 48%,transparent),0 0 10px color-mix(in srgb,var(--rune) 33%,transparent)}
+:is(#astral,#weapon-skill) :is(kbd,b){color:var(--rune)}
+#practice-kit{display:flex;align-items:center;justify-content:center;grid-column:1/-1;gap:12px;color:#c8b99c;font-size:12px;pointer-events:auto;background:#061022db;border:1px solid #967a4e80}
+#practice-kit select{max-width:75%;background:#0e1a2b;border:0;border-left:1px solid #a7927155;color:#ffe0a1;font:inherit;font-weight:600;min-height:34px;padding-inline:10px;cursor:pointer;touch-action:manipulation}
+@media(max-width:760px),(pointer:coarse){
+  #root footer:has(#weapon-skill:not([hidden])){gap:clamp(3px,1vw,8px);right:2.5vw}
+  #root footer:has(#weapon-skill:not([hidden])) button{min-width:0}
+  #root footer:has(#weapon-skill:not([hidden])) kbd{display:none}
+}
+@media(max-width:660px) and (orientation:portrait){
+  #root footer:has(#weapon-skill:not([hidden])){left:50%;right:auto;width:max-content;transform:translateX(-50%);gap:1.3vw}
+  #root footer:has(#weapon-skill:not([hidden])) button{flex:none}
+  #root footer:has(#weapon-skill:not([hidden])) button span{width:min(12.1vw,52px);height:min(12.1vw,52px)}
+  #root footer:has(#weapon-skill:not([hidden])) button small{font-size:clamp(10px,2.85vw,12px);letter-spacing:0}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #root footer:has(#weapon-skill:not([hidden])) button span{width:clamp(30px,6.4vw,45px);height:clamp(30px,6.4vw,45px);font-size:22px}
+  #root footer:has(#weapon-skill:not([hidden])) button small{font-size:10px;letter-spacing:0}
+  #practice-kit{font-size:11px;gap:4px}
+  #practice-kit select{min-height:28px;padding-inline:3px}
+}
+@media(max-width:660px){
+  #root footer:has(#astral:not([hidden])){gap:clamp(3px,1.5vw,10px);right:3vw}
+  #root footer:has(#astral:not([hidden])) button{min-width:0}
+  #root footer:has(#astral:not([hidden])) span{width:clamp(39px,14vw,52px);height:clamp(39px,14vw,52px)}
+  #root footer:has(#astral:not([hidden])) small{font-size:12px}
+}
+@media(max-height:540px) and (max-width:740px) and (orientation:landscape){
+  #root footer:has(#astral:not([hidden])){gap:4px;right:2vw}
+  #root footer:has(#astral:not([hidden])) button{min-width:0;gap:4px}
+  #root footer:has(#astral:not([hidden])) span{width:clamp(32px,7vw,43px);height:clamp(32px,7vw,43px);font-size:21px}
+  #root footer:has(#astral:not([hidden])) small{font-size:11px}
+  #root footer:has(#astral:not([hidden])) kbd{display:none}
+}
 .pause-sheet{width:min(94vw,620px);padding-block:16px}
 .pause-sheet>svg{font-size:34px;margin-bottom:6px}
 .pause-sheet h2{font-size:clamp(23px,3vw,32px);margin:8px auto 14px}

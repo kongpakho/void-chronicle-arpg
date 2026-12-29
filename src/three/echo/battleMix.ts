@@ -43,6 +43,7 @@ export function channel(e:Event){
   if(e.kind==='splash'||e.kind==='drop'&&e.foe!=='astron')return null
   if(e.kind==='hit'){
     if(e.blocked)return null // the same strike already emitted a block
+    if(e.weaponSkill&&!e.ghost&&(e.pulses??1)>1&&(e.pulse??0)+1===e.pulses)return 'lastContact'
     return e.ghost?'echoHit':e.art?'contact':'hit'
   }
   if(e.kind==='quake')return e.value===3?'quake3':'quake2'
@@ -67,6 +68,37 @@ function contact(e:Event,play:Layer,combo:number,force:number,held:number){
   }
 }
 
+// The contact palette uses the same dry onsets as the timing cues. Early
+// pulses stay light, reserving the low-frequency accent for the final blow.
+function weaponContact(e:Event,play:Layer,force:number){
+  const last=(e.pulse??0)+1>=(e.pulses??1)
+  const accent=last&&(e.combo===2||e.chained||e.technique===3)
+  const power=(.64+.36*force)*(last?1:.48)
+  switch(e.weapon){
+    case 'twins':
+      play('edge',.30*power,e.combo===1?1.6:1.36)
+      play('pierce',.28*power,1.46,.008,5600)
+      break
+    case 'greatsword':
+      play('bite',.32*power,.94)
+      play('body',.48*power,.81,.006,3300)
+      if(last)play('weight',.27*power,accent?.72:.84,.021,850)
+      break
+    case 'spear':
+      play('pierce',.42*power,1.15,.001,6100)
+      play('steel',.22*power,1.47,.014,5300)
+      break
+    case 'staff':
+      play('frost',.34*power,1.02+.22*force)
+      play('body',.29*power,.86,.019,2100)
+      break
+    default:
+      play('bite',.33*power,1.30-.27*force)
+      play('body',.4*power,1.2-.31*force,.007,3900)
+  }
+  if(accent&&e.weapon!=='greatsword')play('thump',.22*power,.93,.032,880)
+}
+
 export function mixEvent(e:Event,play:Layer){
   const combo=e.combo===2?2:e.combo===1?1:0
   const force=Math.max(0,Math.min(1,e.force??(e.value>=40?.8:.36)))
@@ -77,6 +109,11 @@ export function mixEvent(e:Event,play:Layer){
     return
   }
   switch(e.kind){
+    case 'land':
+      // A low, short body impact below the weapon sounds. No blade transient.
+      play('thump',.14+.14*force,1.08-.28*force,0,880)
+      play('body',.09+.1*force,1.22-.29*force,.018,1700)
+      return
     case 'windup':{
       // The air slice peaks 94 ms in. Lead the quick combo's 5/7/11
       // frame contacts by roughly one frame, including on the slower cut.
@@ -98,6 +135,7 @@ export function mixEvent(e:Event,play:Layer){
     }
     case 'hit':
       if(e.blocked)break
+      if(e.weapon&&!e.ghost&&(!e.art||e.art==='quick')){weaponContact(e,play,force);break}
       if(e.art&&!e.ghost){contact(e,play,combo,force,held);break}
       play('impact',(.28+.3*force)*(e.ghost?.65:1),1.39-.6*force,e.ghost?.027:0)
       break

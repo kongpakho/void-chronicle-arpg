@@ -2,6 +2,8 @@ import * as T from 'three'
 import {GLTFLoader, type GLTF} from 'three/addons/loaders/GLTFLoader.js'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import type {MocapData} from './mocapMotion'
+import type {Rapier} from './ragdollTypes'
 
 export const PI=Math.PI, turn=PI*2
 export const basic=(color:number)=>new T.MeshBasicMaterial({color})
@@ -15,6 +17,8 @@ const models=['knight','gothic_statue','large_iron_gate','lantern_chandelier_01'
 const townModels=['large_castle_door','wooden_crate_01','wine_barrel_01','wooden_lantern_01'] as const
 type Model=typeof models[number]|typeof townModels[number]
 export class Art {
+  mocap?:MocapData
+  rapier?:Rapier
   textures={} as Record<Kit,Surface>
   models={} as Record<Model,GLTF>
   env!:T.DataTexture

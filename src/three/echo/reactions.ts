@@ -1,5 +1,7 @@
 import * as T from 'three'
 import type {Enemy,Frame} from './combat'
+import {cutYaw} from './impact.ts'
+import {hurtAt,hurtPose,recoilScale} from './hurtMotion.ts'
 
 const {smoothstep,clamp}=T.MathUtils
 const pulse=(t:number,from:number,to:number)=>
@@ -25,24 +27,41 @@ export type HammerBeat=ReturnType<ReturnType<typeof hammerBeat>>
 // rendered transforms are displaced, never the simulation or its hit boxes.
 export function reaction(root:T.Group,size:number){
   const axis=new T.Vector3(),tilt=new T.Quaternion()
-  const body={side:0,forward:0,bend:0,air:0,fall:0,broken:0}
+  const body={side:0,forward:0,bend:0,air:0,fall:0,broken:0,hurt:hurtPose()}
   let age=1,flash=0
   return (m:Enemy,yaw:number,dt:number,reset:boolean)=>{
     const boss=m.kind==='astron',dog=m.kind==='hound',trial=!!m.resolveMax
     const force=clamp(m.impactForce||0,0,1)
-    const angle=m.impactYaw||0,delta=angle-yaw
+    const weapon=m.impactBlocked?undefined:m.impactWeapon
+    const angle=cutYaw(m.impactYaw||0,weapon,m.impactCombo),delta=angle-yaw
     const lateral=Math.sin(delta),forward=Math.cos(delta)
     const dead=m.dead
     if(reset){age=1;flash=0;body.broken=0}
+    // The live fall controller already owns position and pose during a
+    // launch. It must not receive a second displacement or a stale flinch.
+    const phase=m.tumble?.phase
+    if(m.hp>0&&!m.broken&&(phase==='air'||phase==='down'||phase==='rise')){
+      age=1;flash=0
+      body.side=body.forward=body.bend=body.air=body.fall=body.broken=0
+      hurtAt(body.hurt,m,yaw,size,age,lateral,forward,0)
+      root.position.set(m.x,dog?0:.028,m.z)
+      root.rotation.set(0,yaw,0,'YXZ')
+      return body
+    }
     // Flash freezes in hit stop. Continue the recovery only after it ends.
     if(dead)age=dead
     else if(m.flash>0)age=.13-m.flash
     else if(flash>0)age=.13
     else age+=dt
     flash=m.flash
+    // Only weapon-enabled duels record a contact height. Preserve the
+    // original clip and recoil amplitude on classic and legacy recordings.
+    const local=m.impactHeight!==undefined
+    const scale=local?recoilScale(m):1
+    hurtAt(body.hurt,m,yaw,size,age,lateral,forward,local?scale:0)
     // A frontal strike absorbed by a shield has low damage force even
     // when it is the blow that shatters the guard.
-    const guard=trial&&m.kind==='warden'&&force>0&&force<.25
+    const guard=trial&&m.kind==='warden'&&(m.impactWeapon?m.impactBlocked:force>0&&force<.25)
     const push=guard?(m.broken?.94:.33):force
     const heavy=smoothstep(push,.48,.96)
     // The split-second hit pose must read even through hit stop. Return
@@ -50,10 +69,13 @@ export function reaction(root:T.Group,size:number){
     const broken=trial&&!dead?smoothstep(m.broken??0,0,.174):0
     body.broken=reset?broken:T.MathUtils.damp(body.broken,broken,broken?23:16,dt)
     if(body.broken<.0001)body.broken=0
-    const load=(boss?.46:m.kind==='warden'?.81:1)*(trial?(boss?1.92:1.39):1)
+    const load=scale*(boss?.46:m.kind==='warden'?.81:1)*(trial?(boss?1.92:1.39):1)
     const onset=trial?.69+.31*smoothstep(age,0,.034):.38+.62*smoothstep(age,0,.046)
-    const yieldTime=.178+.17*heavy
-    const returnStroke=trial&&!dead?.133*heavy*pulse(age,.16,.4):0
+    // Alternate the fast cuts without stacking the previous recoil. A thrust
+    // slides the victim back, while a heavy blade compresses the upper body.
+    const rapid=weapon==='twins',pierced=weapon==='spear',crushed=weapon==='greatsword'
+    const yieldTime=rapid?.137+.055*heavy:.178+.17*heavy+(crushed?.048:0)
+    const returnStroke=trial&&!dead&&!rapid?.133*heavy*pulse(age,.16,.4):0
     const kick=(onset*(1-smoothstep(age,.049,yieldTime))-returnStroke)*push*load
     const brace=pulse(age,.05,yieldTime+.092)*heavy*load
     const settle=boss?.554:dog?.355:.425
@@ -61,17 +83,21 @@ export function reaction(root:T.Group,size:number){
     const landing=clamp((dead-settle)/.156,0,1)
     const arc=4*landing*(1-landing)
     const leap=clamp(dead/settle,0,1)
-    const air=boss?0:dead?(.084+heavy*.29)*4*leap*(1-leap)+.059*arc:
-      heavy*(trial?.164:.094)*pulse(age,.022,.212)*(1-body.broken)
+    // A spell lifts light targets briefly. Feet on a pierced or grounded
+    // target stay near the floor even on a powerful third hit.
+    const lift=weapon==='staff'?(.085+.12*push)*pulse(age,.008,.274):
+      heavy*(trial?.164:.094)*pulse(age,.022,.212)*(pierced?.13:crushed?.41:1)
+    const air=boss?0:dead?(.084+heavy*.29)*4*leap*(1-leap)+.059*arc:lift*(1-body.broken)*scale
     body.side=lateral*kick
     body.forward=forward*kick
-    body.bend=.111*brace+.132*fall+(dog?.137:.876)*body.broken
+    const buckle=crushed&&!dead?(m.impactSkill?.29:.19)*push*pulse(age,0,.29)*(1-body.broken):0
+    body.bend=.111*brace+.132*fall+(dog?.137:.876)*body.broken+buckle*scale+body.hurt.knee
     body.air=air
     body.fall=fall
     // Tilt around the horizontal axis perpendicular to the incoming blow.
     // A grounded boss buckles first, while lighter targets are lifted.
     const lean=kick*(dog?.17:.107)+fall*(boss?1.39:1.52)-.047*arc
-    const drift=(dog?.46:boss?.07:.19)*kick+(.27+heavy*.27)*fall
+    const drift=(dog?.46:boss?.07:.19)*kick*(pierced?1.31:weapon==='staff'?.56:1)+(.27+heavy*.27)*fall
     const pivot=drift-(dog?.47:.57)*size*Math.sin(fall*1.52)
     root.position.set(m.x+pivot*Math.sin(angle),dog?0:.028,m.z+pivot*Math.cos(angle))
     root.rotation.set(0,yaw,0,'YXZ')
@@ -148,7 +174,7 @@ export function droppedItem(item:T.Object3D,shield=false){
   const local=new T.Vector3(),matrix=new T.Matrix3()
   const normal=new T.Vector3(),axis=new T.Vector3(),front=new T.Vector3(0,0,1)
   const tilt=new T.Quaternion(),start=new T.Quaternion()
-  return (fall:number)=>{
+  return (fall:number,airborne=0,attached=false)=>{
     const loose=smoothstep(fall,.28,.935)
     if(loose){
       item.updateWorldMatrix(true,false)
@@ -168,9 +194,9 @@ export function droppedItem(item:T.Object3D,shield=false){
         item.rotateOnAxis(axis,-Math.atan2(normal.y,radial)*loose)
       }
     }
-    const offset=.012-height()
+    const offset=.012+airborne-height()
     if(offset<=0&&!fall)return
-    const move=offset>0?offset:offset*loose
+    const move=offset>0?offset:attached?0:offset*loose
     local.set(0,move,0).applyMatrix3(matrix.setFromMatrix4(item.parent!.matrixWorld).invert())
     item.position.add(local)
   }

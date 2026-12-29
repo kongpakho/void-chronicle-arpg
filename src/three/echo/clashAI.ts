@@ -1,4 +1,4 @@
-import {danger,dist,face,strikeSeconds,type Duel,type Enemy,type Point,type Pose,type Spell,type Warning} from './combat.ts'
+import {danger,dist,face,strikeSeconds,windScale,type Duel,type Enemy,type Point,type Pose,type Spell,type Warning} from './combat.ts'
 import {travel,route,blocked,rayLimit,type Court} from './courts.ts'
 
 // Each beat writes a fresh, fixed warning. A charge can move the attacker
@@ -50,6 +50,11 @@ function select(g:Duel,m:Enemy,plan:Plan,d:number,ally?:Enemy):Pattern{
   if(m.kind==='warden')return shield
   if(m.kind==='archer')return volley
   if(m.kind==='lancer')return !ally?lastStand:plan.round%2&&d<3.2?haft:spear
+  // Deep, reef and spire routes assign the opening move before battle.
+  if(g.field&&m.phase===1&&!plan.round&&!plan.sequence){
+    if(m.moves===1)return stomp
+    if(m.moves===2)return pursuit
+  }
   if(m.phase===1)return plan.round%2||d>4?pursuit:hammer
   // After the phase opener the king checks greedy third swings at close
   // range. A committed hammer blow still gives time to cancel into a roll.
@@ -73,11 +78,14 @@ function begin(g:Duel,m:Enemy,p:Plan,sequence:Pattern,d:number){
   // Let the attacker follow through if the player rolls away immediately
   // in front of a pillar. A stationary target still checks the charge.
   if(b.stop&&reach<range)p.travel=reach
+  // Keep deep/variant wind-up modifiers without shrinking the last .24 s
+  // that the charging AI needs for travel.
+  const wind=g.field?Math.max(.4,b.wind*windScale(m)):b.wind
   p.warning=m.warning={
-    type:b.type,x:m.x,z:m.z,yaw:m.yaw,radius:b.radius,reach,time:b.wind,full:b.wind
+    type:b.type,x:m.x,z:m.z,yaw:m.yaw,radius:b.radius,reach,time:wind,full:wind
   }
   m.moves++
-  pose(m,b.type==='arrow'?'cast':'guard',b.wind)
+  pose(m,b.type==='arrow'?'cast':'guard',wind)
 }
 
 function resolve(g:Duel,m:Enemy,p:Plan,w:Warning,dt:number){

@@ -1,4 +1,5 @@
-const KEY='void-chronicle:echo:v10'
+export const legacyKey='void-chronicle:echo:v10'
+export const journeyKey='void-chronicle:echo:v11'
 const VERSION=1
 
 // Catch accidental edits that still pass the game schema, e.g. a changed
@@ -18,9 +19,11 @@ export class Vault<T>{
   private snapshot:string|null|undefined
   private revision=0
 
-  constructor(validate:(raw:unknown)=>T,storage?:Storage){
+  private key:string
+  constructor(validate:(raw:unknown)=>T,storage?:Storage,key=legacyKey){
     this.validate=validate
     this.storage=storage
+    this.key=key
   }
 
   // Even reading window.localStorage can fail in private/blocked contexts.
@@ -28,7 +31,7 @@ export class Vault<T>{
   private read(){
     try{
       const storage=this.storage??window.localStorage
-      return {storage,text:storage.getItem(KEY)}
+      return {storage,text:storage.getItem(this.key)}
     }catch(cause){
       throw new Error('無法讀取本機存檔，請檢查瀏覽器是否允許儲存網站資料。',{cause})
     }
@@ -47,7 +50,7 @@ export class Vault<T>{
   private encode(value:T,revision:number){
     const data=this.checked(value)
     try{
-      const text=JSON.stringify({format:KEY,version:VERSION,revision,checksum:checksum(revision,data),data})
+      const text=JSON.stringify({format:this.key,version:VERSION,revision,checksum:checksum(revision,data),data})
       // JSON can drop fields or coerce values silently. Verify the bytes we
       // would actually reload before replacing the last readable record.
       this.decode(text)
@@ -61,8 +64,8 @@ export class Vault<T>{
     let raw:unknown
     try{raw=JSON.parse(text.trim())}
     catch(cause){throw new Error('存檔損毀或不完整，請使用完整的 JSON 備份。',{cause})}
-    if(!raw||typeof raw!=='object'||!('format' in raw)||raw.format!==KEY){
-      throw new Error('存檔格式不符，請選擇殘響系列的 v10 存檔。')
+    if(!raw||typeof raw!=='object'||!('format' in raw)||raw.format!==this.key){
+      throw new Error('存檔格式不符，請選擇殘響系列的 '+(this.key===journeyKey?'v11':'v10')+' 存檔。')
     }
     if(!('version' in raw)||raw.version!==VERSION){
       if('version' in raw&&typeof raw.version==='number'&&raw.version>VERSION){
@@ -97,7 +100,7 @@ export class Vault<T>{
     if(this.snapshot!==undefined&&text!==this.snapshot){
       throw new Error('其他分頁已更新或移除存檔。請先匯出目前進度，再重新載入遊戲。')
     }
-    try{storage.setItem(KEY,next)}
+    try{storage.setItem(this.key,next)}
     catch(cause){
       if(cause&&typeof cause==='object'&&'name' in cause&&cause.name==='QuotaExceededError'){
         throw new Error('本機儲存空間不足，請先匯出備份。原存檔已保留。',{cause})

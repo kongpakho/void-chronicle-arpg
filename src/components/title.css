@@ -98,6 +98,10 @@
   padding: .7em; font: 600 clamp(13px,1.12vw,18px) var(--font-ui, sans-serif); letter-spacing: .12em;
 }
 .echo-entry b { font-size: .76em; color: #ffdd98 }
+.echo-editions { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:6px }
+.echo-editions .echo-entry { letter-spacing:.05em; white-space:nowrap; gap:.45em; padding-inline:.45em }
+.echo-editions .echo-entry:last-child { color:#b9cbe0; background:#111928bd; border-color:#8598ba73; letter-spacing:0 }
+.echo-editions .echo-entry:last-child:hover { border-color:#b9cbe0 }
 .echo-entry:hover { background: #215069 }
 .top-actions .echo-entry { font-size: 12px; letter-spacing: .04em; padding: 8px; margin: 0; white-space: nowrap }
 @media (max-height: 550px) { .title-menu .echo-entry { padding: .35em; margin-top: .45em } }
