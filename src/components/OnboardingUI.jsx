@@ -57,6 +57,7 @@ export function IntroTitleOverlay({ defaultName = '星界行者', onStart, engin
             {!returning && <svg viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4M13 20h8"/></svg>}
           </label>
           <button type="submit" className="intro-start-btn"><span>{returning ? '繼續冒險' : '開始冒險'}</span></button>
+          <a className="echo-entry" href="?v=10"><b>V.10.9</b> 進入星界聖所</a>
           <button className="title-guide" ref={guideButton} type="button" onClick={() => setGuide(true)}>
             <svg viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg>
             遊戲指南

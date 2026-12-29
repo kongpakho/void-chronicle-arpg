@@ -1,13 +1,9 @@
-import React from 'react'
-import { createRoot } from 'react-dom/client'
-import App from './App.jsx'
-import './styles.css'
-import './panels.css'
-import './eclipse.css'
-import './voyager.css'
-
-createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-)
+// Keep all v10 routes outside the v9 save and tab-lock lifecycle.
+const route = new URLSearchParams(location.search)
+if (route.get('v') === '10' && route.get('view') === 'models') {
+  import('./three/echo/studio').then(({studio}) => studio())
+} else if (route.get('v') === '10') {
+  import('./three/echo/play').then(({play}) => play())
+} else {
+  import('./classic.jsx')
+}

@@ -191,8 +191,12 @@ function wear(e, setId, pieces) {
     e._syncActivePreset?.(); e._recomputeMaxHp(true)
     return e
   }
-  // DPS measurement: zone field hazards (ZONE_HAZARDS) would hit the dummy boss, so they are switched off
-  function prep(e) { e.enterExplore(ZONE.id); e._hazardDef = null; e.hazards = []; e.mobs = []; e.telegraphs = []; e.auto = true; e._autoPlayStyle = 'afk'; e._damageHero = () => {}; e.exp = -1e15 }
+  // Neither hazards nor pickups belong in an equal-CP damage comparison.
+  function prep(e) {
+    e.enterExplore(ZONE.id)
+    e._hazardDef = null; e.hazards = []; e.shrines = []; e.mobs = []; e.telegraphs = []
+    e.auto = true; e._autoPlayStyle = 'afk'; e._damageHero = () => {}; e.exp = -1e15
+  }
   function single(e) {
     prep(e)
     const b = e._spawnMob('boss', 50, 40, { scaleMode: 'tower', floor: 5 }); b.hp = b.maxHp = 1e13; e.mobs.push(b)
@@ -215,14 +219,22 @@ function wear(e, setId, pieces) {
     for (let t = 0; t < SECS; t += 0.05) { e.update(0.05); e.waveState = 'combat'; if (e.mobs.every((m) => !m.alive)) { packs++; spawn() } }
     return (packs + 1 - e.mobs.reduce((s, m) => s + (m.alive ? m.hp : 0), 0) / e._packHp) / (SECS / 60)
   }
-  const origRandom = Math.random
+  const { soundEngine } = await import(base + 'audio.js')
   function offense(lo, setId, atkMul) {
+    // Sound playback is throttled in wall time. Even with no audio device,
+    // pitch jitter would consume a variable number of seeded combat rolls.
+    const originalRandom = Math.random, originalJitter = soundEngine._jitter
     let d = 0, a = 0
-    for (let i = 0; i < N; i++) {
-      Math.random = mulberry32(1000 + i); d += single(build(lo, setId, atkMul))
-      Math.random = mulberry32(5000 + i); a += aoe(build(lo, setId, atkMul))
+    try {
+      soundEngine._jitter = () => 1
+      for (let i = 0; i < N; i++) {
+        Math.random = mulberry32(1000 + i); d += single(build(lo, setId, atkMul))
+        Math.random = mulberry32(5000 + i); a += aoe(build(lo, setId, atkMul))
+      }
+    } finally {
+      Math.random = originalRandom
+      soundEngine._jitter = originalJitter
     }
-    Math.random = origRandom
     return Math.sqrt((d / N) * (a / N))
   }
   // plain build whose CP equals the set build's CP (ATK scaled)

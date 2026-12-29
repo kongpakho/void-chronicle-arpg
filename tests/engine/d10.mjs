@@ -59,6 +59,9 @@ function combat({
   e._syncActivePreset()
   e._recomputeMaxHp(true)
   e.enterExplore(zone)
+  // Compare casts with the same stats. A randomly placed rage shrine can buff
+  // just one of the two fixtures by 40% as soon as update() is called.
+  e.shrines = []
   e.auto = auto
   e.mobs = []
   e.telegraphs = []

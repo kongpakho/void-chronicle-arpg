@@ -1,0 +1,142 @@
+/* Resolve is independent of health. Keep the health fill as the first child
+   of each meter, and never enlarge the off-screen direction arrows. */
+#cross-glint{position:absolute;top:0;left:0;color:#ffeab7;pointer-events:none}
+#cross-glint svg{width:clamp(54px,9vh,82px);margin:-50% 0 0 -50%;overflow:visible;filter:drop-shadow(0 0 3px #683a09)}
+#cross-glint .edge{stroke-width:1;opacity:.64}
+#cross-glint .snap{stroke-width:4;stroke:#ffc25b;transform:scaleX(var(--snap));transform-origin:50% 50%}
+#cross-glint .glow{opacity:0}
+#cross-glint.live .glow{fill:#fff8d6;opacity:1;filter:drop-shadow(0 0 6px #ffac16)}
+#cross-glint.live .edge{stroke-width:2.7;opacity:1}
+.clash-hud #attack.crossing span{border-color:#fff5ad;background:#995416;box-shadow:0 0 20px #ffba39}
+.clash-hud #attack.flashcut span{color:#eeffff;border-color:#d4ffff;background:#136388;box-shadow:0 0 16px #56eaff}
+.clash-engaged #place{visibility:hidden}
+.clash-engaged #toast{top:max(22px,4vh)}
+@media(max-width:860px) and (orientation:portrait){.clash-engaged #toast{top:88px}}
+@media(max-height:540px) and (orientation:landscape){.clash-engaged #toast{top:10px}}
+@media(prefers-reduced-motion:reduce){#cross-glint .snap{transform:none}}
+.clash-hud .foe:not(.offscreen){
+  width:80px;
+  left:-40px;
+  top:-9px;
+  height:6px;
+  overflow:visible;
+}
+.clash-hud .foe.offscreen .clash-posture{display:none}
+.clash-posture{
+  position:relative;
+  height:6px;
+  margin-top:3px;
+  border:1px solid #211810;
+  background:#211609e8;
+  box-shadow:0 1px 3px #070409;
+}
+.clash-hud .clash-posture>i,.clash-hud #names .clash-posture>i{
+  display:block;
+  width:100%;
+  height:100%;
+  background:linear-gradient(#ffed97,#dc901d);
+  transform-origin:left;
+  transition:transform .09s linear;
+}
+.clash-posture.ruptured{border-color:#ffda74;box-shadow:0 0 8px #f9a632}
+.clash-posture.ruptured>b{color:#fff3b6;border:1px solid #efb365;background:#5b240b}
+.clash-hud .foe .clash-posture{position:absolute;top:100%;left:-1px;right:-1px;margin-top:2px;height:5px}
+.clash-hud .foe .clash-posture b{
+  position:absolute;
+  bottom:calc(100% + 10px);
+  left:50%;
+  padding:2px 6px;
+  transform:translateX(-50%);
+  white-space:nowrap;
+  color:#ffdf94;
+  background:#070d1ac9;
+  font-size:11px;
+  font-variant-numeric:tabular-nums;
+  font-weight:600;
+  line-height:1.3;
+  text-shadow:0 1px 2px #000;
+}
+.clash-hud .foe .clash-posture.ruptured b{background:#572707ed;color:#fff5b3;letter-spacing:.15em}
+.clash-hud #boss .clash-posture{height:7px;transform:skewX(-14deg)}
+.clash-hud #boss-title{display:block;color:#ffdb83;letter-spacing:0;font-variant-numeric:tabular-nums}
+.clash-hud #boss[data-state=rupture]{--flare:#ffdb83}
+.clash-hud #boss[data-state=rupture] #boss-status::before{background:currentColor;box-shadow:0 0 8px currentColor}
+
+/* The same L key starts a charge, branches a combo, and takes the opening. */
+#heavy span{
+  color:#ffd284;
+  border-color:#dfa450;
+  background:radial-gradient(ellipse at top,#5c3828,#18101bec 75%);
+}
+#heavy.charging span{color:#fff3b9;border-color:#ffe4a8}
+#heavy.charging em{font-size:15px}
+#heavy.branch span{border-color:#ffcf79;box-shadow:inset 0 0 12px #c2692e,0 0 8px #ffc96877}
+#heavy.branch small{color:#ffe097}
+#heavy.full span,#heavy.punish span{
+  color:#fff5d3;
+  border-color:#fff1b4;
+  background:radial-gradient(#bb621b,#54200b);
+  box-shadow:0 0 0 3px #220f04,0 0 0 4px #ffcd75,0 0 22px #ff9625;
+}
+#heavy:is(.full,.punish) small,#heavy:is(.full,.punish) kbd{color:#ffdc88}
+#heavy.punish svg{stroke-width:2}
+.clash-hud #prompt{
+  display:grid;
+  justify-items:center;
+  gap:5px;
+  letter-spacing:.05em;
+  line-height:1.55;
+  padding:8px 42px;
+  background:linear-gradient(90deg,transparent,#07101de8 12% 88%,transparent);
+}
+.clash-hud #prompt strong{color:#ffe1a6;font-size:15px;letter-spacing:.1em}
+.clash-hud #prompt section{display:flex;align-items:center;gap:16px;font-size:13px;color:#d4deef}
+.clash-hud #prompt section div+div{border-left:1px solid #d5b88377;padding-left:16px}
+.clash-hud #prompt b{font-weight:600;color:#ffce7e;margin-right:5px}
+.clash-hud #prompt kbd{display:inline-block;line-height:1.18}
+.clash-hud #prompt.punish{background:linear-gradient(90deg,transparent,#491d07e6 16% 84%,transparent)}
+.clash-hud #prompt.punish strong{font-size:17px;color:#ffec9f;text-shadow:0 0 10px #ff681b}
+.clash-hud .imprints .technique{grid-template-columns:auto 1fr}
+.clash-hud .technique{--accent:#f2d094}
+.clash-hud #loadout .technique::before{content:"";width:5px;height:5px;border:1px solid;transform:rotate(45deg)}
+@media(max-width:890px){
+  .clash-hud #prompt{padding-inline:20px}
+  .clash-hud #prompt section{font-size:12px;gap:8px}
+  .clash-hud #prompt section div+div{padding-left:8px}
+}
+@media(max-width:660px){
+  .clash-hud #styles{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 168px)}
+  .clash-hud #path-hint{display:none}
+  .clash-hud #prompt{padding:5px 8px;gap:2px;line-height:1.42}
+  .clash-hud #prompt section{display:grid;gap:2px;font-size:11px}
+  .clash-hud #prompt section div+div{padding-left:0;border-left:0}
+  .clash-hud #prompt strong{font-size:12px}
+  .clash-hud #prompt kbd{font-size:10px}
+  .clash-hud footer{gap:clamp(5px,2vw,9px)}
+  .clash-hud footer button{min-width:46px;gap:7px}
+  .clash-hud footer span{width:clamp(45px,13vw,52px);height:clamp(45px,13vw,52px)}
+  .clash-hud footer small{font-size:12px}
+  .clash-hud #heavy.charging em{font-size:13px}
+  .clash-hud .foe:not(.offscreen){width:68px;left:-34px}
+  .clash-hud .foe .clash-posture b{font-size:10px}
+}
+@media(max-height:540px) and (orientation:landscape){
+  .clash-hud #prompt{bottom:10px;left:26%;width:49vw;max-width:none;padding:4px 8px;line-height:1.42;gap:2px}
+  .clash-hud #prompt strong{font-size:11px}
+  .clash-hud #prompt section{display:grid;gap:1px;font-size:11px}
+  .clash-hud #prompt section div+div{padding-left:0;border-left:0}
+  .clash-hud #prompt kbd{font-size:10px}
+  .clash-hud #styles{bottom:auto}
+  .clash-hud #boss .clash-posture{height:4px;margin-top:1px}
+  .clash-hud footer{gap:5px}
+  .clash-hud footer button{min-width:43px}
+  .clash-hud footer span{width:43px;height:43px}
+  .clash-hud #heavy.charging em{font-size:12px}
+}
+@media(max-height:540px) and (orientation:landscape) and (max-width:660px){
+  .clash-hud #boss-title{font-size:10px}
+  .clash-hud #boss-hp{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .clash-hud .clash-posture>i,.clash-hud #names .clash-posture>i{transition:none}
+}

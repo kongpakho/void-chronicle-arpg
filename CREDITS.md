@@ -66,3 +66,10 @@
 ## v8.0 星蝕突圍
 
 [標題、觀測據點、四區戰場與五座設施圖集](docs/ECLIPSE_ART.md) 使用 OpenAI 內建 image_gen 生成。主角設計參考專案既有的 `public/sprites/hero.png`。
+
+## v10.9 時之殘響
+
+- Quaternius 的 [Universal Base Characters](https://quaternius.itch.io/universal-base-characters)、[Universal Animation Library](https://quaternius.itch.io/universal-animation-library) 和 [Universal Animation Library 2](https://quaternius.itch.io/universal-animation-library-2) 採用 Standard 版，授權為 CC0 1.0。遊戲擷取人形身體、骨架及 12 段動作，另以程式製作裝備。
+- [Poly Haven](https://polyhaven.com/license) 的材質、環境光和建築陳設採用 CC0 1.0，包含星界聖所的石板、木材、大理石、城門、箱桶、提燈和黃昏天空。各素材來源、用途與重新封裝方式見 [時之殘響說明](docs/ECHO.md)。
+- `public/echo/arsenal.mp3` 收錄以 OpenAI Sound 為本作生成的六組原創戰鬥音效，涵蓋揮劍、擋盾、受擊、交刃、落錘與時間波動。由 `scripts/pack_echo_sfx.py` 剪輯、調整音量並封裝。
+- v10.5 至 v10.9 沿用這些素材。盔甲、錘面、劍身銘紋、披風刺繡、鑄爐機械與熔印以程式製作。戰鬥聲音依動作、力度與位置即時混合。

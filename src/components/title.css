@@ -91,6 +91,16 @@
 .intro-start-btn span::after { left:auto; right:8% }
 .intro-start-btn:hover { transform: translateY(-2px); filter:brightness(1.12) }
 .intro-start-btn:active { transform: scale(.98) }
+.echo-entry {
+  display: flex; align-items: center; justify-content: center; gap: .85em;
+  text-decoration: none; color: #bbf7ff; border: 1px solid #72d8fb85;
+  background: linear-gradient(110deg,#163750c9,#122137c9); margin-top: .85em;
+  padding: .7em; font: 600 clamp(13px,1.12vw,18px) var(--font-ui, sans-serif); letter-spacing: .12em;
+}
+.echo-entry b { font-size: .76em; color: #ffdd98 }
+.echo-entry:hover { background: #215069 }
+.top-actions .echo-entry { font-size: 12px; letter-spacing: .04em; padding: 8px; margin: 0; white-space: nowrap }
+@media (max-height: 550px) { .title-menu .echo-entry { padding: .35em; margin-top: .45em } }
 .title-guide { margin: 1.8em auto 0; letter-spacing: .15em }
 .intro-overlay footer {
   position:absolute; bottom: max(3%,12px); left: 3%; right: 3%;

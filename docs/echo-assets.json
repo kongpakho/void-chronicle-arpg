@@ -1,0 +1,482 @@
+[
+  {
+    "path": "polyhaven/abandoned_church/abandoned_church_1k.hdr",
+    "bytes": 1730881,
+    "sha256": "a0f8d17f4117533c466e3c4a937cf9ea131c0337ac57be7070844959ba060965"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/brass_candleholders.bin",
+    "bytes": 1189088,
+    "sha256": "a2f406ea19e6e606ba6b618958cb496b2c18a41fa580409512afd6e644878d51"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/brass_candleholders_1k.gltf",
+    "bytes": 14865,
+    "sha256": "a1de928d1c7d2241f0727dbad2c9b52d49c3245e1f7dd0c45a9a6482bc5c9101"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_01_arm_1k.jpg",
+    "bytes": 908699,
+    "sha256": "32e6de735b85ae2e1e800dac0b25e31a89bb37adff28303929ca90c40357352d"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_01_diff_1k.jpg",
+    "bytes": 942661,
+    "sha256": "f6d8ae2f8d565cddcdab836bf4d7c6210abd7fbd1a6896381dc182a926e9e9a4"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_01_nor_gl_1k.jpg",
+    "bytes": 627197,
+    "sha256": "57639408a3f29aae15381f605210b89cef60d3e69b2577252abd23e0a44e6488"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_02_arm_1k.jpg",
+    "bytes": 753959,
+    "sha256": "dce7d69149c18c148b9fccc37708d498e8c087e838653ee8745e6d627c005d0b"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_02_diff_1k.jpg",
+    "bytes": 983525,
+    "sha256": "3a8a7b81af977141549ed032b6a2d0a919d0478f225f4dbcd39ddb640cac1203"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_02_nor_gl_1k.jpg",
+    "bytes": 672717,
+    "sha256": "fbf36bfcc4c75d54f4b3b3603682dda8efee299604b5c1daec25bdad7a032c8e"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_03_arm_1k.jpg",
+    "bytes": 866977,
+    "sha256": "943b1e42d92ac9ed67f24c8c49d55172829ca35fcb98f8289cf266bae854f7a0"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_03_diff_1k.jpg",
+    "bytes": 945596,
+    "sha256": "e30b198ae61e8620aec45faf9181dc19d3ef1b852a52170d9e9fc5d8151aee1a"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_03_nor_gl_1k.jpg",
+    "bytes": 773357,
+    "sha256": "6213bf43d69f3344091262608d90729e182bfc6c558fd7bd58fec2f3942c3f13"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_candles_arm_1k.jpg",
+    "bytes": 288769,
+    "sha256": "c2d4f750067b56cb0cef19b8899e9194e9fc59ebafb7c5e6ae86712baa9da78a"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_candles_diff_1k.jpg",
+    "bytes": 271273,
+    "sha256": "4a044a1c4b79173edd19dbd2b0c503f1d5a3cb9431801f89aaaf00c41b5a43bd"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_candles_nor_gl_1k.jpg",
+    "bytes": 175178,
+    "sha256": "4655772521d11f205be8101293be6d8ab07177c6eb00a745a2eb8f5760781e9d"
+  },
+  {
+    "path": "polyhaven/brass_candleholders/textures/brass_candleholders_flame_diff_1k.jpg",
+    "bytes": 88579,
+    "sha256": "72b1ef8a6ef2b37148cd9fceb9a239748a87b6866a833c9ae3ac98e1ca81f024"
+  },
+  {
+    "path": "polyhaven/brown_leather/brown_leather_albedo_2k.jpg",
+    "bytes": 2137518,
+    "sha256": "b0de2403a31efa31e501b0028c0bd8e504d5bd6318f4a5ce90c550c3067f96d8"
+  },
+  {
+    "path": "polyhaven/brown_leather/brown_leather_arm_2k.jpg",
+    "bytes": 1870765,
+    "sha256": "3c043ed2e4595e735c1cd013dacbcdfbaf8b2e5975b868d1dc188ecfe463f66d"
+  },
+  {
+    "path": "polyhaven/brown_leather/brown_leather_nor_gl_2k.jpg",
+    "bytes": 3030702,
+    "sha256": "3386277290af50b4d464dc9a9f195bbf8dd6f137b9ae0274552397d2f0135c98"
+  },
+  {
+    "path": "polyhaven/castle_zavelstein_cellar/castle_zavelstein_cellar_1k.hdr",
+    "bytes": 1713566,
+    "sha256": "4d4706e24dabb0b538f1706444b51418b3c563a2f33be60ea1e6385bd8e1e6fb"
+  },
+  {
+    "path": "polyhaven/church_bricks_03/church_bricks_03_arm_2k.jpg",
+    "bytes": 670416,
+    "sha256": "61d28ab3ae82d03a798edbec4e9dbef99a99e5ca7a2416785fc231bfee143772"
+  },
+  {
+    "path": "polyhaven/church_bricks_03/church_bricks_03_diff_2k.jpg",
+    "bytes": 2860738,
+    "sha256": "01e87cd30da53a330c83301b88c66227fb3813b538fc60a4f97660144d928ae9"
+  },
+  {
+    "path": "polyhaven/church_bricks_03/church_bricks_03_nor_gl_2k.jpg",
+    "bytes": 4092535,
+    "sha256": "0fbcd51239b3f3344012590481f1142f2ffe2816f0ae12f6ac31cf88a0394145"
+  },
+  {
+    "path": "polyhaven/cobblestone_floor_001/cobblestone_floor_001_arm_2k.jpg",
+    "bytes": 769599,
+    "sha256": "933b01765a5eb4851ce00eec7d657e005a89a0e5d45ab562cac999f36b16875a"
+  },
+  {
+    "path": "polyhaven/cobblestone_floor_001/cobblestone_floor_001_diff_2k.jpg",
+    "bytes": 2394580,
+    "sha256": "cb290db525b86cb9ce398fc42b5547ee79943b68fa2e35c9cf2c4ad3abd3f3bc"
+  },
+  {
+    "path": "polyhaven/cobblestone_floor_001/cobblestone_floor_001_nor_gl_2k.jpg",
+    "bytes": 3683849,
+    "sha256": "f4a33714608a5ebf0895084a3821d64619f3e565f8840716177cd5be9655f50b"
+  },
+  {
+    "path": "polyhaven/gothic_statue/gothic_statue.bin",
+    "bytes": 912484,
+    "sha256": "8608701ecff6b56e9fd9cddd130541f831ff8131a7758d54e7964af3d0152b9c"
+  },
+  {
+    "path": "polyhaven/gothic_statue/gothic_statue_1k.gltf",
+    "bytes": 2900,
+    "sha256": "eecbc67793a1e1efa1359d57fa497cb267fc7a4039823d3feecb6d0fcd2ad2db"
+  },
+  {
+    "path": "polyhaven/gothic_statue/textures/gothic_statue_arm_1k.jpg",
+    "bytes": 960949,
+    "sha256": "fbe7cec4c4745fb796c98a03209b6d664fca81b8b20d155e39509f85daa61fbb"
+  },
+  {
+    "path": "polyhaven/gothic_statue/textures/gothic_statue_diff_1k.jpg",
+    "bytes": 1037433,
+    "sha256": "7c74e5a4e5af689d5c7556bb8b0bd60c8cc6c0cac9d8445fbd9f153abd1eddf1"
+  },
+  {
+    "path": "polyhaven/gothic_statue/textures/gothic_statue_nor_gl_1k.jpg",
+    "bytes": 1064867,
+    "sha256": "f0d1de09cb49f38ea5de9fb3b0af80834837616188d0504f07ee0cfc39a1ca91"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/lantern_chandelier_01.bin",
+    "bytes": 264348,
+    "sha256": "2431ab40b0c336600ba58c3144b6cb257370245a5096938363aa4b796aaa5cee"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/lantern_chandelier_01_1k.gltf",
+    "bytes": 7774,
+    "sha256": "dc5480e03b82d12521fc46bdb73d4a0291641cfa0d4e4c0fe21f3a087bc69468"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/textures/lantern_chandelier_01_arm_1k.jpg",
+    "bytes": 307956,
+    "sha256": "759c5d302fb6b6443677d221b16010395f70018d0f5eb83913c4c9ebad5efb0e"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/textures/lantern_chandelier_01_diff_1k.jpg",
+    "bytes": 166693,
+    "sha256": "72b46da4e813c1e3ef27a9ddc4cc849a4c6de313ac2925b189c58a8813233313"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/textures/lantern_chandelier_01_glass_alpha_1k.jpg",
+    "bytes": 19893,
+    "sha256": "facc4b2c8b0530175cb669c3230ad42c001402d6125d7954aa6506a76f7a423f"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/textures/lantern_chandelier_01_glass_arm_1k.jpg",
+    "bytes": 23669,
+    "sha256": "0946fcf83e9839caaa91e978d851cebcdb080f5e58e41cb912a967efdda8eca2"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/textures/lantern_chandelier_01_glass_diff_1k.jpg",
+    "bytes": 22100,
+    "sha256": "b7f9a93f77db82980c2e5f5e5667e1e073118e881bd500e9e1a45e5de5551103"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/textures/lantern_chandelier_01_glass_nor_gl_1k.jpg",
+    "bytes": 504041,
+    "sha256": "b2b71d166f9f42ac916c3d3139652cd2bbb8158ba69003777ecb9ec326ecfdc7"
+  },
+  {
+    "path": "polyhaven/lantern_chandelier_01/textures/lantern_chandelier_01_nor_gl_1k.jpg",
+    "bytes": 163651,
+    "sha256": "c09551358d2f95467e3af5ec5b2cd9338f84a23980c1536157e9291e01c3d94d"
+  },
+  {
+    "path": "polyhaven/large_castle_door/large_castle_door.bin",
+    "bytes": 422436,
+    "sha256": "7db2eb9d2b81207a30c849ba5de0f2c25085add88e437bc69764ce792758ff76"
+  },
+  {
+    "path": "polyhaven/large_castle_door/large_castle_door_1k.gltf",
+    "bytes": 6111,
+    "sha256": "e43e0a7bf56cb4f37402a133ae8bed3a010120362ef1a52ff4e59b0d83b2d656"
+  },
+  {
+    "path": "polyhaven/large_castle_door/textures/large_castle_door_arm_1k.jpg",
+    "bytes": 1016111,
+    "sha256": "2b1e832840d7393ac8a4d058630f8a8378254ad56f6601da08f1135851861955"
+  },
+  {
+    "path": "polyhaven/large_castle_door/textures/large_castle_door_diff_1k.jpg",
+    "bytes": 803253,
+    "sha256": "06b9640df9702ceee23cfd042e858ca03b8c68818a691c55d4ea2a65258db97a"
+  },
+  {
+    "path": "polyhaven/large_castle_door/textures/large_castle_door_nor_gl_1k.jpg",
+    "bytes": 1023095,
+    "sha256": "297929524f3a2e6634543ec1c6f0278369d3649a2eba888fa3bf9caf72ab2af1"
+  },
+  {
+    "path": "polyhaven/large_iron_gate/large_iron_gate.bin",
+    "bytes": 971848,
+    "sha256": "973f9f7b7e968a5b22bcf07aac03312af5b74bac125750c887934ee30d986c8f"
+  },
+  {
+    "path": "polyhaven/large_iron_gate/large_iron_gate_1k.gltf",
+    "bytes": 7101,
+    "sha256": "fd46dd0fc634c0529656dca3d275e4eb81fbfbb5105228dc9d4e215b0b4bec77"
+  },
+  {
+    "path": "polyhaven/large_iron_gate/textures/large_iron_gate_arm_1k.jpg",
+    "bytes": 840287,
+    "sha256": "f528b46396e097324af2c14cc2f15b855b5f9b909bf6a8da9819f528e6ebde4a"
+  },
+  {
+    "path": "polyhaven/large_iron_gate/textures/large_iron_gate_diff_1k.jpg",
+    "bytes": 610309,
+    "sha256": "422b17616829c7a48805211fcca9699c0aec63dee40a8d851f5ba81fcf329575"
+  },
+  {
+    "path": "polyhaven/large_iron_gate/textures/large_iron_gate_nor_gl_1k.jpg",
+    "bytes": 698636,
+    "sha256": "c46a14086705f0d4bc2858c461aa8dfdd3bf7a09955c370591511612429d60fb"
+  },
+  {
+    "path": "polyhaven/marble_01/marble_01_arm_2k.jpg",
+    "bytes": 214100,
+    "sha256": "28a022c868faf8d893a23082c54494fdc3381db302b05bcbf7f310d353d7464a"
+  },
+  {
+    "path": "polyhaven/marble_01/marble_01_diff_2k.jpg",
+    "bytes": 1269188,
+    "sha256": "d403786171716f86718bdd67eba923d4fb6125c0636bacef0e6a21dd5d623a48"
+  },
+  {
+    "path": "polyhaven/marble_01/marble_01_nor_gl_2k.jpg",
+    "bytes": 409581,
+    "sha256": "d5e17ccb2913adbf28fcb781fddf0aa711259ddea6c1c918442f9a3589aa4660"
+  },
+  {
+    "path": "polyhaven/medieval_wood/medieval_wood_arm_2k.jpg",
+    "bytes": 733544,
+    "sha256": "73732e3f545e7a3f1daf25b741a1262ce7d69f9326a87addb87b7f578bbb1bf2"
+  },
+  {
+    "path": "polyhaven/medieval_wood/medieval_wood_diff_2k.jpg",
+    "bytes": 3034644,
+    "sha256": "90f32ac00dcd02df8fcad16ea80801a1c0014842eb077b5fe1b9496a1ae55413"
+  },
+  {
+    "path": "polyhaven/medieval_wood/medieval_wood_nor_gl_2k.jpg",
+    "bytes": 2928634,
+    "sha256": "499b784619a59b140155120a51e3b9ac24a88d8cc15fa186706b521f39f61a56"
+  },
+  {
+    "path": "polyhaven/metal_plate/metal_plate_arm_2k.jpg",
+    "bytes": 3926194,
+    "sha256": "3b944444e12815f96c6850b385ba0e8f2f805338d8ad9e750907474b494f1ebe"
+  },
+  {
+    "path": "polyhaven/metal_plate/metal_plate_diff_2k.jpg",
+    "bytes": 2670774,
+    "sha256": "864c9a653acd1f5034c9bbe7f955b18cc9687a81bbdfa805e7a2319939676910"
+  },
+  {
+    "path": "polyhaven/metal_plate/metal_plate_nor_gl_2k.jpg",
+    "bytes": 2516654,
+    "sha256": "146f8c00874a584bcc4a184643e72f160da2a7568d469198e02b26c9ff93cf43"
+  },
+  {
+    "path": "polyhaven/monastery_stone_floor/monastery_stone_floor_arm_2k.jpg",
+    "bytes": 2331525,
+    "sha256": "05b540e571d2c7250bce9763f7ea0b03120d726fdc6e48f1a16fd7f922a5f891"
+  },
+  {
+    "path": "polyhaven/monastery_stone_floor/monastery_stone_floor_diff_2k.jpg",
+    "bytes": 3021140,
+    "sha256": "aa12137fff1728bbbfe98b30480e33a34cba3b5c096575702c1d66939214e14a"
+  },
+  {
+    "path": "polyhaven/monastery_stone_floor/monastery_stone_floor_nor_gl_2k.jpg",
+    "bytes": 4248820,
+    "sha256": "8f3e131a9d6d9c3a95c872173393830f7c1de389cd60d4878b2211058d706d2c"
+  },
+  {
+    "path": "polyhaven/qwantani_dusk_2_puresky/qwantani_dusk_2_puresky_1k.hdr",
+    "bytes": 1166018,
+    "sha256": "56dc9cb681f2641c08377e20e83fa5e4865fd900bcce26a15a1883580139b5e2"
+  },
+  {
+    "path": "polyhaven/rock_boulder_cracked/rock_boulder_cracked_arm_2k.jpg",
+    "bytes": 2027858,
+    "sha256": "6bcc1431e4ebdfc188789b677d4da4659315baf67f4fcc41c89265f4956a4567"
+  },
+  {
+    "path": "polyhaven/rock_boulder_cracked/rock_boulder_cracked_diff_2k.jpg",
+    "bytes": 3962095,
+    "sha256": "d7010ebf5157dc707f4bb555c74f589e1b794a308c186f6de2271f3ad0ff0da4"
+  },
+  {
+    "path": "polyhaven/rock_boulder_cracked/rock_boulder_cracked_nor_gl_2k.jpg",
+    "bytes": 4144084,
+    "sha256": "03a9815ebb58cc9ab5a59ab333f1bc50fa2539571aa6868bfb30d76b21601b30"
+  },
+  {
+    "path": "polyhaven/rubble/rubble_arm_2k.jpg",
+    "bytes": 2784282,
+    "sha256": "213b1d95b185da163c281bd24d2f7965b0ebe9d06844c502230653ca7a981a93"
+  },
+  {
+    "path": "polyhaven/rubble/rubble_diff_2k.jpg",
+    "bytes": 3004880,
+    "sha256": "81a931b8cf6d448f030ea21cd2089dc492cd560ce0508e651c8d7c28dab23b91"
+  },
+  {
+    "path": "polyhaven/rubble/rubble_nor_gl_2k.jpg",
+    "bytes": 4259793,
+    "sha256": "21746eb946263d95c9909bccd8b87e87b5ae954f91be97425d76d55d66898201"
+  },
+  {
+    "path": "polyhaven/rusty_metal_02/rusty_metal_02_arm_2k.jpg",
+    "bytes": 705888,
+    "sha256": "500189e41e84d017937608171370b18e862d2c6d808c2b98963b8e23642b1cd4"
+  },
+  {
+    "path": "polyhaven/rusty_metal_02/rusty_metal_02_diff_2k.jpg",
+    "bytes": 1952454,
+    "sha256": "4c887dd400ed8a5964377c65e20654262307d6888443eae85feb80cc6e72287a"
+  },
+  {
+    "path": "polyhaven/rusty_metal_02/rusty_metal_02_nor_gl_2k.jpg",
+    "bytes": 1307478,
+    "sha256": "a7aa9c3e4b6859c723c8e9dc5b96d7ed6eed863271358a91641c727555da75ce"
+  },
+  {
+    "path": "polyhaven/velour_velvet/velour_velvet_arm_2k.jpg",
+    "bytes": 4679421,
+    "sha256": "13a25a85c9d082fc55cfb0db1a9a4a860d5db0c9fbdbffb9309810210d281016"
+  },
+  {
+    "path": "polyhaven/velour_velvet/velour_velvet_diff_2k.jpg",
+    "bytes": 3195339,
+    "sha256": "7c81a1577f50a023825d8d5e26ec7f8596e47534d8ff601aa0b074980833e875"
+  },
+  {
+    "path": "polyhaven/velour_velvet/velour_velvet_nor_gl_2k.jpg",
+    "bytes": 2656496,
+    "sha256": "20207c7b1e4328f8b8b635435d33d5adf23c44f045d1f711b4105999d1883745"
+  },
+  {
+    "path": "polyhaven/wine_barrel_01/textures/wine_barrel_01_arm_1k.jpg",
+    "bytes": 172531,
+    "sha256": "be658e1389dbe8669e847b8fc7df8affdce46d6582f01ac701555b6446a40b9d"
+  },
+  {
+    "path": "polyhaven/wine_barrel_01/textures/wine_barrel_01_diff_1k.jpg",
+    "bytes": 195980,
+    "sha256": "6bea25b4fadda0636b6b7e46e0cc15153eda21ef62c823d5ee2e06a5a7589214"
+  },
+  {
+    "path": "polyhaven/wine_barrel_01/textures/wine_barrel_01_nor_gl_1k.jpg",
+    "bytes": 163587,
+    "sha256": "86cdb0729b44d1687c75d895e6d0ef650f7580d70f3bcb52bce6fedc5fd79b6f"
+  },
+  {
+    "path": "polyhaven/wine_barrel_01/wine_barrel_01.bin",
+    "bytes": 385912,
+    "sha256": "d827c31afed824b923ea9168462c93ab3ad3a88c4a68b155bd35efb1a02cbf00"
+  },
+  {
+    "path": "polyhaven/wine_barrel_01/wine_barrel_01_1k.gltf",
+    "bytes": 6673,
+    "sha256": "503d3339677217c3241a3cdbc1c803ed1eb82d1a48f51436d1545ec5745ae8d8"
+  },
+  {
+    "path": "polyhaven/wooden_crate_01/textures/wooden_crate_01_arm_1k.jpg",
+    "bytes": 776699,
+    "sha256": "cd0b031c3924905e16ffd78ead062c2cc274148c4104d09635310097738b4679"
+  },
+  {
+    "path": "polyhaven/wooden_crate_01/textures/wooden_crate_01_diff_1k.jpg",
+    "bytes": 711292,
+    "sha256": "16653f4abaf4c1d9bca94bde3bd8c54d0ea9a5298d1648abcf57de1f7ecc34cc"
+  },
+  {
+    "path": "polyhaven/wooden_crate_01/textures/wooden_crate_01_nor_gl_1k.jpg",
+    "bytes": 594076,
+    "sha256": "f4ea44c7dc1686123d337039cb713d74e8a2dbc6d1bd2beeac276d06f5df3fab"
+  },
+  {
+    "path": "polyhaven/wooden_crate_01/wooden_crate_01.bin",
+    "bytes": 189408,
+    "sha256": "85f381f8035f7a6f2f3b848640894c6d3333b261946dd8a338c0fe19e0bea21e"
+  },
+  {
+    "path": "polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf",
+    "bytes": 5612,
+    "sha256": "fd9c6073acfc671e12b64666053f2805ae33aff5d3dbbcfe5c97c08c06644927"
+  },
+  {
+    "path": "polyhaven/wooden_lantern_01/textures/wooden_lantern_01_arm_1k.jpg",
+    "bytes": 842111,
+    "sha256": "6bbe63887f60d20445df75dcaef75653b86cb47fe9e139baab717de542cab429"
+  },
+  {
+    "path": "polyhaven/wooden_lantern_01/textures/wooden_lantern_01_diff_1k.jpg",
+    "bytes": 712250,
+    "sha256": "5a346e7e3335e9502eb4e25178d16ba29ae49786b75853d7bd36b386edf7a30d"
+  },
+  {
+    "path": "polyhaven/wooden_lantern_01/textures/wooden_lantern_01_glass_arm_1k.jpg",
+    "bytes": 561615,
+    "sha256": "2d549dde55d65c690872f148581d81b3468100e8a0eb22847f31273e47d8f1fb"
+  },
+  {
+    "path": "polyhaven/wooden_lantern_01/textures/wooden_lantern_01_glass_diff_1k.jpg",
+    "bytes": 410747,
+    "sha256": "1bfced8c9470ea01e73085439e8cee0c44c8ee8199b806a22cc4f2434ae2f151"
+  },
+  {
+    "path": "polyhaven/wooden_lantern_01/textures/wooden_lantern_01_glass_nor_gl_1k.jpg",
+    "bytes": 216436,
+    "sha256": "0aaab86f76172aeb7ccfa5f5c7f047f616726e6b3ce6636e162caf633f173c0a"
+  },
+  {
+    "path": "polyhaven/wooden_lantern_01/textures/wooden_lantern_01_nor_gl_1k.jpg",
+    "bytes": 747945,
+    "sha256": "06a7d3bb7342b5aa96d8c22d46883153df8948b59cab26e19f0e91ba82dba9ef"
+  },
+  {
+    "path": "polyhaven/wooden_lantern_01/wooden_lantern_01.bin",
+    "bytes": 268136,
+    "sha256": "65c6b1a776c66d4170dab3657f0809b1a8a88219507589d6c9aad70ffbe687a3"
+  },
+  {
+    "path": "polyhaven/wooden_lantern_01/wooden_lantern_01_1k.gltf",
+    "bytes": 9540,
+    "sha256": "2380275a5c90bf3442c426f3363e826e6b1ceff12a7e65f83b03cc8fac70a099"
+  },
+  {
+    "path": "quaternius/Universal Animation Library 2[Standard].zip",
+    "bytes": 18735003,
+    "sha256": "4008ea208a604773a2b2177d965f0f5d3195498b5bf838c3f5785d68e95f2a68"
+  },
+  {
+    "path": "quaternius/Universal Animation Library[Standard].zip",
+    "bytes": 15904933,
+    "sha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724"
+  },
+  {
+    "path": "quaternius/Universal Base Characters[Standard].zip",
+    "bytes": 128968391,
+    "sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40"
+  }
+]

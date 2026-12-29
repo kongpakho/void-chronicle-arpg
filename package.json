@@ -8,6 +8,9 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "test:echo": "node tests/engine/echo.mjs && node tests/engine/echo-paths.mjs && node tests/engine/echo-sigils.mjs && node tests/engine/echo-runs.mjs && node tests/engine/echo-motion.mjs && node tests/engine/echo-studio.mjs && node tests/engine/echo-field.mjs && node tests/engine/echo-town-models.mjs && node tests/engine/echo-progression.mjs && node tests/engine/echo-vault.mjs && node tests/engine/echo-adventure.mjs && node tests/engine/echo-impact.mjs && node tests/engine/echo-reactions.mjs && node tests/engine/echo-cloth.mjs && node tests/engine/echo-audio.mjs && node tests/engine/echo-balance.mjs && node tests/engine/echo-settings.mjs && pnpm run test:clash",
+    "test:clash": "node tests/engine/clash-combat.mjs && node tests/engine/clash-input.mjs && node tests/engine/clash-ai.mjs && node tests/engine/clash-balance.mjs && node tests/engine/clash-rig.mjs && node tests/engine/clash-fx.mjs && node tests/engine/clash-afterimage.mjs && pnpm run test:courts",
+    "test:courts": "node tests/engine/courts.mjs && node tests/engine/court-devices.mjs && node tests/engine/court-fx.mjs",
     "test:engine": "node tests/engine/smoke.mjs && node tests/engine/v5.mjs && node tests/engine/a6.mjs && node tests/engine/b7.mjs && node tests/engine/b8.mjs && node tests/engine/c9.mjs && node tests/engine/d10.mjs && node tests/engine/e11.mjs && node tests/engine/f12.mjs && node tests/engine/g13.mjs && node tests/engine/h14.mjs && node tests/engine/i15.mjs && node tests/engine/j16.mjs && node tests/engine/k17.mjs && node tests/engine/l18.mjs && node tests/engine/m19.mjs && node tests/engine/n20.mjs && node tests/engine/eclipse.mjs && node tests/engine/expedition.mjs && node tests/engine/editor-types.mjs && node tests/engine/classic2d.mjs"
   },
   "dependencies": {
