@@ -1,5 +1,65 @@
 # 交接文件（給接手的 AI / 開發者）
 
+## 2026-12-29　v10.9 GitHub 存檔點
+
+目前可試玩版本為 [`6fc4bfc`](https://github.com/kongpakho/void-chronicle-arpg/commit/6fc4bfced6e87c78a056458e3ab777473162c31c)，包含從 v9.1 基準 `2d06145` 接續的整套 v10.0 至 v10.9、破勢試煉與擴建戰場。交接文件及戰場手冊在後續的文件提交。接手請先核對 `git status --short --branch` 與 `git log -2 --oneline`。
+
+- **分支**　[`codex/void-chronicle-3d`](https://github.com/kongpakho/void-chronicle-arpg/tree/codex/void-chronicle-3d) 對應既有 [PR #1](https://github.com/kongpakho/void-chronicle-arpg/pull/1)，目標為 `master`。本次僅保存至開發分支，未合併或部署 GitHub Pages。
+- **重現試玩**　使用 Node.js 24、pnpm 11。首次取回專案先執行 `pnpm install --frozen-lockfile`，再執行 `pnpm run build` 和 `pnpm run preview --host 127.0.0.1 --port 5202 --strictPort`。進入 [星界聖所](http://127.0.0.1:5202/?v=10) 按 M，或直接進入 [破勢試煉](http://127.0.0.1:5202/?v=10&mode=clash)。遊戲只需已封裝的 `public/echo/`，不依賴本機原始素材庫。
+- **存檔**　遠征讀寫 `void-chronicle:echo:v10`，格式版本 1。試煉選招只在該局生效，不會改動遠征存檔。保留舊版入口與各自的存檔。瀏覽器進度跟隨來源，切換主機或連接埠前可在聖所匯出備份。
+- **驗證**　已從 Git 暫存區單獨匯出遊戲檔案，沿用本機安裝的依賴。建置、`pnpm run test:echo`（27 組）、`pnpm run test:engine`（21 組）及 `node tests/engine/echo-adventure.mjs --extended`（192 趟）皆通過。Vite 仍提示部分分塊超過 500 kB。瀏覽器已通過試煉三戰，驗證遠征外圈、觸控模擬及跨模式回到遠征。
+- **下一步**　先保留此版本。下輪可優先比較普通遠征與試煉的首分鐘操作、命中回饋和重玩意願，再決定哪些招式移植到遠征。實體手機長時間幀率、不同裝置音效及真人對新戰鬥節奏的評價尚待驗證。
+
+## 破勢試煉與戰場擴建
+
+新招式、鐵衛撞柱和鑄王熔甲只在試煉。擴大場地、掩體、傳送盤、噴口與小地圖已同步遠征戰鬥房。原本戰場約 136 平方公尺，扣除斜角和實柱後，禮拜堂、鐘樓、熔爐分別約 351、356、416 平方公尺。舊三關速玩、練習、謎題及舊版保留原尺寸。
+
+以下相對於 `src/three/echo/`。
+
+- `journey.ts:134` 聖所入口，`play.ts:29` 獨立建立試煉。`clash.ts:15` 三戰、硬直、破勢和本房重試，`swordplay.ts:41` 按下、放開、連段和取消，`duelWindow.ts:6` 對招，`clashAI.ts:190` 尋路與衝鋒。改手感要一起檢查實際骨架、`clashCut.ts`、`clashAfterimage.ts`、`clashLens.ts`、`audio.ts` 和輸入回歸。
+- `courts.ts:12` 場地資料，`:67` 位移碰撞。`combat.ts:111` 套用場地，`:626` 傳送，`:646` 噴口。`adventure.ts:41` 遠征陣型與箱桶。`world.ts:148`、`stage.ts:75` 切換地面與遠景，`courtView.ts:198`、`courtHUD.ts:124` 顯示地形及小地圖。改邊界後應複測射線、舊房切換、失敗重試與殘響位移。
+- 取回專案後，用瀏覽器開啟 [戰場手冊](outputs/clash/fieldbook.html) 可切換改動前後的實機畫面。GitHub 上可直接讀取 [驗證紀錄](outputs/clash/QA.md)、[固定輸入比較](outputs/clash/balance.txt) 與 [操作說明](docs/ECHO.md)。舊試玩輸出、原始素材和個人設定保留在本機。
+
+## 先前紀錄　2026-12-29　v10.9 時之殘響
+
+已完成 v10.5 至 v10.9 的角色、戰鬥回饋、場景、鑄王演出、戰鬥介面及畫質調節。[玩法](docs/ECHO.md) 與上述存檔點已涵蓋後續變更。當時的本機對照及測試證據在 `outputs/v10.9/compare.html`、`outputs/v10.9/QA.md`。
+
+以下相對於 `src/three/echo/`。
+
+- `play.ts:180` 接收戰鬥事件，`:203` 管理主迴圈，`:236` 在聖所介面出現前先繪製第一幀。`combat.ts:593` 保留 60 Hz 和 240 格記憶，`:258` 設定轉階熔印，`:621` 跟隨敵方時鐘爆發。遠征資料仍用 `vault.ts` 原格式。
+- `mantle.ts:49` 披風和 `:201` 羽飾，`reactions.ts:26` 受力與倒地，`studioOutfit.ts:7` 模型試裝。`impact.ts:18` 產生接觸資料，`:41` 計算命中停頓。`battleMix.ts:26` 沿用 arsenal.mp3 混音，`world.ts:122` 同步角色、劍軌、鏡頭與特效。
+- `direction.ts:14` 控制登場、慢動作與結尾，`forgeShot.ts:63` 控制鏡頭與預警。`battleReadout.ts:7` 處理核心狀態，`:17` 標記分身，`:36` 處理傷害浮字。`play.ts:34` 套用設定，`preferences.ts:15` 讀取獨立偏好。畫質由 `pacing.ts` 與 `stage.ts` 共管。
+- 已通過建置、17 組 v10、21 組舊版、192 趟延伸遠征以及 1,218 組固定輸入測試。在瀏覽器走完三關速玩、常層五房、跨次載入及領獎，重測直橫觸控、兩種擊倒和 240 個鏡頭案例。隔離測試的 5204、5209 已關閉。
+- 待驗證實機手機持續效能、不同音訊裝置的混音與真人平衡。Vite 仍有大分塊提示。首幀初始化已併入載入階段，若要縮短約 2.4 秒的本機啟動時間，先量測著色器與貼圖上傳。
+
+## 先前紀錄　2026-12-29　v10.4 時之殘響
+
+已接完原路線圖的 v10.0 至 v10.4。操作見 [玩家說明](docs/ECHO.md)，當時的驗收紀錄保存在本機 `outputs/v10-final/QA.md`。
+
+### 入口與進度
+
+- `src/main.jsx:1` 分流。`?v=10` 現在由星界聖所出發，`?v=10&mode=trial` 保留三關速玩，`?v=10&mode=practice` 保留鑄王練習，`?v=10&view=models&model=twin` 進模型檢視。根網址仍走 v9。可用 `pnpm dev` 啟動開發版，或在 `pnpm run build` 後執行 `pnpm exec vite preview --host 127.0.0.1 --strictPort --port 5202` 重開本機預覽。
+- 以下檔案位於 `src/three/echo/`。`play.ts:15` 管理共用迴圈，`journey.ts:42` 和 `journey.ts:188` 切換聖所、決策與戰鬥。`town.ts:29` 處理走動和互動，`sanctuary.ts:167` 組裝主城，`emberDoor.ts:104` 在通關後開啟燼星門。
+- `adventure.ts:30` 開局、`:40` 佈陣、`:88` 結算房間、`:178` 暫停回城、`:203` 驗證遠征。`combat.ts:570` 每秒步進 60 次，`field.ts:14` 處理物件和機關，`fieldView.ts:196` 與 `deepView.ts:78` 建立分岔場景及深層變化。決策畫面於 `journeyUI.ts:169`。
+- `progression.ts:89` 計算永久加成，`facilities.ts:105` 負責四個設施。`vault.ts:15` 將人物和一次遠征合併寫入 `void-chronicle:echo:v10`，`archive.ts:22` 提供備份。存檔限定目前來源。房間內中斷時從入口繼續，清場搜索中按「存檔回城」則會保留該房進度。角色整備與委託領獎在結算後開放。
+
+### 驗收與待辦
+
+- `pnpm run test:echo` 11 組、`node tests/engine/echo-adventure.mjs --extended` 192 局、`pnpm run test:engine` 21 組及 `pnpm run build` 通過。`tests/engine/f12.mjs` 隔離舊版音高隨機取樣和場地神龕造成的測量偏差，保留既有 ±15% 門檻，獨立連跑六次一致。
+- 正式版在本機瀏覽器分別走通「常層、事件、機關」與「深層、迴廊、精英」，另驗證存讀檔、換裝、三種結算、觸控和舊入口。驗收專用 5204 已停止。5202 保留供本機遊玩。
+- 尚待實體手機效能及長時間遊玩平衡驗證。Vite 有大分塊提醒。v11 多世界留待後續規劃。
+
+## 先前紀錄　2026-12-29　v10.2 本機試玩
+
+在 `codex/void-chronicle-3d` 的 v10.1 工作檔上接續開發。當時的試玩入口為 `?v=10`，採用單局狀態，與 v9 的存檔和跨分頁鎖分開。目前的入口見 [試玩說明](docs/ECHO.md)。下方 v9 分支及線上版本資訊為當時紀錄。
+
+- `src/three/echo/combat.ts` 和 `sigils.ts` 處理三派、四秒重演、星印和抽選。1 劍聖、2 殘響、3 時空，E 重演，F 發動一次流派技。前兩戰後各選一枚，R 每局一次重抽。戰間可換派，已取得的星印繼續生效。
+- `hud.ts`、`sigilBook.ts`、`controls.ts` 與 `play.ts` 負責顯示、圖鑑、鍵鼠及多指操作。`world.ts`、`stage.ts`、`knight.ts` 和 `bladeTrail.ts` 重用三具獨立骨架與劍軌，`effects.ts`、`pathMarks.ts` 及 `audio.ts` 處理招式回饋。`?v=10&view=models&model=twin` 可同場比較三個模型。
+- 接續時可從 `src/three/echo/sigils.ts:78` 的抽選、`combat.ts:414` 的流派技、`combat.ts:456` 的重演、`combat.ts:534` 的時間步進及 `world.ts:111` 的實戰繪製開始。暫停和圖鑑入口見 `hud.ts:107`、`sigilBook.ts:21`。
+- Node 24 執行 `pnpm run test:echo`、`pnpm run test:engine` 和 `pnpm run build` 均通過。正式版本機三關已通關，當時的畫面與驗收紀錄在本機 `outputs/v10.2-playtest/QA.md`。手機當時只驗證瀏覽器模擬。戰鬥數值仍供試玩，原路線圖下一階段是 v10.3 地城探索與事件。
+
+## 先前的 v9 紀錄
+
 > 最後更新：2026-12-15　｜　最新進度：**v9.0 立體星界與裂隙遠征**（Three.js 3D 聖所與戰場、J 三段連擊／K 精準格擋與反擊、四重深境「裂隙遠征」、引擎拆成 `systems/core/` 33 個模組；可切回經典 2D）；v8.0 星蝕突圍（90 秒三波試煉、手繪場景與標題）。v9 已試玩檢查，發現 5 個待修問題，見第 6 節。
 > ⚠️ v8／v9 在分支 `codex/void-chronicle-3d`，已推送並開成 PR #1（https://github.com/kongpakho/void-chronicle-arpg/pull/1），**尚未併入 master**；線上 GitHub Pages 仍是 v7.4，合併後才會部署 3D 版。
 > 先讀這份，再依需要讀 `docs/` 裡的設計文件（3D 架構看 `docs/VOYAGER.md`）。
