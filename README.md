@@ -1,6 +1,14 @@
 # VOID CHRONICLE // 遺跡戰線
 
-**時之殘響 v11.18 本機試玩版**　啟動後選「V.11.18 星界聖所」或加上 `?v=11`，按 **B** 開啟行者手冊。見[開發順序、玩法與存檔轉移](docs/V11.md)。[v10.9](docs/ECHO.md) 仍可透過 `?v=10` 進入，兩版使用獨立存檔。
+[A2 十輪改動、複核結果與待修清單](docs/A2-REVIEW.md) · 已保存試玩版本，迴響顯示與判定錯位仍待修復。
+
+**A2 第四聲鐘響**　[30 秒演武](http://127.0.0.1:5175/a2.html) · [挑戰守鐘者](http://127.0.0.1:5175/a2.html?mode=play) · [特效工坊](http://127.0.0.1:5175/a2.html?mode=studio) · [雨夜空景](http://127.0.0.1:5175/a2.html?mode=empty)。[操作、實機展示與驗收紀錄](docs/A2.md)。此獨立試玩場不讀寫遠征進度。
+
+[普攻動作室](http://127.0.0.1:5175/tests/vfx/strikes.html)可切換 OpenGame 與原版、旋轉視角、慢放和逐格檢查五種武器的普攻與收招。它使用破勢模式的招式時間，原地展示角色動作，不含實戰位移及命中停頓。[新環境準備 OpenGame 動作](docs/OPENGAME.md)。
+
+**時之殘響 v11.22 本機試玩版**　啟動後選「V.11.22 星界聖所」或加上 `?v=11`，按 **B** 開啟行者手冊。見[開發順序、玩法與存檔轉移](docs/V11.md)。[v10.9](docs/ECHO.md) 仍可透過 `?v=10` 進入，兩版使用獨立存檔。
+
+Vite 開發模式可開啟 [109 款特效庫](http://127.0.0.1:5175/tests/vfx/library.html)、[36 個世界特效場景](http://127.0.0.1:5175/tests/vfx/world.html)或[五武器 25 招圖鑑](http://127.0.0.1:5175/tests/vfx/index.html)。遊戲會依據裝備及戰場事件使用其中 33 款特效。[特效來源和授權](vendor/00gamedevs/README.md)
 
 [試玩巨劍對槍兵](http://127.0.0.1:5175/?v=11&mode=practice&boss=6&weapon=greatsword)　按住 **Shift + WASD** 慢走，放開 **Shift** 跑步。按 **J** 揮劍、**C** 擊飛槍兵。等「可擊飛」亮起，再蓄滿 **L** 放開。練習不影響存檔。[實戰短片](outputs/v11.18/motion.mp4) · [真人動捕與布娃娃物理](docs/PERFORMANCE.md) · [移動、受擊與起身指南](docs/KINETICS.md)
 

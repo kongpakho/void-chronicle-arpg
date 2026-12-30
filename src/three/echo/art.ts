@@ -17,6 +17,7 @@ const models=['knight','gothic_statue','large_iron_gate','lantern_chandelier_01'
 const townModels=['large_castle_door','wooden_crate_01','wine_barrel_01','wooden_lantern_01'] as const
 type Model=typeof models[number]|typeof townModels[number]
 export class Art {
+  strikes?:import('./openGameCuts').StrikePack
   mocap?:MocapData
   rapier?:Rapier
   textures={} as Record<Kit,Surface>

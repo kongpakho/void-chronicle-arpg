@@ -1,5 +1,5 @@
 import {HZ,STEP,dist,face,impactSeconds,type Duel,type Input,type Point} from './combat.ts'
-import {blocked,originalBounds,rayLimit,travel} from './courts.ts'
+import {originalBounds,rayLimit,travel} from './courts.ts'
 import {weapons,type WeaponId} from './weapons.ts'
 
 // All cast times use the simulation clock. The renderer reads this state,
@@ -97,17 +97,8 @@ function moveSpear(g:Duel,e:WeaponCast){
 function strike(g:Duel,e:WeaponCast,hit:number){
   const spec=weapons[e.id],center=e.targets[hit]
   const straight=e.id==='sword'||e.id==='spear'
-  const length=straight?dist(e.origin,center):0
-  for(const foe of g.enemies){
-    if(!foe.hp||blocked(g.court,e.origin,foe))continue
-    if(straight){
-      const dx=foe.x-e.origin.x,dz=foe.z-e.origin.z
-      const forward=dx*Math.sin(e.yaw)+dz*Math.cos(e.yaw)
-      const side=dx*Math.cos(e.yaw)-dz*Math.sin(e.yaw)
-      if(forward<0||forward>length+foe.radius||Math.abs(side)>spec.skillRadius+foe.radius)continue
-    }else if(dist(center,foe)>spec.skillRadius+foe.radius||blocked(g.court,center,foe))continue
-    g.weaponStrike(foe,spec.skillDamage*(1+g.power),straight?e.yaw:face(center,foe))
-  }
+  g.skillPulse({key:'C',origin:e.origin,target:center,yaw:e.yaw,shape:straight?'line':'circle',
+    radius:spec.skillRadius,reach:spec.skillReach,power:spec.skillDamage*(1+g.power),first:hit===0})
 }
 
 // True consumes the control frame. On all other frames the caller runs its

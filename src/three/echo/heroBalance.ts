@@ -58,7 +58,7 @@ function plantedLeg(avatar:T.Object3D,side:string){
   return {sample,drop,solve}
 }
 
-export function strikeBalance(avatar:T.Object3D,strike?:MocapClip){
+export function strikeBalance(avatar:T.Object3D,strike?:MocapClip,openGame=false){
   const capture=strike&&strikeCapture(avatar,strike)
   const pelvis=avatar.getObjectByName('pelvis')!
   const left=plantedLeg(avatar,'l'),right=plantedLeg(avatar,'r')
@@ -90,7 +90,9 @@ export function strikeBalance(avatar:T.Object3D,strike?:MocapClip){
     const draw=hold?held:release?held*(1-smoothstep(wind,.08,1)):
       peak(wind,.43)*Math.min(1,before*HZ/8)
     const step=hold?0:peak(tail,.27),recover=hold?0:peak((tail-.4)/.6,.55)
-    const layer=capture?.sample(f,wind,tail,(tail>0?f.duration-after:before)*HZ)?capture:undefined
+    // Only one capture may drive the spine. Retain CMU for charged sweeps.
+    const imported=openGame&&f.weapon&&(!f.art||f.art==='quick')
+    const layer=!imported&&capture?.sample(f,wind,tail,(tail>0?f.duration-after:before)*HZ)?capture:undefined
     if(!draw&&!step&&!recover&&!layer)return
     const scale=mass[f.weapon??'sword']*(hold||release?1.13:1)*
       (tail>0?Math.min(1,(f.duration-after)*HZ/12):1)

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>第四聲鐘響 · 時之殘響</title><link rel="stylesheet" href="./a2/style.css"></head>
+<body>
+<main></main>
+<div id="loader"><span>Ⅳ</span>第四聲鐘響<small>鐘樓載入中</small></div>
+<nav><b>Ⅳ</b><button data-mode="demo">演武</button><button data-mode="play">挑戰</button><button data-mode="studio">特效工坊</button><button data-mode="empty">空景</button></nav>
+<div id="options"><button id="audio">音效</button><button id="quality">細緻</button><button id="pause">暫停</button><button id="reset">重來</button></div>
+<header><small>THE FOURTH BELL</small><strong>守 鐘 者</strong><div class="bar"><i></i></div><div class="bar posture"><i></i></div></header>
+<aside hidden><small>FX　/　STUDY</small><h2>迴響特效工坊</h2>
+<label>片段<select id="clip"><option value="0">裂空斬</option><option value="1">四秒夾擊</option><option value="2">守鐘者揮槌</option><option value="3">終極技</option></select></label>
+<label>速度<select id="rate"><option>1</option><option>0.5</option><option>0.25</option><option>0.1</option></select></label>
+<label>本體<input id="gold" type="color" value="#ffb054"></label><label>殘響<input id="cyan" type="color" value="#62ffed"></label>
+<label>劍光<input id="trail" type="range" min="0" max="2" step=".05" value="1"></label>
+<label>火星<input id="sparks" type="range" min="0" max="2" step=".1" value="1"></label>
+<label>衝擊環<input id="rings" type="checkbox" checked></label>
+<label>減少動態<input id="reduce" type="checkbox"></label>
+<button id="defaults">還原參數</button><button id="save">匯出設定</button></aside>
+<div id="cue"></div><div id="message"></div>
+<footer><div id="life">行者 <span></span><div class="bar"><i></i></div></div><div id="keys"></div>
+<div id="timeline"><button id="prev">−</button><input aria-label="時間軸" id="seek" type="range" value="0" min="0" max="1799"><button id="next">+</button><output></output></div>
+<div id="tips"></div></footer>
+<script type="module" src="./a2/main.js"></script></body></html>

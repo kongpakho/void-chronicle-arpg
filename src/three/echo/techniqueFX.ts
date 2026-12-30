@@ -3,6 +3,7 @@ import type {Duel} from './combat.ts'
 import type {TechniqueCast} from './techniqueCast.ts'
 import {gold,pose,techniqueShapes,type Pose} from './techniqueShapes.ts'
 import {techniqueMoves} from './techniqueMoves.ts'
+import {techniqueAccents} from './techniqueAccents.ts'
 import {techniqueUltimates} from './techniqueUltimates.ts'
 
 const {sin,cos}=Math
@@ -72,6 +73,7 @@ export function techniqueFX(scene:T.Scene,halo:T.Texture){
     footprint(p)
     if(e.ultimate)techniqueUltimates[e.id](p)
     else techniqueMoves[e.id][e.slot](p)
+    techniqueAccents(p)
     rankMark(p)
     layer.finish()
   }

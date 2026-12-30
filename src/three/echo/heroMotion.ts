@@ -58,12 +58,12 @@ export function invocationPose(){
   }
 }
 
-export function heroMotion(avatar:T.Object3D,strike?:MocapClip){
+export function heroMotion(avatar:T.Object3D,strike?:MocapClip,openGame=false){
   const joint=(name:string)=>avatar.getObjectByName(name)!
   const ribs=joint('spine_02'),chest=joint('spine_03'),neck=joint('neck_01')
   const lead=joint('upperarm_l'),elbow=joint('lowerarm_l'),rear=joint('upperarm_r')
   const thigh=joint('thigh_r'),knee=joint('calf_r'),ankle=joint('foot_r'),toe=joint('ball_l')
-  const balance=strikeBalance(avatar,strike)
+  const balance=strikeBalance(avatar,strike,openGame)
   const joints=[ribs,chest,neck,lead,elbow,rear,thigh,knee,ankle,
     joint('pelvis'),joint('thigh_l'),joint('calf_l'),joint('foot_l'),
     ...(strike?[joint('spine_01'),joint('clavicle_l'),joint('clavicle_r')]:[])].map(b=>({b,q:new T.Quaternion()}))

@@ -8,6 +8,7 @@ export default defineConfig({
   server: { watch: { ignored: ['**/.codex/**', '**/.agents/**', '**/.playwright-mcp/**', '**/outputs/**'] } },
   build: {
     rollupOptions: {
+      input: { main: 'index.html', fourthBell: 'a2.html' },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/pixi.js')) return 'vendor-pixi'

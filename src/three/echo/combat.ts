@@ -1,11 +1,12 @@
 // Deterministic 60 Hz combat. Poses and the exact impact frame share one clock.
+import {connects,replayScale,shiftPulse,type Pulse} from './echoSkill.ts'
 import {draft,isStyle,sigil,SYNC_TICKS,type EchoStyle} from './sigils.ts'
 import type {Field} from './field.ts'
 import {displacement,impactAt,lastPulse,swordForce,type Impact} from './impact.ts'
 import {Locomotion} from './locomotion.ts'
 import {advanceImpulse,clearImpulse,hitImpulse} from './impulse.ts'
 import {fallen,stepTumble,tumbleHit,type Tumble} from './tumble.ts'
-import {blocked,confine,courts,originalBounds,rayLimit,route,travel} from './courts.ts'
+import {blocked,confine,courts,originalBounds,rayLimit,route,travel,slideContact} from './courts.ts'
 import {arts,contactTick,castTicks,pulseTick,type Astral} from './astral.ts'
 import {isWeapon,weapons,type WeaponId} from './weapons.ts'
 import {advanceWeaponArt,interruptWeaponArt,resetWeaponArt,thrusting,weaponArtState,type WeaponArt} from './weaponArt.ts'
@@ -32,6 +33,7 @@ export type BladeArt='quick'|'charge'|'smash'|'rush'|'verdict'
 export const emptyInput = (): Input => ({x:0,z:0,attack:false,dash:false,parry:false,echo:false,swap:false})
 export type Pose = 'idle' | 'run' | 'roll' | 'guard' | 'swing' | 'strike' | 'cast' | 'stagger'
 export type Frame = Point & {
+  pulse?:Pulse
   invocation?:EchoStyle
   weapon?:WeaponId;weaponSkill?:WeaponId
   technique?:number;chained?:boolean
@@ -53,7 +55,7 @@ const foes = {
 }
 export type Spell = 'arc' | 'line' | 'circle' | 'arrow'
 export type Warning = Point & {yaw:number; type:Spell; radius:number; reach:number; time:number; full:number}
-type Strike = Point & {ghost:boolean; tick:number; bearing:number|null}
+type Strike = Point & {skill?:Pulse['key'];ghost:boolean; tick:number; bearing:number|null}
 export function enemy(kind:Species,x:number,z:number,delay=.6) {
   const info = foes[kind]
   return {...frame(x,z), ...info, kind, max:info.hp, cooldown:delay, stun:0, flash:0, dead:0,
@@ -80,8 +82,10 @@ export type Cue = 'blade'|'blue'|'block'|'damage'|'counter'|'hit'|'drop'|'shatte
   |'cleave'|'riposte'|'twin'|'slow'|'rewind'|'detonate'|'shelter'|'rebirth'
   |'break'|'chest'|'solved'|'potion'|'arrival'
   |'rupture'|'evade'|'wall'|'charged'|'windup'|'intercept'|'flashcut'
-  |'weaponCut'|'bolt'|'land'
+  |'weaponCut'|'bolt'|'land'|'echoSkill'
 export type Event = Point & Partial<Impact> & {
+  skillKey?:Pulse['key'];skillShape?:Pulse['shape']
+  trace?:{type:Spell;reach:number}
   invocation?:EchoStyle
   weapon?:WeaponId
   kind:Cue; angle:number; value:number; origin?:Point; partner?:Point; foe?:Species; brokeArmor?:boolean
@@ -188,6 +192,9 @@ export class Duel {
       // Do not run in place or bank momentum against a column.
       pose(h,'idle');this.locomotion.reset()
     }else if(Math.floor(h.age*5)!==Math.floor((h.age-STEP)*5))this.emit('splash',h)
+  }
+  previewConnects(f:Frame,m:Enemy,reach=this.reach){
+    return !!(f.hit&&this.connects(f,m,reach)||f.pulse&&connects(this,f.pulse,m))
   }
   connects(f:Frame,m:Enemy,reach=this.reach){
     return hitsSlash(f,m,reach)&&!blocked(this.court,f,m)
@@ -347,12 +354,38 @@ export class Duel {
   }
   heal(points:number){this.health=Math.min(hpMax,this.health+points)}
   emit(kind:Cue,p:Point,angle=0,value=0,foe?:Species){
-    this.events.push({kind,x:p.x,z:p.z,angle,value,foe})
+    const event:Event={kind,x:p.x,z:p.z,angle,value,foe}
+    // The warning is removed on contact. Retain its actual clipped length
+    // for the visual trace, never the mutable AI timer.
+    if(kind==='cast'&&'type' in p&&'reach' in p){
+      const warning=p as Warning
+      event.trace={type:warning.type,reach:warning.reach}
+    }
+    this.events.push(event)
   }
   protected attackDamage(_m:Enemy,points:number){return points}
-  weaponStrike(m:Enemy,points:number,yaw:number){
-    this.wound(m,this.attackDamage(m,points),yaw,impactAt(m,yaw,.88,this.hero))
+  private recordedPulse?:Pulse
+  skillPulse(p:Pulse,onHit?:(m:Enemy,samePhase:boolean)=>void){
+    // V only records its opening mark. Later pulses belong to the caster.
+    if(p.key!=='V'||p.first)this.recordedPulse=shiftPulse(p,0,0)
+    this.resolvePulse(p,this.hero,false,onHit)
   }
+  private resolvePulse(p:Pulse,f:Frame,ghost:boolean,onHit?:(m:Enemy,samePhase:boolean)=>void){
+    const round=p.shape==='circle'||p.shape==='target'
+    const center=round?p.target:p.origin
+    if(ghost)this.events.push({kind:'echoSkill',skillKey:p.key,skillShape:p.shape,ghost:true,angle:p.yaw,
+      x:p.target.x,z:p.target.z,origin:p.origin,value:p.radius})
+    const power=p.power*(ghost?replayScale[p.key]:1)
+    for(const m of this.enemies){
+      if(!connects(this,p,m))continue
+      const yaw=p.key==='C'&&!round?p.yaw:face(center,m)
+      const phase=m.phase,hp=m.hp,sync=this.syncs
+      this.strike(m,{...f,...p.origin,yaw},ghost,power,ghost?.55:.88,p.key)
+      if(this.syncs!==sync&&phase===m.phase)this.skillPressure(m,yaw)
+      if(m.hp<hp)onHit?.(m,phase===m.phase)
+    }
+  }
+  protected skillPressure(_m:Enemy,_yaw:number){}
   techniqueStun(m:Enemy){
     if(this.eclipse||m.kind==='astron')return
     m.warning=null;m.stun=Math.max(m.stun,.45)
@@ -410,7 +443,7 @@ export class Duel {
       hitImpulse(this,m,yaw,hit)
     }else if(!this.clash)this.move(m,yaw,displacement(m,hit))
   }
-  protected strike(m:Enemy,f:Frame,ghost:boolean,damage:number,force:number){
+  protected strike(m:Enemy,f:Frame,ghost:boolean,damage:number,force:number,skill?:Pulse['key']){
     // Pair impacts per target, never casts. A miss or a hit on a different
     // enemy cannot consume this mark. A consumed strike cannot chain again.
     const previous=m.lastSlash
@@ -418,7 +451,9 @@ export class Duel {
       this.stepNumber-previous.tick<=this.syncTicks ? previous : null
     // A replay can overlap an enemy's exact center. There is no flank in that case.
     const bearing=dist(m,f)>.001?face(m,f):null
-    m.lastSlash=paired ? null : {x:f.x,z:f.z,ghost,bearing,tick:this.stepNumber}
+    m.lastSlash=paired ? null : {x:f.x,z:f.z,ghost,bearing,tick:this.stepNumber,skill}
+    // A V afterimage marks the enemy without causing damage or hit stop.
+    if(ghost&&skill==='V'&&!paired)return
     // Count the approach at each impact. An enemy may move between the two.
     const pincer=paired && bearing!==null && paired.bearing!==null &&
       Math.cos(bearing-paired.bearing)<=-.5+1e-10
@@ -426,12 +461,13 @@ export class Duel {
     const frontal=bearing!==null && Math.cos(bearing-m.yaw)>.1
     const exposed=m.kind==='astron'&&m.phase>1&&m.stun>0&&(!this.clash||!this.brand)
     const sundering=f.combo===2&&this.active.has(sigil.sundering)
-    const blocked=shield&&frontal&&!ghost&&!pincer&&!sundering
-    const impact=impactAt(m,f.yaw,blocked?.16:force,f,ghost,blocked)
+    const blocked=!skill&&shield&&frontal&&!ghost&&!pincer&&!sundering
+    const impact=skill==='R'?impactAt(m,f.yaw,Math.min(.92,.18+damage/105),undefined,ghost):
+      impactAt(m,f.yaw,blocked?.16:force,f,ghost,blocked)
     if(blocked){
       this.events.push({kind:'block',x:m.x,z:m.z,angle:m.yaw,value:0,foe:m.kind,...impact})
       damage*=.2
-    }else{
+    }else if(!skill){
       if(shield&&(!this.clash||sundering&&!ghost)){
         m.stun=1.65
         m.warning=null
@@ -465,7 +501,7 @@ export class Duel {
       damage=finish?m.hp:this.attackDamage(m,damage+(pincer?32:16)+this.syncBonus+(this.active.has(sigil.chord)?22:0))
       this.events.push({
         kind:finish?'execute':pincer?'pincer':'sync', x:m.x,z:m.z,foe:m.kind,
-        angle:f.yaw,value:Math.min(m.hp,Math.round(damage)),brokeArmor,...impact,
+        angle:f.yaw,value:Math.min(m.hp,Math.round(damage)),brokeArmor,skillKey:skill??paired.skill,...impact,
         origin:{x:f.x,z:f.z},partner:{x:paired.x,z:paired.z}
       })
     }else damage=this.attackDamage(m,damage)
@@ -689,6 +725,7 @@ export class Duel {
       const shifted={...f,x:f.x+dx,z:f.z+dz}
       if(i===this.echoTime)shifted.warp=true
       confine(this.court,shifted)
+      if(f.pulse)shifted.pulse=shiftPulse(f.pulse,shifted.x-f.x,shifted.z-f.z)
       this.playback[i]=shifted
     }
     this.invulnerable=Math.max(this.invulnerable,.2)
@@ -710,20 +747,16 @@ export class Duel {
       const f=this.playback[this.echoTime++]
       this.echo=f
       if(f.hit)this.slash(f,true)
+      // The extra F twin only repeats melee. It cannot duplicate area effects.
+      if(f.pulse)this.resolvePulse(f.pulse,f,true)
       if(this.twin?.hit)this.slash(this.twin,true,true)
       if(this.echoTime>=this.playback.length){
         if(this.active.has(sigil.finale))this.pulse(f,3,54)
         if(!this.keepRecording)this.history=[]
       }
     }
-    // Weapon abilities spend a cooldown once. A replay carries the route
-    // through a cast, but never the skill animation, hit or damage pulse.
     const sample={...this.hero}
-    if(sample.weaponSkill){
-      sample.weaponSkill=undefined;sample.hit=false
-      sample.technique=sample.chained=sample.contactAt=undefined
-      sample.pose='idle';sample.age=sample.duration=0
-    }
+    if(this.recordedPulse)sample.pulse=this.recordedPulse
     this.history.push(sample)
     if(this.history.length>MEMORY)this.history.shift()
   }
@@ -798,7 +831,10 @@ export class Duel {
         if(!m.warning)this.move(m,yaw,-delta*.5)
         if(other===this.hero||!(other as Enemy).warning)this.move(other,yaw,delta*(m.warning?1:.5))
       }
-      if(!crossing)separate(this.hero,m.radius+.39)
+      if(!crossing){
+        if(this.court?.slideContact)slideContact(this.court,this.hero,m,m.radius+.39,!!m.warning)
+        else separate(this.hero,m.radius+.39)
+      }
       for(let j=0;j<i;j++)separate(alive[j],alive[j].radius+m.radius)
     }
   }
@@ -894,10 +930,8 @@ export class Duel {
         if(e.style==='focus'){this.slow(2.5);this.heal(12)}
         else this.emit(e.style==='blade'?'riposte':'blue',e,e.yaw)
       }
-      for(const m of this.enemies){
-        if(!m.hp||dist(e,m)>radius+m.radius||blocked(this.court,e,m))continue
-        this.wound(m,this.attackDamage(m,damage*(1+this.power)),face(e,m))
-      }
+      this.skillPulse({key:'R',origin:e.origin,target:e,yaw:e.yaw,shape:'circle',
+        radius,reach:0,power:damage*(1+this.power),first:e.tick===contactTick})
     }
     if(e.tick>=castTicks){
       if(h.pose==='cast')pose(h,'idle')
@@ -914,6 +948,7 @@ export class Duel {
       (keys.astral&&this.astral)||(keys.weaponSkill&&this.weaponArt)||
       (keys.technique&&techniqueReady(this))||(keys.ultimate&&techniqueReady(this,true))))this.mode='fight'
     if(this.mode!=='fight')return
+    this.recordedPulse=undefined
     this.time=++this.stepNumber/HZ
     const mark=this.brand
     // Only pre-existing bombs count down. A bomb planted on this step has

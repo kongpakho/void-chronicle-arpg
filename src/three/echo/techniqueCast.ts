@@ -1,5 +1,5 @@
 import {HZ,STEP,dist,face,impactSeconds,type Duel,type Enemy,type Frame,type Input,type Point} from './combat.ts'
-import {blocked,travel} from './courts.ts'
+import {travel} from './courts.ts'
 import {techniqueFor,type TechniqueSlot,type TechniqueSpec} from './techniques.ts'
 import {lineEnd} from './weaponArt.ts'
 import type {WeaponId} from './weapons.ts'
@@ -93,32 +93,20 @@ function dash(g:Duel,e:TechniqueCast){
   e.x=h.x;e.z=h.z
   if(u===1){end.x=h.x;end.z=h.z}
 }
-function connects(g:Duel,e:TechniqueCast,p:Point,m:Enemy){
-  const {shape,radius,reach}=e.spec
-  if(!m.hp||blocked(g.court,e.origin,m))return false
-  if(shape==='circle'||shape==='target')return dist(p,m)<=radius+m.radius&&!blocked(g.court,p,m)
-  const d=dist(e.origin,m),angle=face(e.origin,m)-e.yaw
-  if(shape==='cone')return d<=reach+m.radius&&(!d||Math.cos(angle)>=Math.cos(radius))
-  const forward=d*Math.cos(angle)
-  return forward>=0&&forward<=dist(e.origin,p)+m.radius&&Math.abs(d*Math.sin(angle))<=radius+m.radius
-}
 function pulse(g:Duel,s:Technique,e:TechniqueCast,hit:number){
   const {spec}=e,p=e.targets[hit]
   if(hit===0){
     if(spec.effect==='heal')g.heal(8)
     if(spec.effect==='slow')g.slow(1.5)
   }
-  const center=spec.shape==='circle'||spec.shape==='target'?p:e.origin
   const power=spec.damage*(1+g.power)*(e.chained?1+spec.bonus:1)
-  for(const m of g.enemies){
-    if(!connects(g,e,p,m))continue
-    const phase=m.phase,hp=m.hp
-    g.weaponStrike(m,power,face(center,m))
-    if(m.hp>=hp||e.struck.has(m))continue
+  g.skillPulse({key:e.ultimate?'V':'X',origin:e.origin,target:p,yaw:e.yaw,shape:spec.shape,
+    radius:spec.radius,reach:spec.reach,power,first:hit===0},(m,samePhase)=>{
+    if(e.struck.has(m))return
     if(!e.ultimate&&!e.struck.size)s.energy=Math.min(100,s.energy+8)
-    if(spec.effect==='stun'&&m.hp&&m.phase===phase)g.techniqueStun(m)
+    if(spec.effect==='stun'&&m.hp&&samePhase)g.techniqueStun(m)
     e.struck.add(m)
-  }
+  })
 }
 
 // Exactly one casting system owns controls on a tick. Cooldowns still

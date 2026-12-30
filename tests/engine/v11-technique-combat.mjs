@@ -69,7 +69,9 @@ for(const breaking of [false,true])for(const id of weaponIds)for(let slot=0;slot
     if(spec.effect==='stun')assert.equal(m.stun,.45)
     if(spec.shape==='dash')assert(g.hero.z>3)
     assert(!s.effect&&!g.hero.weaponSkill&&g.hero.technique===undefined)
-    assert(g.history.every(f=>!f.hit&&!f.weaponSkill&&f.technique===undefined))
+    assert(g.history.every(f=>!f.hit))
+    assert.deepEqual(g.history.flatMap((f,i)=>f.pulse?[i]:[]),ultimate?spec.hits.slice(0,1):spec.hits)
+    assert(g.history.filter(f=>f.pulse).every(f=>f.weaponSkill===id&&f.technique===slot))
     assert(!techniqueReady(g,ultimate))
     sequences++
   }
@@ -111,7 +113,9 @@ for(const breaking of [false,true]){
   step(t.g,MEMORY-t.g.history.length)
   t.g.step({...wait,echo:true})
   step(t.g,45)
-  assert.equal(t.m.hp,afterFirst)
+  // Only the first of three pulses occurred before interruption.
+  assert.equal(t.m.hp,afterFirst-Math.round(techniqueFor('staff',1).damage*.5))
+  assert.equal(t.g.events.filter(e=>e.kind==='echoSkill').length,1)
   assert(!t.g.hero.weaponSkill)
   t.g.encounter()
   assert.equal(t.g.technique.energy+t.g.technique.cooldown,0)

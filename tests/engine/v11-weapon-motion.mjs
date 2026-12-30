@@ -23,6 +23,10 @@ const noop=()=>{},gradient=()=>({addColorStop:noop})
 const canvas=new Proxy({createLinearGradient:gradient,createRadialGradient:gradient},{get:(o,k)=>o[k]??noop})
 globalThis.document={createElement:()=>({getContext:()=>canvas})}
 const art=new Art(),texture=new T.Texture()
+if(new URL(import.meta.url).searchParams.has('opengame')){
+  art.strikes=JSON.parse(await readFile(new URL('../../art_raw/opengame/knight.json',import.meta.url),'utf8'))
+  art.mocap=JSON.parse(await readFile(new URL('../../public/echo/mocap.json',import.meta.url),'utf8'))
+}
 const bytes=await readFile(new URL('../../public/echo/knight.glb',import.meta.url))
 art.models.knight=await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer,'')
 for(const id of ['steel','cloth','rock','leather','rust','stone'])art.textures[id]={map:texture,normalMap:texture,roughnessMap:texture}
@@ -57,7 +61,7 @@ function update(f){
     const grip=weapon.localToWorld(new T.Vector3(0,f.weapon==='spear'?-.168:-.184,0))
     assert.ok(hand.distanceTo(grip)<.008,f.weapon+' left hand slipped')
   }
-  if(f.weapon!=='sword'){
+  if(f.weapon!=='sword'||f.art==='quick'){
     const head=hero.root.getObjectByName('Head').localToWorld(new T.Vector3(0,.13,0))
     const butt=weapon.localToWorld(new T.Vector3(0,f.weapon==='spear'?-.65:-.3,0))
     const near=new T.Line3(butt,tip).closestPointToPoint(head,true,other)
@@ -79,17 +83,39 @@ for(const weapon of weaponIds){
   for(const pose of ['idle','run','guard']){
     for(let i=0;i<20;i++)update({...initial,pose,age:i*STEP,duration:pose==='guard'?.46:0})
   }
+  const previousTip=tip.clone()
   for(const [combo,move] of spec.combo.entries()){
     for(let i=0;i<move.ticks;i++){
       const f=Object.freeze({...initial,pose:'swing',art:'quick',age:i*STEP,combo,
         hit:i===move.hit,duration:move.ticks*STEP,contactAt:move.hit*STEP})
       update(f)
+      if(weapon==='sword'&&combo&&i===0)
+        assert.ok(tip.distanceTo(previousTip)<.2,'carry the blade across the combo boundary')
+      if(weapon==='sword'&&combo===0&&i===move.ticks-1)
+        assert.ok(tip.x>1,'finish on the opposite side for the return cut')
+      if(f.hit&&(weapon==='sword'||weapon==='greatsword'))
+        assert.ok(tip.distanceTo(previousTip)>.32,'blade slowed to a stop before contact')
+      previousTip.copy(tip)
       if(!f.hit)continue
       const end=weapon==='twins'&&combo===1?off:tip
       const reach={sword:2.4,twins:1.58,greatsword:2.52,spear:3.14,staff:2.26}
       assert.ok(end.z>reach[weapon]&&Math.abs(end.x)<.2,weapon+' missed centre line')
       if(weapon==='twins'&&combo===2)assert.ok(off.z>1.58&&off.distanceTo(tip)>.13)
     }
+  }
+  if(weapon==='sword')for(const moveAway of [false,true]){
+    const first=spec.combo[0]
+    for(let i=0;i<first.ticks;i++)
+      update({...initial,pose:'swing',art:'quick',combo:0,age:i*STEP,
+        duration:first.ticks*STEP,contactAt:first.hit*STEP,hit:i===first.hit})
+    previousTip.copy(tip)
+    for(let i=0;i<=16;i++){
+      const run=moveAway&&i>=8
+      update({...initial,age:(run?i-8:i)*STEP,pose:run?'run':'idle'})
+      assert.ok(tip.distanceTo(previousTip)<(i===0?.2:.85),'single cut snapped on recovery')
+      previousTip.copy(tip)
+    }
+    if(!moveAway)assert.ok(tip.x<0,'settle back to the resting side')
   }
   let spin=0
   for(let i=0;i<spec.skillTicks;i++){

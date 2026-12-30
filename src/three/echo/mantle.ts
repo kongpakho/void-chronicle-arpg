@@ -110,7 +110,11 @@ function contact(avatar:T.Object3D,from:string,to:string,radius:number){
   return {sample,push}
 }
 
-export function mantle(avatar:T.Object3D,art:Art,tone:number,size:number) {
+export type DrapeContacts={
+  defer(draw:()=>void):void
+  push(p:T.Vector3,back:T.Vector3,speed:T.Vector3|undefined,depth:number):void
+}
+export function mantle(avatar:T.Object3D,art:Art,tone:number,size:number,inertia=0,contacts?:DrapeContacts) {
   const spine=avatar.getObjectByName('spine_03')!
   const g=new T.PlaneGeometry(1,1,segments,rows-1)
   const cloth=new T.MeshStandardMaterial({map:brocade(tone),side:T.DoubleSide,
@@ -133,6 +137,10 @@ export function mantle(avatar:T.Object3D,art:Art,tone:number,size:number) {
   const legs=['_l','_r'].flatMap(s=>[
     contact(avatar,'thigh'+s,'calf'+s,.156*size),contact(avatar,'calf'+s,'foot'+s,.128*size)
   ])
+  let forwardSpeed=0,sideSpeed=0,brake=0,crosswind=0
+  let shoulder=0
+  const waves=Array.from({length:rows},()=>({spin:0,rise:0}))
+  const surface=contacts?Array.from({length:pos.count},()=>new T.Vector3()):null
   const rest=1.43*size/(rows-1)
   const billow=spring(6.3,8.4),curl=spring(10.6,8.7),slash=spring(17,12)
   let lastYaw=0,lastX=0,lastZ=0,lastTime=-1
@@ -154,17 +162,17 @@ export function mantle(avatar:T.Object3D,art:Art,tone:number,size:number) {
     shift.subVectors(pin,previousPin).clampLength(0,.45*size)
     for(let row=1;row<rows;row++){
       const lag=paused?0:row/(rows-1)
-      const carry=angle*(1-lag*.52)
+      const carry=angle*(1-lag*(.52+.13*inertia)/(contacts?1+Math.abs(angle):1))
       const c=Math.cos(carry),s=Math.sin(carry)
       for(let col=0;col<columns;col++){
         const i=row*columns+col,p=nodes[i].sub(previousPin),v=velocity[i]
-        p.set(p.x*c+p.z*s,p.y,p.z*c-p.x*s).add(pin).addScaledVector(shift,-.34*lag)
+        p.set(p.x*c+p.z*s,p.y,p.z*c-p.x*s).add(pin).addScaledVector(shift,-(.34+.28*inertia)*lag)
         v.set(v.x*c+v.z*s,v.y,v.z*c-v.x*s)
       }
     }
   }
   function simulate(dt:number,final:boolean) {
-    const drag=Math.exp(-dt*7.4)
+    const drag=Math.exp(-dt*(7.4-inertia*.8))
     for(let i=columns;i<nodes.length;i++){
       const v=velocity[i],p=nodes[i]
       const depth=Math.floor(i/columns)/(rows-1)
@@ -194,6 +202,7 @@ export function mantle(avatar:T.Object3D,art:Art,tone:number,size:number) {
           if(distance<clearance)p.addScaledVector(back,clearance-distance)
           body.push(p,back,velocity[i])
           if(finish)for(let j=0;j<legs.length;j++)legs[j].push(p,back,velocity[i])
+          if(finish)contacts?.push(p,back,velocity[i],depth)
           if(p.y<.066){p.y=.066;velocity[i].y=Math.max(0,velocity[i].y)}
         }
       }
@@ -220,22 +229,62 @@ export function mantle(avatar:T.Object3D,art:Art,tone:number,size:number) {
     // Root velocity in the shoulder frame contributes to a sidestep even
     // when the feet are planted for a cast. A paused orbit has no velocity.
     const slip=leap||!dt?0:T.MathUtils.clamp((dx*right.x+dz*right.z)/(size*dt*5),-1,1)
+    // In the shoulder frame a stop carries the hem forwards. A lateral
+    // acceleration bends it the other way. Never carry momentum through a warp.
+    if(inertia){
+      if(leap){forwardSpeed=sideSpeed=brake=crosswind=0}
+      else if(dt>0){
+        const rate=1/(dt*size)
+        const along=-(shift.x*back.x+shift.z*back.z)*rate
+        const lateral=(shift.x*right.x+shift.z*right.z)*rate
+        const fade=Math.exp(-dt*9)
+        brake=T.MathUtils.clamp(brake*fade+(along-forwardSpeed)*.084,-.45,.52)
+        crosswind=T.MathUtils.clamp(crosswind*fade+(sideSpeed-lateral)*.086,-.44,.44)
+        forwardSpeed=along;sideSpeed=lateral
+      }
+    }
+    // Track the shoulder line relative to the root. Pass its impulse down
+    // the rows so the edge continues travelling after the torso brakes.
+    if(contacts){
+      gap.set(1,0,0).transformDirection(spine.matrixWorld)
+      const twist=Math.atan2(gap.dot(back),gap.dot(right))
+      const rate=leap||!dt?0:1/dt
+      const spin=Math.atan2(Math.sin(twist-shoulder),Math.cos(twist-shoulder))
+      shoulder=twist
+      const mix=1-Math.exp(-dt*(25+14*inertia))
+      let target=T.MathUtils.clamp((spin-angle)*rate*.108,-1,1)
+      let rise=T.MathUtils.clamp(-shift.y*rate/(size*3.6),-1,1)
+      for(const w of waves){
+        w.spin=leap?0:w.spin+(target-w.spin)*mix
+        w.rise=leap?0:w.rise+(rise-w.rise)*mix
+        target=w.spin;rise=w.rise
+      }
+    }
     const cut=swing(f),speed=f.pose==='roll'?1:Math.max(run*.94,Math.abs(cut)*.57)
-    const lift=billow(speed,dt,leap)
+    // On a committed lunge the outer panel catches air before contact.
+    // Let the lattice carry that impulse through the recovery.
+    const launch=contacts&&f.duration>0&&f.art!=='charge'&&
+      (f.pose==='cast'||f.pose==='swing'||f.pose==='strike')?
+      1-T.MathUtils.smoothstep(f.age/f.duration,.24,.71):0
+    // The lighter echo already gets lift from its airborne pose.
+    const flare=launch*(f.pose==='cast'?1:.52)*(inertia>1?.39:inertia)
+    const lift=billow(speed+flare*.54,dt,leap)
     const bend=curl(leap?0:turnLag*.78-slip*.39,dt,leap)
     const pull=slash(cut,dt,leap)
     for(let y=0;y<rows;y++){
       const v=y/(rows-1),wind=Math.sin(t*2.9-4.8*v)+.44*Math.sin(t*5.13-6.1*v)
-      const sway=(-.34+.17*wind+bend+.34*pull)*v*v
+      const trail=waves[y].spin*inertia
+      const float=waves[y].rise*.34+.42*Math.abs(trail)
+      const sway=(.49*trail-.34-(f.combo===1?-1:1)*flare*.52+.17*wind+bend+.34*pull+inertia*crosswind)*v*v
       // The shoulder end leads the hem on acceleration. The outer edge of
       // a turn tents up while the inside edge hangs back towards the knee.
-      const sail=T.MathUtils.lerp(speed,lift,.3+.7*v)
-      const twist=T.MathUtils.clamp(bend+.48*pull,-.66,.66)*v*v
+      const sail=T.MathUtils.lerp(speed+flare*.74,lift,.3+.7*v)
+      const twist=T.MathUtils.clamp(bend+.48*pull+.72*trail,-.66,.66)*v*v
       for(let x=0;x<columns;x++){
         const i=y*columns+x,u=x/(columns-1)-.5
         const p=targets[i].copy(pin).addScaledVector(right,size*(u*width(v)+sway))
-          .addScaledVector(back,size*(v*(.56+sail*.72+.09*v*wind)+.21*u*twist))
-        p.y+=size*(v*(-1.22+.64*sail+Math.sin(t*4+u*5-v*4)*v*.102)-.39*u*twist)
+          .addScaledVector(back,size*(v*(.56+sail*.72+.09*v*wind+inertia*v*(brake+.16*sail))+.21*u*twist))
+        p.y+=size*(v*(-1.22+(float+.55*flare)*v+.64*sail+inertia*v*(.28*Math.abs(brake)+.09*sail)+Math.sin(t*4+u*5-v*4)*v*.102)-.39*u*twist)
         if(y<3){
           point.set(u*.47,.167,-.184).applyMatrix4(spine.matrixWorld)
           p.addScaledVector(point.sub(pin).addScaledVector(right,-size*u*.47),1-y/3)
@@ -248,7 +297,7 @@ export function mantle(avatar:T.Object3D,art:Art,tone:number,size:number) {
     const delta=Math.min(dt,.08)/steps
     for(let i=0;i<steps;i++)simulate(delta,i===steps-1)
     for(let y=0;y<rows;y++){
-      const v=y/(rows-1),wave=v*(Math.sin(t*3.86-3.1*v)+.76*pull+.34*bend)
+      const v=y/(rows-1),wave=v*(Math.sin(t*3.86-3.1*v)+.76*pull+.34*bend+.9*waves[y].spin)
       const c=Math.cos(wave),s=Math.sin(wave)
       for(let x=0;x<=segments;x++){
         const a=pleats[x],i=y*columns+a.col
@@ -263,9 +312,39 @@ export function mantle(avatar:T.Object3D,art:Art,tone:number,size:number) {
           for(let j=0;j<legs.length;j++)if(legs[j].push(point,back))moved=true
           if(!body.push(point,back)&&!moved)break
         }
+        contacts?.push(point,back,undefined,v)
         point.y=Math.max(.039,point.y)
-        point.applyMatrix4(inverse)
-        pos.setXYZ(y*(segments+1)+x,point.x,point.y,point.z)
+        const index=y*(segments+1)+x
+        if(surface)surface[index].copy(point)
+        else{
+          point.applyMatrix4(inverse)
+          pos.setXYZ(index,point.x,point.y,point.z)
+        }
+      }
+    }
+    if(surface&&contacts){
+      // Neighbouring pleats can end up on opposite sides of a wrist.
+      // Relax only overstretched edges, rechecking clearance after each move.
+      const stride=segments+1
+      for(let pass=0;pass<3;pass++){
+        for(let i=stride;i<surface.length;i++){
+          const j=pass===1?surface.length-1-i+stride:i
+          const above=surface[j-stride],p=surface[j]
+          const next=pass===1?j+1:j-1
+          const side=surface[next]
+          const across=pass===1?j%stride!==segments:j%stride!==0
+          const limit=rest*(j<2*stride?2.25:1.56)
+          if(p.distanceToSquared(above)<=limit*limit&&(!across||p.distanceToSquared(side)<rest*rest))continue
+          point.copy(p)
+          if(across&&p.distanceToSquared(side)>rest*rest)point.lerp(side,.46)
+          point.sub(above).clampLength(0,limit).add(above)
+          contacts.push(point,back,undefined,Math.floor(j/stride)/(rows-1))
+          if(point.distanceToSquared(above)<p.distanceToSquared(above)||point.distanceToSquared(above)<limit*limit)p.copy(point)
+        }
+      }
+      for(let i=0;i<surface.length;i++){
+        point.copy(surface[i]).applyMatrix4(inverse)
+        pos.setXYZ(i,point.x,point.y,point.z)
       }
     }
     pos.needsUpdate=true

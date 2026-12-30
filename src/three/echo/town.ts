@@ -13,6 +13,8 @@ import {rooms,type Save} from './adventure'
 import type {createStage} from './stage'
 import './town.css'
 import {v11} from './version'
+import {worldPool} from './worldPool'
+import {weaponMesh} from './weaponMesh'
 import {points,type Mastery} from './mastery'
 import {expeditionName} from './campaign'
 import {gearWake} from './gearWake'
@@ -51,6 +53,15 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
   shadow.rotation.x=-Math.PI/2
   scene.add(body.root,shadow)
   const hero=frame(0,2.1,Math.PI-.36)
+  const ambience=v11?worldPool(scene,4):undefined
+  const forge=sites.find(site=>site.id==='smith')!,gate=sites.find(site=>site.id==='gate')!
+  let level:number|undefined,celebration=0,loot=0,tier=0
+  let column:ReturnType<typeof weaponMesh>|undefined
+  const rarityLight=[0,0x54caff,0xbb79ff,0xffbf47].map(c=>new T.Color(c).multiplyScalar(2))
+  function reward(rarity:number){
+    tier=rarity
+    loot=rarity?1.65:0
+  }
   const still=matchMedia('(prefers-reduced-motion: reduce)').matches
   const walker=townWalk(hero),tracks=rainTracks(scene,hero,still)
   const aim=new T.Vector3(0,1.63,-1.26),p=new T.Vector3(),mouse=new T.Vector2()
@@ -88,6 +99,9 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
     $('armory').textContent=skinNames[f.skin]+'　+'+f.weapon+'　·　鑄王討伐 '+f.wins
     $('depart').querySelector('span')!.textContent=s.run?'繼續 · '+rooms[s.run.step]:'進入地城'
     if(s.extra){
+      const next=1+points(s.extra.data.mastery as Mastery)
+      if(level!==undefined&&next>level)celebration=1.5
+      level=next
       kit=equippedItems(s.extra.data.gear as Gear)
       body.setWeapon?.((s.extra.data.arsenal as Arsenal).equipped)
       body.setGear?.(kit)
@@ -201,6 +215,33 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
     shadow.position.set(hero.x,.042,hero.z)
     tracks(walker.destination,moved,clock,dt)
     skyline(clock,dt);plaza(clock,dt);citizens(still?.61:clock,dt);ember(clock,unlocked)
+    if(ambience){
+      ambience.begin(still||scene.userData.echoLowPower?0:3)
+      ambience.sample('smith','steam',forge,.46,0,.29,clock)
+      ambience.sample('gate','gate',gate,.12,0,.43,clock)
+      if(active()&&celebration>0){
+        ambience.sample('level','stars',hero,.15,0,.64*Math.min(1,celebration*3),(1.5-celebration)*1.6)
+        celebration-=dt
+      }
+      ambience.finish()
+      if(column)column.root.visible=false
+      if(active()&&loot>0){
+        loot=Math.max(0,loot-dt)
+        if(!still){
+          const b=column??=weaponMesh(scene,smoke)
+          b.root.name='遠征收穫'
+          const color=rarityLight[tier],k=Math.min(1,loot*3)
+          b.begin(!!scene.userData.echoLowPower)
+          b.place(hero.x,hero.z)
+          b.arc(0,.08,0,.9,.06,color,k)
+          for(let i=0;i<6;i++){
+            const a=i*Math.PI/3+loot
+            b.shard(.86*Math.sin(a),.08,.86*Math.cos(a),0,1+tier*.6,0,.09,color,k,.14)
+          }
+          b.finish()
+        }
+      }
+    }
     labels.draw(w,h,near,unlocked)
     const action=near?(coarse.matches?'輕觸　':'E　')+near.name:
       coarse.matches?'拖曳移動　·　點選設施':w<860?'WASD 移動　·　靠近按 E':v11?'WASD 移動　·　B 行者手冊　·　Esc 選單':'WASD 移動　·　靠近按 E　·　Esc 選單'
@@ -208,5 +249,5 @@ export function createTown(stage:Awaited<ReturnType<typeof createStage>>,active:
     stage.renderTown(scene,camera,dt)
   }
   clear()
-  return {draw,refresh,clear}
+  return {draw,refresh,clear,reward}
 }

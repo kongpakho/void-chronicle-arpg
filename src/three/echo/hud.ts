@@ -202,7 +202,7 @@ export function modal(g:Duel,paused:boolean){
         ][g.wave]+'</p>':''}
         <p><b>重演</b> 記滿四秒後，${preview}金色菱形是按目前站位能命中的劍擊。</p>
         <p class="talent"><b>${path.name}</b> 每次重演可${skill}一次。${path.detail}</p>
-        <p><b>共鳴</b> 與殘響在 ${(g.syncTicks/HZ).toFixed(2)} 秒內擊中同一目標，從兩側夾擊可破甲。共鳴可處決生命不超過 ${g.executePercent}% 的敵人${g.sparring?'':'，'+boss+'限第三階段 '+g.bossExecutePercent+'% 以下'}。</p>
+        <p><b>共鳴</b> 與殘響在 ${(g.syncTicks/HZ).toFixed(2)} 秒內擊中同一目標，從兩側夾擊可破甲。重演 C、X 造成 50% 傷害，R 造成 35%。V 首擊留下可共鳴的殘影。共鳴可處決生命不超過 ${g.executePercent}% 的敵人${g.sparring?'':'，'+boss+'限第三階段 '+g.bossExecutePercent+'% 以下'}。</p>
         ${lesson(g)}
       </div>
       ${pauseLoadout(g)}
@@ -368,8 +368,9 @@ export function createHUD(project:(p:Point,h:number)=>number[]){
       case 'detonate':tip('延遲引爆',.65);break
       case 'counter':tip('完美格擋',.84,1);break
       case 'shatter':tip('盾勢崩解',.84,1);break
-      case 'sync':tip('殘響共鳴',.76,3);break
-      case 'pincer':tip(e.brokeArmor?'時間夾擊　·　破甲':'時間夾擊',.82,4);break
+      case 'echoSkill':tip(e.skillKey==='V'?'終極殘影　·　趁現在合擊':'殘響重演　·　'+e.skillKey,.52,1);break
+      case 'sync':tip(e.skillKey?'技能共鳴　·　'+e.skillKey:'殘響共鳴',.76,3);break
+      case 'pincer':tip((e.skillKey?'技能夾擊':'時間夾擊')+(e.brokeArmor?'　·　破甲':''),.82,4);break
       case 'execute':tip('雙星處決',1.05,6);break
       case 'quake':until=0;break
       case 'damage':
@@ -389,16 +390,22 @@ export function createHUD(project:(p:Point,h:number)=>number[]){
     if(path!==tape){
       ticks.querySelectorAll('s').forEach(m=>m.remove())
       for(let i=0;i<path.length;i++){
-        if(!path[i].hit)continue
+        if(!path[i].hit&&!path[i].pulse)continue
         const dot=document.createElement('s')
-        if(show&&!g.enemies.some(m=>m.hp&&g.connects(path[i],m,reach)))dot.className='miss'
+        if(show&&!g.enemies.some(m=>m.hp&&g.previewConnects(path[i],m,reach)))dot.className='miss'
         dot.style.left=(100*i/MEMORY)+'%'
         ticks.append(dot)
       }
       tape=path
     }
     const at=show?preview:start
-    write('stateTitle',show?'殘響預覽':g.twin?'雙重殘響':'殘響重演')
+    const title=show?'殘響預覽':g.twin?'雙重殘響':'殘響重演'
+    let upcoming=''
+    for(let i=Math.max(0,at-1);i<path.length;i++){
+      const pulse=path[i].pulse
+      if(pulse){upcoming=' · '+pulse.key;break}
+    }
+    write('stateTitle',title+upcoming)
     ui('double-key').hidden=!g.twin
     write('seconds',(at/HZ).toFixed(1)+' / 4.0 s')
     ui('needle').style.left=(at/MEMORY*100)+'%'

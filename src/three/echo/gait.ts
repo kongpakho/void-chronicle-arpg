@@ -69,7 +69,7 @@ export function step(g:Gait,offset:number){
 
 // Solve the two links in unscaled model space. The boss has a wider avatar,
 // so measuring world-space bone lengths would make his knees stretch on turns.
-function leg(avatar:T.Object3D,side:number){
+export function leg(avatar:T.Object3D,side:number){
   const suffix=side>0?'_l':'_r'
   const thigh=avatar.getObjectByName('thigh'+suffix)!,calf=avatar.getObjectByName('calf'+suffix)!
   const foot=avatar.getObjectByName('foot'+suffix)!,ball=avatar.getObjectByName('ball'+suffix)!
@@ -123,7 +123,7 @@ function leg(avatar:T.Object3D,side:number){
     goal.add(y.copy(ball.position).applyQuaternion(orientation))
     p.x=goal.x;p.z=goal.z;p.turn=Math.atan2(y.x,y.z)
   }
-  function solve(p:FootTarget,weight:number,center:T.Vector3,hips:T.Quaternion,height:number,capture:number){
+  function solve(p:FootTarget,weight:number,center:T.Vector3,hips:T.Quaternion,height:number,capture:number,kneeClearance=0){
     const {turn,pitch,curl,lift}=p
     ankle.setFromAxisAngle(up,turn).multiply(tilt.setFromAxisAngle(right,Math.PI/2+pitch))
     toe.setFromAxisAngle(up,turn).multiply(tilt.setFromAxisAngle(right,Math.PI/2+curl)).multiply(flip)
@@ -147,7 +147,20 @@ function leg(avatar:T.Object3D,side:number){
       if(y.dot(x)>.07)x.lerp(y.normalize(),.46*capture).normalize()
     }
     const cosine=clamp((upper*upper+span*span-lower*lower)/(2*upper*span),-1,1)
-    y.crossVectors(axis,x).multiplyScalar(Math.sqrt(1-cosine*cosine)).addScaledVector(axis,cosine)
+    const sine=Math.sqrt(1-cosine*cosine)
+    // Roll the knee outward around the hip-to-ankle axis. This keeps
+    // both endpoints fixed when the ridged A2 knee plate nears the slab.
+    if(kneeClearance>0&&sine>.001){
+      const down=y.crossVectors(axis,x).y
+      const floor=((kneeClearance-height-hip.y)/upper-axis.y*cosine)/sine
+      if(down<floor){
+        const radius=Math.hypot(down,x.y)
+        const phase=Math.atan2(-side*x.y,-down)
+        const target=Math.acos(clamp(-floor/Math.max(.001,radius),-1,1))
+        x.applyAxisAngle(axis,-side*clamp(target+phase,0,1.2))
+      }
+    }
+    y.crossVectors(axis,x).multiplyScalar(sine).addScaledVector(axis,cosine)
     aim(thigh,hips,weight)
     y.multiplyScalar(-upper).addScaledVector(axis,span).normalize()
     aim(calf,orientation,weight)

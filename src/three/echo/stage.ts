@@ -9,6 +9,7 @@ import {RenderBudget} from './pacing'
 import type {Court} from './courts'
 import {v11} from './version'
 import {loadMocap} from './mocapMotion'
+import {strikePack} from './strikePack.js'
 import type {Rapier} from './ragdollTypes'
 
 let physics:Promise<Rapier|undefined>|undefined
@@ -41,6 +42,8 @@ export async function createStage(host:HTMLElement,progress:(value:number)=>void
       loadMocap('./echo/mocap.json'),loadPhysics(),art.load(progress)
     ])
     art.mocap=mocap;art.rapier=rapier
+    art.strikes=strikePack
+    renderer.domElement.dataset.strikes=art.strikes?'opengame':'procedural'
     renderer.domElement.dataset.capture=mocap?'cmu':'clips'
     renderer.domElement.dataset.physics=rapier?'rapier':'kinematic'
   }else await art.load(progress)

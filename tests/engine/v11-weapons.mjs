@@ -56,18 +56,19 @@ assert.ok(greatsword.skillRadius>twins.skillRadius)
 // Reference the actual pre-weapon longsword timings in both control schemes.
 // Start from a new checkpoint, then hold attack through the loop boundary.
 const before=structuredClone(weapons)
-function attacks(save,mode,lastTick){
+function attacks(save,mode,lastTick,weapon,input=()=>({attack:true})){
   if(save.extra)save.extra.combat=mode
   save.style='blade'
   begin(save,false,123)
   const game=makeDuel(save)
   game.hero=frame(0,0)
+  if(weapon)game.hero.weapon=weapon
   game.enemies=[Object.assign(enemy('lancer',1.45,0),{stun:60,hp:2000,max:2000})]
   const hits=[],starts=[]
   for(let n=0;n<=lastTick;n++){
     const was=game.damageDealt
-    game.step({...emptyInput(),attack:true})
-    if(game.hero.age===0)starts.push(n)
+    game.step({...emptyInput(),...input(n)})
+    if(game.hero.pose==='swing'&&game.hero.age===0)starts.push(n)
     if(game.hero.hit)hits.push([n,game.hero.combo,game.damageDealt-was])
     else assert.equal(game.damageDealt,was)
   }
@@ -78,6 +79,19 @@ assert.deepEqual(attacks(freshSave(),'classic',107),original)
 assert.deepEqual(attacks(freshV11(),'classic',107),original)
 const quick=attacks(freshV11(),'break',75)
 assert.deepEqual(quick,{starts:[0,18,39,70],hits:[[5,0,17],[25,1,21],[50,2,31],[75,0,17]]})
+for(const id of ids){
+  const w=weapons[id],end=cycle(w)
+  const run=input=>attacks(freshV11(),'break',end,id,input)
+  const held=run(n=>({attack:true,tap:n===0}))
+  assert.deepEqual(held.starts,[0,w.combo[0].ticks,end-w.combo[2].ticks,end])
+  for(const interval of [2,4,7,10]){
+    const mashed=run(n=>({attack:n%interval===0,tap:n%interval===0}))
+    assert.deepEqual(mashed,held,id+' cadence at '+interval+' ticks per press')
+  }
+  assert.deepEqual(run(n=>({attack:n<w.combo[0].ticks,tap:n===0})).starts,[0])
+  assert.deepEqual(run(n=>({attack:n===0,tap:n===0})).starts,[0])
+  assert.deepEqual(run(n=>({attack:n<7&&n%2===0,tap:n<7&&n%2===0})).starts,[0,w.combo[0].ticks])
+}
 for(const [i,s] of sword.combo.entries()){
   assert.equal(s.ticks,quick.starts[i+1]-quick.starts[i])
   assert.equal(s.hit,quick.hits[i][0]-quick.starts[i])

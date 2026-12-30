@@ -1,5 +1,35 @@
 # 交接文件（給接手的 AI / 開發者）
 
+## A2「第四聲鐘響」獨立試玩場
+
+**暫停開發，保留現況。** 下次先讀 [十輪複核與復現步驟](docs/A2-REVIEW.md)。首要問題是迴響的畫面位置與命中判定不一致。待辦均尚未實施，請保留原始錄影與存檔相容性。
+
+Phase 2.1 至 2.6 在本機分支 codex/a2-fourth-bell。a2.html 與 index.html 共同建置，原遠征仍用原場景。見 [A2 操作與驗收](docs/A2.md)。a2/encounter.mjs 共用 campaignDuel，使用獨立場界與首領數值。改動速度或傷害後先跑 node tests/engine/v11-a2.mjs，重查時間軸、工坊片段與音畫同步。
+
+以[俯視夾擊概念圖](outputs/art-direction/A2-pincer.png)和[實機驗收表](outputs/art-direction/README.md)為準。雨夜鐘樓、溼石鐘面、紫披風騎士與青色迴響從兩側出劍，暖金與青色劍路在守鐘者身上交會。其他地城風格尚未決定。目前是美術定向，v11.22 尚未套用。
+
+## v11.22 技能重演、共鳴與夾擊
+
+每段技能以當下的範圍和威力記錄在 Frame.pulse。echoSkill.ts 共用命中判定，combat.ts 的 remember 只讓主分身重演技能，換位時一起平移尚未播放的範圍。C、X 為 50%，R 為 35%，V 只記首擊作為共鳴標記。技能與普攻可以互相配對，沿用處決、星印與首領階段規則。
+
+驗證用 node tests/engine/v11-echo-skill.mjs。另跑 pnpm run test:v11、test:echo、typecheck、build。練習場選長劍第一戰技，先 C，滿四秒後 E 接 X，觀察共鳴提示和架勢。
+
+## v11.21 OpenGame 普攻
+
+[素材準備與驗證](docs/OPENGAME.md)。由 stage.ts 載入本機動作，openGameCuts.ts 按命中時間分段取樣。weaponMotion.ts 在握柄過渡前套用手腕路徑，knight.ts 每幀先還原上身再混合新姿勢。普攻期間停用重疊的 CMU 揮擊，保留走跑、腳步與技能。沒有動作包時沿用原版。
+
+## v11.20 世界與戰鬥特效
+
+`play.ts` 在清除每個模擬步的事件前呼叫 `world.observeEffects`。`worldEvents.ts` 依命中、星技、技能和首領事件排出最多八個效果。`worldEffects.ts` 負責戰場光跡和簡化畫質，`worldPool.ts` 管理重用和釋放。一般戰鬥最多三個世界特效模組同時出現，技能或預警期間限制為一個。武器模組另計。`town.ts` 處理星門、鐵匠鋪、等級及遠征裝備獎勵。
+
+執行 `pnpm run test:v11` 和 `pnpm run build`。在 Vite 開啟 [109 款 WebGL 測試](http://127.0.0.1:5175/tests/vfx/library.html?audit)、[世界特效](http://127.0.0.1:5175/tests/vfx/world.html)及[流暢模式](http://127.0.0.1:5175/tests/vfx/world.html?low)。圖鑑的繪製次數只代表獨立測試場景。遊戲使用原來的 Three.js r180，外部庫的全部檔案及授權範圍見[來源說明](vendor/00gamedevs/README.md)。
+
+## v11.19 五武器技能特效
+
+`src/three/echo/weaponLibrary.ts` 按武器載入 [00GameDevs 的五個 MIT 模組](vendor/00gamedevs/README.md)，只讀取招式時間、方向和範圍。`weaponSkillFX.ts` 保留 C 武技預警和命中輪廓，`techniqueAccents.ts` 為 15 招 X 和 5 招 V 加上武器專屬效果。沿用 Three.js r180 及 v11 存檔。
+
+執行 `pnpm run test:v11`、`pnpm run build`，再用 Vite 開啟 [WebGL 圖鑑](http://127.0.0.1:5175/tests/vfx/index.html)檢查 25 招、著色器和資源釋放。加上 `?solo` 可只看外部模組，未使用外部模組的格子會是空白。更新 Three.js 或模組時需重測，尤其是首次施放和低階裝置。
+
 ## v11.18 本機整合版
 
 在 `codex/void-chronicle-3d` 的 v10.9 基準上開發。先讀[版本順序與驗收](docs/V11.md)、[移動與擊飛](docs/KINETICS.md)及[蝕月地城攻略](docs/SAGA.md)。v11.0 至 v11.18 使用同一入口 `?v=11`，v10.9 與獨立破勢試煉仍保留。下方 v10.9 的「下一步」是歷史紀錄。

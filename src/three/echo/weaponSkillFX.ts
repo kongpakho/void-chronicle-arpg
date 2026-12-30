@@ -52,6 +52,10 @@ function sword(b:Brush,e:WeaponCast,still:boolean,low:boolean){
   if(t>=0){
     b.shard(0,1,0,0,0,d,.21,ink.sword,.93*strength)
     b.shard(0,1,0,0,0,d,.042,hot,.7*strength)
+    if(!still)for(let i=-2;i<=2;i++){
+      const len=Math.min(d,.8+.32*cos(i*4))*dim(t,12)
+      b.shard(i*r*.38,1+i*.19,d,0,.03,-len,.06,ink.sword,strength)
+    }
     if(!still)b.glow(0,.95,d,2.4,ink.sword,.9*dim(t,9))
   }
 }
@@ -78,6 +82,7 @@ function twins(b:Brush,e:WeaponCast,still:boolean,low:boolean){
     // A bright opposing blade appears half a turn behind each leading edge.
     if(!low)b.arc(0,height,0,dist*.71,.14,ink.twins,.7*strength,a+PI-sweep,sweep,-tilt)
     const x=sin(a),z=cos(a)
+    b.shard(-x*dist,height-tilt*x,-z*dist,z*.68,dir*.65,-x*.68,.086,hot,.8*strength)
     b.shard(x*1.2,height,1.2*z,x*(dist-1.2),tilt*x,z*(dist-1.2),.14,hot,strength)
     b.glow(x*dist,height+tilt*x,z*dist,1.05,ink.twins,strength)
   }
@@ -113,6 +118,7 @@ function greatsword(b:Brush,e:WeaponCast,still:boolean,low:boolean){
     if(!still){
       const h=(1.24+.66*sin(i*5))*sat((t+1)/5)*dim(t-3,14)
       b.shard(x*.68,.07,z*.68,x*.13,h,z*.13,.21*h,ink.greatsword,.93*k,.24)
+      b.shard(x*.89,.05,z*.89,0,.56*h,0,.12*h,magma,.82*k,.22)
     }
   }
   if(!still){
@@ -141,6 +147,17 @@ function spear(b:Brush,e:WeaponCast,still:boolean,low:boolean){
   }
   b.shard(0,1.01,0,0,0,head,.19,ink.spear,strength)
   b.shard(0,1.05,0,0,0,head,.054,hot,strength)
+  if(!still&&head>.4){
+    // Two pressure rings normal to the dash, trailing the moving spearhead.
+    const segments=low?12:24
+    for(let j=0;j<(low?1:2);j++){
+      const z=head*(.84-.36*j),ring=(.42+.23*j)*strength
+      for(let i=0;i<=segments;i++){
+        const a=turn*i/segments,x=sin(a),y=cos(a)
+        b.rib(i,x*ring,1+y*ring,z,.04*x,.04*y,.06,ink.spear,strength*.76)
+      }
+    }
+  }
   if(!still)b.glow(0,1,head,2.5,ink.spear,.68*strength)
 }
 
@@ -157,6 +174,12 @@ function staff(b:Brush,e:WeaponCast,still:boolean,low:boolean){
       b.arc(0,.065,0,r,.088,ink.staff,.61*strength)
       const k=still?.5:sat(-t/15)
       b.arc(0,.068,0,.34+(r-.34)*k,.076,ink.staff,.8*strength)
+      if(!still)for(let j=0;j<6;j++){
+        const a=j*turn/6+k,d=.73*r
+        const x=d*sin(a),z=d*cos(a)
+        b.shard(x,.077,z,d*sin(a+turn/3)-x,0,d*cos(a+turn/3)-z,
+          .044,ink.staff,.68*(1-k))
+      }
       if(!low&&!still)for(let j=0;j<6;j++){
         const a=j*turn/6-k
         b.shard(r*sin(a),.072,r*cos(a),-.4*sin(a),0,-.4*cos(a),.108,hot,.48)

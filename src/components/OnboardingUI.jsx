@@ -58,7 +58,7 @@ export function IntroTitleOverlay({ defaultName = '星界行者', onStart, engin
           </label>
           <button type="submit" className="intro-start-btn"><span>{returning ? '繼續冒險' : '開始冒險'}</span></button>
           <div className="echo-editions">
-            <a className="echo-entry" href="?v=11"><b>V.11.18</b> 星界聖所</a>
+            <a className="echo-entry" href="?v=11"><b>V.11.22</b> 星界聖所</a>
             <a className="echo-entry" href="?v=10" title="進入 v10.9 星界聖所">舊版 V.10.9</a>
           </div>
           <button className="title-guide" ref={guideButton} type="button" onClick={() => setGuide(true)}>

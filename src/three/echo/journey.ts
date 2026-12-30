@@ -9,6 +9,7 @@ import {gameVault} from './saves'
 import {command,expeditionName,roomTitle} from './campaign'
 import {handbook} from './handbook'
 import type {Trail} from './expansion'
+import type {Gear} from './gear'
 import {reefRooms} from './reef'
 import {spireRooms,type Spire} from './spire'
 import {eclipseBosses} from './eclipse'
@@ -278,8 +279,13 @@ export function createJourney(stage:Stage,showDuel:(g:Duel)=>void,settings:(clos
       if(screen!=='route'||r!==save.run||!data.choices[index]||data.choices[index].disabled)return
       if(isEnd(r.step)){
         let notes:string[]=[]
+        const firstId=(save.extra?.data.gear as Gear|undefined)?.nextId
         change(s=>{notes=bank(s)},()=>{
           home()
+          if(firstId!==undefined&&save.extra){
+            const kept=(save.extra.data.gear as Gear).items.filter(item=>item.id>=firstId)
+            town.reward(Math.max(0,...kept.map(item=>item.rarity)))
+          }
           const base='帶回 '+r.reward.gold+' 金幣、'+r.reward.shards+' 星砂'
           if(!v11||!notes.length){notify(base);return}
           menu('遠征收穫',[base,...notes].join('　·　'),[

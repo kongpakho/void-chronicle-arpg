@@ -30,7 +30,7 @@ export function guide(save:Save,page:string):Panel{
       {title:breaking?'看準破勢時機':'打完第三劍',detail:breaking?
         '按住 J 連斬，長按 L 蓄力再放開。削盡敵人架勢後，靠近輕按 L 追斬。觸控時用「重擊」代替 L。':
         '按住 J 打出三連斬。完美格擋後立刻反擊，劍聖會直接打出強化第三劍。'},
-      {title:'與四秒前的自己夾擊',detail:'先砍幾劍，再移到敵人另一側。記滿四秒後，用 E 重演剛才的動作，和分身一起擊中敵人。按 F 施放流派技能。'},
+      {title:'與四秒前的自己夾擊',detail:'先用 C 或 X 攻擊，再繞到敵人另一側。記滿四秒後，按住 E 看落點，放開重演。趁分身命中時出手夾擊，按 F 施放流派技能。'},
       {title:weapon.name+' · '+weapon.skill,tag:'C　冷卻 '+weapon.cd+' 秒',detail:weapon.detail+'回聖所後可在武器庫換武器。'},
       {title:'主動技 · '+move.name,tag:'X　冷卻 '+move.cd+' 秒',detail:move.detail+'普攻連中 '+move.threshold+' 次，1.2 秒內接招可強化。'},
       {title:'終極技 · '+techniqueFor(arm.equipped,3).name,tag:'V　100 能量',detail:'命中與格擋可蓄能，每次進入新房間重新累積。練習場開戰時能量已滿。'},

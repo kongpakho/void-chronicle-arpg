@@ -141,7 +141,7 @@ const composite = /* glsl */`
   }
 `
 
-export function atmosphere(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera){
+export function atmosphere(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera,volume?:{glsl:string;uniforms:Record<string,T.IUniform>}){
   // MAX_SAMPLES describes the framebuffer in general; some drivers only
   // expose multisampling for 8-bit colour, so query the actual HDR format.
   const gl=renderer.getContext() as WebGL2RenderingContext
@@ -172,7 +172,10 @@ export function atmosphere(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Persp
   const bright=pass(threshold,{source:{value:frame.texture},pixel:{value:pixel}})
   const blur=pass(diffuse,{source:{value:horizontal.texture},stepUV:{value:new T.Vector2()}})
   const clash=new T.Vector4(.5,.5,0,0)
-  const grade=pass(composite,{
+  const fragment=volume ? composite.replace('void main(){',volume.glsl+'\nvoid main(){')
+    .replace('vec3 lit=texture2D(source,screen).rgb;', 'vec3 lit=abbeyFog(texture2D(source,screen).rgb,screen,d);') : composite
+  const grade=pass(fragment,{
+    ...volume?.uniforms,
     source:{value:frame.texture},depths:{value:depth},radiance:{value:horizontal.texture},
     clipping:{value:new T.Vector2(camera.near,camera.far)},pixel:{value:pixel},fire:{value:0},focus:{value:0},
     clash:{value:clash},lensSamples:{value:12},

@@ -3,7 +3,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {Art,basic,batch,mesh,orb,PI,round,tube} from './art'
 import {armour,furnace} from './regalia'
 import {armament,heroFinish,towerShield} from './armament'
-import {brocade,mantle,plume} from './mantle'
+import {brocade,mantle,plume,type DrapeContacts} from './mantle'
 import {footwork,rollContacts,shortest,soleHeight,stride,step,type Gait} from './gait'
 import {forged} from './metalwork'
 import {impactSeconds as impactTime,type Enemy,type Frame,type Species} from './combat'
@@ -21,6 +21,7 @@ import {heroMotion,invocationPose} from './heroMotion'
 import {wornKit} from './wornKit'
 import type {GearItem} from './gear'
 import {weaponMotion} from './weaponMotion'
+import {openGameCuts} from './openGameCuts'
 import type {WeaponId} from './weapons'
 import {finery,type EvolutionLook} from './evolutionLook'
 
@@ -253,7 +254,15 @@ function orientHammer(weapon:T.Group,avatar:T.Object3D) {
   }
 }
 
-export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):Actor {
+type Stage=(avatar:T.Object3D,weapon:T.Group,role:Role)=> {
+  restore():void
+  clearance?(f:Frame,floor:(value:number)=>void,warning:number):void
+  pose(f:Frame,enemy:Enemy|undefined,beat:HammerBeat|undefined,dt:number,reset:boolean):void
+  fabric?:DrapeContacts
+  inertia:number
+}
+
+export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>,stage?:Stage):Actor {
   const role=slot==='twin'?'echo':slot
   const ally=role==='hero'||role==='echo',ghost=role==='echo'
   const boss=role==='astron',shield=role==='warden'
@@ -274,14 +283,15 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
   const rest=weapon.quaternion.clone()
   const carry=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3(-.9,.14,.41).normalize())
   const core=boss?furnace(avatar.getObjectByName('spine_03')!,m,halo):null
-  const cloak=mantle(avatar,art,ally?0x652b9f:role==='oracle'?0x156357:0x8c182b,size)
+  const layer=stage?.(avatar,weapon,role)
+  const cloak=mantle(avatar,art,ally?0x652b9f:role==='oracle'?0x156357:0x8c182b,size,layer?.inertia,layer?.fabric)
   const crest=ally||shield?plume(avatar.getObjectByName('Head')!,shield):null
   if(ghost)spectral(avatar,slot==='twin')
   const sample=animate(avatar,src.animations,role)
   const capture=mocapMotion(avatar,art.mocap)
   const motionArt=ally?clashMotion():null
   const channel=ally?invocationPose():null
-  const torso=ally?heroMotion(avatar,art.mocap?.clips.strike):null
+  const torso=ally?heroMotion(avatar,art.mocap?.clips.strike,!!art.strikes):null
   const kit=role==='hero'?wornKit(avatar,halo):null
   const decor=ally?finery(halo,ghost):null
   function setFinery(look:EvolutionLook){
@@ -297,7 +307,8 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
     })
   }
   const hands=ally?clashHands(avatar,weapon):null
-  const arms=ally?weaponMotion(avatar,weapon,m,ghost?model=>spectral(model,slot==='twin'):undefined):null
+  const cuts=ally&&art.strikes?openGameCuts(avatar,art.strikes):undefined
+  const arms=ally?weaponMotion(avatar,weapon,m,ghost?model=>spectral(model,slot==='twin'):undefined,cuts):null
   const gait=stride(size)
   const legs=footwork(avatar)
   const temp=new T.Vector3()
@@ -311,6 +322,7 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
   const dynamics=!ghost&&art.rapier?ragdollRuntime(avatar,art.rapier):undefined
   const shieldMount=dynamics&&wall?shieldGrip(root,avatar,wall):undefined
   function resetPhysics(){
+    if(layer){layer.restore();blink=true}
     if(dynamics){dynamics.reset();blink=true}
   }
   const gripPosition=weapon.position.clone()
@@ -328,6 +340,7 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
     else pulse=kind==='execute'?1:.48
   }
   function update(f:Frame,t:number,dt:number,enemy?:Enemy,court:Court|null=null,defeat?:number,angleOfBlow?:number){
+    layer?.restore()
     const dead=enemy?.dead||0
     const tumble=enemy&&fallen(enemy)?enemy.tumble:undefined
     root.visible=dead<(dynamics?1.35:boss?.81:.708)
@@ -371,6 +384,7 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
     const stance=f.pose==='swing'||f.pose==='cast'?hold:undefined
     arms?.restore()
     hands?.restore(f,reset)
+    cuts?.restore()
     fall?.restore()
     hurt?.restore()
     torso?.restore()
@@ -400,6 +414,7 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
     legs.adjust(dead?collapse:f,motion,dead||f.pose==='roll'?0:running,(height+root.position.y)/size,response,beat,stance)
     torso?.apply(f,motion,dt,reset,impact,pulse,arms?.gesture,
       f.weapon&&incoming!==undefined?incoming-yaw:undefined)
+    cuts?.apply()
     if(response)hurt?.(response.hurt)
     if(!dead&&(running<1||recoil>.001||response?.forward||response?.side||response?.broken||f.pose==='roll'||f.pose==='swing')){
       const back=rollFloor&&f.pose==='roll'?rollFloor():Infinity
@@ -467,9 +482,12 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
     // the soles. Keep its actual support point above the paving too.
     else if(stance||response?.broken)root.position.y+=Math.max(0,.004-contact())
     if(!dead){
+      if(layer&&!simulated&&!tumble)layer.pose(f,enemy,beat,dt,reset)
       // Keep the mallet above the floor until the warning has expired.
       const clearance=enemy?.warning?.time??0
-      if(!arms||arms.standard)floorWeapon?.(.71*T.MathUtils.smoothstep(clearance,0,.082))
+      const liftLimit=.71*T.MathUtils.smoothstep(clearance,0,.082)
+      if(!simulated&&!tumble&&layer?.clearance&&floorWeapon&&(!arms||arms.standard))layer.clearance(f,floorWeapon,liftLimit)
+      else if(!arms||arms.standard)floorWeapon?.(liftLimit)
       else arms.finish(f,hold)
       // A weapon or fitted plate can become the support during a tuck.
       // Keep attack contacts identical on the unarmoured echo skeleton.
@@ -493,7 +511,8 @@ export function warrior(art:Art,halo:T.Texture,slot:Exclude<ActorSlot,'hound'>):
     }
     const lift=running*(.32+.68*motion.pace)
     crest?.(t,lift,motion.turn,f.pose==='roll'||!!dead||!!tumble,reset,dt,f)
-    cloak(f,t,dt,reset,yaw,lift,motion.turn)
+    if(layer?.fabric)layer.fabric.defer(()=>cloak(f,t,dt,reset,yaw,lift,motion.turn))
+    else cloak(f,t,dt,reset,yaw,lift,motion.turn)
     kit?.update(f,t,dt)
     if(arms&&decor){
       decor.update(arms.current.main.root,arms.current.off?.root,f,t,dt)
@@ -713,6 +732,6 @@ function hound(art:Art):Actor {
     eyes.color.setHex(0xff3909).multiplyScalar(2*(1-T.MathUtils.smoothstep(dead,.08,.413)))
   }}
 }
-export function actor(art:Art,halo:T.Texture,slot:ActorSlot){
-  return slot==='hound'?hound(art):warrior(art,halo,slot)
+export function actor(art:Art,halo:T.Texture,slot:ActorSlot,stage?:Stage){
+  return slot==='hound'?hound(art):warrior(art,halo,slot,stage)
 }

@@ -276,13 +276,13 @@ key('KeyL',true);step(40)
 assert.equal(g.astral.cooldown,0)
 assert.equal(hits().length,1)
 
-// The replay tape may contain the cast pose, but never a fictitious attack.
+// Each star repeats once at 35%, with no phantom melee attack.
 training('shift')
 tap('KeyR');step(MEMORY)
 assert.equal(g.hasEcho,true)
 tap('KeyE');step(MEMORY)
 assert.equal(g.echoes,1)
-assert.deepEqual(hits(),[48,48,48])
+assert.deepEqual(hits(),[48,48,48,17,17,17])
 assert.equal(g.syncs,0)
 
 // R has no F cost. F during casting must not prime a free Falcon riposte.

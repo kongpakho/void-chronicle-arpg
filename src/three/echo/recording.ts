@@ -25,6 +25,25 @@ function sector(c:Context,f:Frame,reach:number,halfArc:number,bright:boolean){
   c.restore()
 }
 
+function footprint(c:Context,f:Frame,reach:number,halfArc:number,bright:boolean){
+  if(f.hit)sector(c,f,reach,halfArc,bright)
+  if(!f.pulse)return
+  const {origin,target,shape,yaw,radius,reach:length,key}=f.pulse
+  c.save()
+  c.beginPath()
+  if(shape==='circle'||shape==='target')c.arc(target.x,target.z,radius,0,turn)
+  else{
+    c.translate(origin.x,origin.z);c.rotate(-yaw)
+    if(shape==='cone'){
+      c.moveTo(0,0);c.arc(0,0,length,PI/2-radius,PI/2+radius);c.closePath()
+    }else c.rect(-radius,0,2*radius,Math.hypot(target.x-origin.x,target.z-origin.z))
+  }
+  c.strokeStyle=key==='V'?'#ffca74':'#93faff'
+  c.lineWidth=bright?.048:.021;c.stroke()
+  if(bright){c.fillStyle=key==='V'?'#ffbe482e':'#31daf52b';c.fill()}
+  c.restore()
+}
+
 function marker(c:Context,p:Point,r:number,angle:number){
   c.save()
   c.translate(p.x,p.z);c.rotate(angle)
@@ -56,7 +75,7 @@ export function drawRecording(c:Context,g:Duel,t:number,preview:number){
     const f=path[i]
     if(i===from||f.warp)c.moveTo(f.x,f.z)
     else c.lineTo(f.x,f.z)
-    if(!f.hit)continue
+    if(!f.hit&&!f.pulse)continue
     const diff=Math.abs(i-at)
     if(diff<delta){nearest=i;delta=diff}
   }
@@ -64,16 +83,16 @@ export function drawRecording(c:Context,g:Duel,t:number,preview:number){
   c.strokeStyle='#a4faff';c.lineWidth=.031;c.stroke()
   if(seek){
     c.globalAlpha=.33
-    for(let i=0;i<path.length;i++)if(path[i].hit&&i!==nearest)sector(c,path[i],reach,halfArc,false)
+    for(let i=0;i<path.length;i++)if((path[i].hit||path[i].pulse)&&i!==nearest)footprint(c,path[i],reach,halfArc,false)
   }
   if(nearest!==-1&&(seek||delta<=HZ*.3)){
     const strike=path[nearest]
     c.globalAlpha=seek?.9:.25+.5*(1-delta/(HZ*.3))
-    sector(c,strike,reach,halfArc,true)
+    footprint(c,strike,reach,halfArc,true)
     if(seek){
       // Only highlight the stationary snapshot. The enemies can move on release.
       for(const m of g.enemies){
-        if(m.hp&&g.connects(strike,m,reach))marker(c,m,m.radius+.18,-t*.99)
+        if(m.hp&&g.previewConnects(strike,m,reach))marker(c,m,m.radius+.18,-t*.99)
       }
     }
   }

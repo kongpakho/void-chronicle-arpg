@@ -3,6 +3,7 @@ import type {Point} from './combat.ts'
 type Island = Point & {r:number}
 export type Court = Point & {
   cut:number
+  slideContact?:boolean
   blocks:readonly Island[]
   pads:readonly Island[]
 }
@@ -90,6 +91,30 @@ export function travel(c:Terrain,p:Point,dx:number,dz:number,r=.39):Point|undefi
   }
   p.x+=dx;p.z+=dz
   return confine(c,p,r)??normal
+}
+
+// Resolve only the inward component. Keep the direction of tangential
+// movement, and give a wall-blocked fighter's share to the free fighter.
+export function slideContact(c:Court,player:Point,foe:Point,range:number,braced:boolean){
+  const x=player.x-foe.x,z=player.z-foe.z,d=Math.hypot(x,z)
+  if(d>=range)return
+  const nx=d>eps?x/d:0,nz=d>eps?z/d:1
+  const push=(range-d)*(braced?1:.76)
+  travel(c,player,nx*push,nz*push)
+  if(!braced){
+    const left=range-Math.hypot(player.x-foe.x,player.z-foe.z)
+    if(left>eps)travel(c,foe,-nx*left,-nz*left,range-.39)
+  }
+  const dx=player.x-foe.x,dz=player.z-foe.z,now=Math.hypot(dx,dz)
+  if(now>=range-eps)return
+  // A planted boss against a bevel cannot move backwards. Find the
+  // nearest valid point on its contact circle instead of pushing out of bounds.
+  const angle=Math.atan2(now>eps?dx:nx,now>eps?dz:nz)
+  for(let j=0;j<=96;j++){
+    const a=angle+Math.ceil(j/2)*(j%2?1:-1)*Math.PI/48
+    const q={x:foe.x+Math.sin(a)*range,z:foe.z+Math.cos(a)*range}
+    if(!confine(c,q)){player.x=q.x;player.z=q.z;return}
+  }
 }
 
 // Visibility graph of the two outlying columns. Cache it by body radius.

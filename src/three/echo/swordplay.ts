@@ -98,7 +98,9 @@ export class Swordplay{
     if(!this.jab&&!this.pending&&!heavy&&!k.tap&&h.art!=='charge')this.intent=undefined
     if(heavy&&!this.wasHeavy)this.pending=15
     this.wasHeavy=heavy
-    if(k.tap)this.jab=10
+    // A fresh press can reserve one follow-up, never shorten the current
+    // cut. Include the tick on which recovery ends. Holding adds no queue.
+    if(k.tap)this.jab=h.art==='quick'?Math.max(1,Math.round((h.duration-h.age)/STEP)+1):10
     if(k.parry)this.guard=6
     if(k.dash)this.dash=6
     if(h.duration&&h.age>=h.duration-1e-8)setPose(h,'idle',0)
@@ -155,7 +157,7 @@ export class Swordplay{
           setPose(h,'swing',0);h.age=0;h.art='charge';h.held=0;h.combo=2
           this.charge=this.jab=this.pending=0
         }
-      }else if((this.jab||k.attack)&&(canAct||landed&&this.jab)){
+      }else if((this.jab||k.attack)&&canAct){
         if(follow&&this.jab&&!g.riposte)this.start(g,k,'rush',0,0)
         else this.start(g,k,'quick',g.riposte?2:g.chain?g.nextCombo:0,0)
       }

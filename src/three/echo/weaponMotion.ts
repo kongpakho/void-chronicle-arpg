@@ -169,6 +169,40 @@ function envelope(t:number,start:number,peak:number,end:number){
   return smoothstep(t,start,peak)*(1-smoothstep(t,peak,end))
 }
 
+// A cut is fastest as it crosses the target. Use a quadratic drive into
+// contact and a decelerating arc out, rather than easing to rest twice.
+function quickCut(f:Frame,s:ClashPose,pre:number,post:number){
+  const third=f.combo===2,back=f.combo===1
+  const side=back?1:-1
+  const drive=pre*pre
+  const follow=1-(1-Math.min(1,post/(third?.41:.39)))**2
+  const settle=smoothstep(post,.32,.98)
+  const load=envelope(pre,0,.42,1)
+  const turn=1-drive-follow
+  const leading=side*((1-drive)*.88-follow*.94)
+  s.weight=smoothstep(pre,0,third?.62:back?.78:.84)
+  // Finish A across the body ready for B. Finish B outside the sword
+  // shoulder, rising into the overhead cut. Only C returns fully to idle.
+  if(third)s.weight*=1-smoothstep(post,.37,.98)
+  s.heading=third?-.46*(1-drive)-.57*follow:
+    side*((back?1.16:1.12)*(1-drive)-1.27*follow+.23*settle)
+  s.elevation=third?1.36*(1-drive)-.124-.24*follow+.72*settle:
+    (back?.34:.24)*turn+(back?.52:.49)*settle+(back?-.037-.18*load:.034)
+  // Keep the guard clear of the visor during the cross-body return
+  // and the descending overhead stroke.
+  const clearance=third?.10*envelope(pre,0,.68,1):back?.16*load:0
+  s.handle.set(third?-.44*(1-drive)-.19*follow-.29*envelope(pre,0,.61,1):.34*leading-(back?.26:0)*settle,
+    third?.97+.61*(1-drive)-.11*follow+.21*settle:
+      .97+.13*turn+(back?.27:.23)*settle,
+    .846-.38*(1-drive)-.26*follow-.115*settle+clearance)
+  // Shoulder leads the cutting edge. Keep some torsion in the ready
+  // pose instead of squaring both shoulders between the first two cuts.
+  s.twist=side*(third?.135:.32)*(1-pre-follow+.51*settle)
+  s.pitch=-.09*load+(third?.18:.112)*drive+.047*follow-.16*settle
+  s.roll=side*(third?.092:.074)*turn
+  s.knee=.11*load+(third?.273:.18)*drive+.043*follow-.15*settle
+}
+
 // Corrections from the quick-cut grip to the three authored GLB contact
 // directions, in avatar-space radians. Fade in and out around that sample.
 const clipYaw=[-.173,.347,.003],clipPitch=[-.248,-.262,.048]
@@ -177,6 +211,7 @@ function longsword(f:Frame,s:ClashPose){
   const hit=f.contactAt??impactSeconds[f.combo]
   const pre=clamp(f.age/Math.max(hit,1/HZ),0,1)
   const post=clamp((f.age-hit)/Math.max(f.duration-hit,1/HZ),0,1)
+  if(f.art==='quick')return quickCut(f,s,pre,post)
   // Bring the point back around the outside of the right shoulder. Retiring
   // the cross-body grip sooner avoids a fast overhead roll into the idle clip.
   const side=f.combo===0?-1:1
@@ -201,7 +236,8 @@ function longsword(f:Frame,s:ClashPose){
   }
 }
 
-export function weaponMotion(avatar:T.Object3D,sword:T.Group,m:Palette,spectral?:(root:T.Group)=>void){
+export function weaponMotion(avatar:T.Object3D,sword:T.Group,m:Palette,spectral?:(root:T.Group)=>void,
+  cuts?:ReturnType<typeof import('./openGameCuts').openGameCuts>){
   const right=avatar.getObjectByName('hand_r')!,left=avatar.getObjectByName('hand_l')!
   const offGrip=leftGrip(avatar),floor=clearance(),align=sharedGrip(avatar,sword.position)
   const cache=new Map<WeaponId,Pair>()
@@ -239,6 +275,7 @@ export function weaponMotion(avatar:T.Object3D,sword:T.Group,m:Palette,spectral?
   const prior=stance(),priorOff=stance(),origin=stance(),originOff=stance()
   let previous:Frame['pose']|undefined,art:Frame['art'],mode:Frame['technique']
   let lastWeapon:WeaponId|undefined,comboIndex=-1,priorAge=-1,transition=0,wasSkill=false
+  let releasing=false,releaseOffset=0
   const aim=new T.Quaternion(),carry=new T.Euler(0,0,0,'YXZ')
   let offWeight=0,activeTechnique=false
   function sample(f:Frame,original:ClashPose|undefined){
@@ -261,11 +298,20 @@ export function weaponMotion(avatar:T.Object3D,sword:T.Group,m:Palette,spectral?
     const action=skill||strike
     const pre=action?(f.hit?1:clamp(tick/Math.max(1,hit),0,1)):0
     const post=action&&!f.hit?clamp((tick-hit)/Math.max(1,duration-hit),0,1):0
-    const load=envelope(pre,0,strike&&id==='greatsword'?.43:.53,1)
-    const wind=strike?(id==='twins'?.04:id==='spear'?.18:id==='staff'?.26:.38):.5
     const heavy=strike&&id==='greatsword'
-    const impact=smoothstep(pre,wind,1)*(1-smoothstep(post,heavy?.12:.04,heavy?.72:.65))
-    const through=envelope(post,0,heavy?.51:strike&&id==='twins'?.29:.44,1)
+    const cutting=heavy||strike&&id==='twins'
+    const peak=heavy?.43:.53
+    // The rising hand slows near the apex, then accelerates down into
+    // contact. A heavy blade continues across the body after the hit.
+    const fall=clamp((pre-peak)/(1-peak),0,1)
+    const load=cutting?smoothstep(pre,0,peak)*(1-fall*fall):envelope(pre,0,peak,1)
+    const wind=strike?(id==='twins'?.04:id==='spear'?.18:id==='staff'?.26:.38):.5
+    const drive=clamp((pre-wind)/(1-wind),0,1)
+    const extend=cutting?drive*drive*(1.65-.65*drive):smoothstep(pre,wind,1)
+    const impact=extend*(1-smoothstep(post,heavy?.12:.04,heavy?.72:.65))
+    const brake=heavy?.51:.29
+    const through=cutting?(1-(1-Math.min(1,post/brake))**2)*(1-smoothstep(post,brake,1)):
+      envelope(post,0,.44,1)
     const ready=guard?1:0
     s.knee=s.twist=s.pitch=s.roll=0
     s.weight=1
@@ -285,6 +331,10 @@ export function weaponMotion(avatar:T.Object3D,sword:T.Group,m:Palette,spectral?
       pose(second,.38-.252*leftHit-.18*front,.9+(cross?-.08:.19)*leftHit+.37*ready-.073*wave,.21+.68*leftHit+front,
         .79-.85*leftHit-.7*flank-.93*ready,.06+.41*ready-.16*flank-.06*leftHit)
       if(!skill&&!guard){
+        // Let the lead wrist cross the centre before folding back. The
+        // waiting hand stays outside the opposite shoulder.
+        if(strike&&f.combo===0)second.heading+=.7*through
+        if(strike&&f.combo===1)s.heading-=.7*through
         // Keep the trailing blade outside the leading wrist. Fold the elbow
         // between cuts rather than resting on a fully extended sword arm.
         const fold=1-rightHit
@@ -387,6 +437,29 @@ export function weaponMotion(avatar:T.Object3D,sword:T.Group,m:Palette,spectral?
   }
   function prepare(f:Frame,original:ClashPose|undefined,reset:boolean){
     const target=sample(f,original)
+    cuts?.prepare(f,target,second)
+    // If the player ends a chain, unwind the carried guard over the first
+    // idle frames. Derive each sample from a fixed grip, including pauses.
+    if(reset||id!=='sword'||(f.pose!=='idle'&&f.pose!=='run'))releasing=false
+    else if(previous==='swing'&&art==='quick'&&comboIndex!==2&&lastWeapon===id){
+      copyGrip(origin,prior)
+      releaseOffset=0
+      releasing=true
+    }
+    if(releasing){
+      // Starting or stopping movement resets pose age, not grip recovery.
+      if(previous!=='swing'&&previous!==f.pose)releaseOffset+=priorAge
+      previous=f.pose
+      priorAge=f.age
+      const elapsed=releaseOffset+f.age
+      if(elapsed<.21){
+        copyGrip(s,origin)
+        s.entering=false;s.both=0
+        s.weight*=1-smoothstep(elapsed,0,.21)
+        return s
+      }
+      releasing=false
+    }
     if(!target||f.pose==='roll'||f.invocation){
       previous=undefined
       transition=0

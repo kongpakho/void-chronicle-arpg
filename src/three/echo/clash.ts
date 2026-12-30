@@ -60,6 +60,7 @@ class BreakDuel extends Duel {
       if(this.techniques.includes(4))this.arm(h,.52,2.7,44)
     }
   }
+  protected override skillPressure(m:Enemy,yaw:number){this.strain(m,14,yaw)}
   private strain(m:Enemy,loss:number,angle:number){
     if(!m.hp||m.broken||!m.resolveMax)return
     m.resolve=Math.max(0,(m.resolve??m.resolveMax)-loss)

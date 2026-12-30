@@ -3,6 +3,9 @@ import {reefLook} from './reefLook'
 import {gearWake} from './gearWake'
 import {astralFX} from './astralFX'
 import {weaponFX} from './weaponFX'
+import {weaponLibrary} from './weaponLibrary'
+import {worldEffects} from './worldEffects'
+import {v11} from './version'
 import {techniqueFX} from './techniqueFX'
 import {eclipseLook} from './eclipseLook'
 import {cameraHit} from './impact'
@@ -31,6 +34,8 @@ const accents:Partial<Record<Cue,number>>={
 export async function createWorld(host:HTMLElement,progress:(value:number)=>void){
   const stage=await createStage(host,progress)
   const {scene,camera,obtain,viewport}=stage
+  const library=weaponLibrary(scene)
+  const atmosphere=v11?worldEffects(scene,stage.smoke):undefined
   const drawReef=reefLook(scene)
   const eclipse=eclipseLook(scene,obtain)
   const fx=effects(scene)
@@ -262,6 +267,8 @@ export async function createWorld(host:HTMLElement,progress:(value:number)=>void
     const focus=shot.draw(g,direction,camera,anchor,preview>=0,forge?obtain('astron'):undefined)
     if(g.clash)lens.sweep(camera,dt,reduced||preview>=0||direction.finishing?0:shakeScale)
     camera.updateMatrixWorld()
+    library.draw(g,camera,reduced||preview>=0)
+    atmosphere?.draw(g,dt,reduced||preview>=0)
     shake*=Math.exp(-dt*12)
     push*=Math.exp(-dt*(Math.abs(push)>.07?4.2:7))
     fx.draw(g,dt,t,preview)
@@ -276,6 +283,8 @@ export async function createWorld(host:HTMLElement,progress:(value:number)=>void
     lastWave=-1;zoom=1;push=framing=shake=extra=0
     field.reset()
     weaponEffects?.reset()
+    library.reset()
+    atmosphere?.reset()
     skillEffects?.reset()
     eclipse.reset()
     left.clear();reflection.clear();splitLeft?.clear()
@@ -288,5 +297,6 @@ export async function createWorld(host:HTMLElement,progress:(value:number)=>void
     }
   }
   return {draw,cue,project,pick,scale,reset,stage,direction,
+    observeEffects:(g:Duel)=>atmosphere?.step(g),
     setShake(value:number){shakeScale=value;if(!value){shake=0;push=0}}}
 }

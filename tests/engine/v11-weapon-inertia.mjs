@@ -19,6 +19,10 @@ const noop=()=>{},gradient=()=>({addColorStop:noop})
 const canvas=new Proxy({createLinearGradient:gradient,createRadialGradient:gradient},{get:(o,k)=>o[k]??noop})
 globalThis.document={createElement:()=>({getContext:()=>canvas})}
 const art=new Art(),texture=new T.Texture()
+if(new URL(import.meta.url).searchParams.has('opengame')){
+  art.strikes=JSON.parse(await readFile(new URL('../../art_raw/opengame/knight.json',import.meta.url),'utf8'))
+  art.mocap=JSON.parse(await readFile(new URL('../../public/echo/mocap.json',import.meta.url),'utf8'))
+}
 const bytes=await readFile(new URL('../../public/echo/knight.glb',import.meta.url))
 art.models.knight=await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer,'')
 for(const id of ['steel','cloth','rock','leather','rust','stone'])

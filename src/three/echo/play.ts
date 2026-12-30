@@ -266,6 +266,7 @@ export async function play(){
       hud.tip(matchMedia('(pointer:coarse)').matches?'長按殘響預覽，放開施放':'按住 E 預覽，放開施放',1.9)
     }
     sound.playFrame(game.events,game.hero.x)
+    world.observeEffects(game)
     for(const e of game.events){
       if(e.kind==='damage')lastBlow=e.angle
       world.cue(e)

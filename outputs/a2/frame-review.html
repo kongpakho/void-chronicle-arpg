@@ -1,0 +1,43 @@
+<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>時之殘響 · 逐格對照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d111b;color:#efede5;font:15px/1.6 system-ui,sans-serif}main{max-width:1400px;margin:0 auto;padding:3vw}h1{font-size:clamp(22px,3vw,35px);font-weight:600;margin:0 0 18px}small,output{font:13px monospace;color:#8adacb;letter-spacing:.09em}video{width:100%;background:#141a26;display:block;border-radius:8px;aspect-ratio:1920/582}section,header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}header{justify-content:space-between}button,select{font:inherit;color:inherit;background:#1a2534;border:1px solid #344158;padding:7px 14px;border-radius:7px;cursor:pointer}button:hover,button:focus{border-color:#8adacb}#play{color:#0d1621;background:#8adacb;font-weight:600}input{width:100%;accent-color:#8adacb;margin:18px 0 0}p{color:#adbbcc}#marks button{color:#ecc48d;font:13px monospace;padding:5px 10px}b{color:#eac996}#readout{margin-left:auto}#counts{color:#90daca}article{border-top:1px solid #2b3344;margin-top:20px;padding-top:12px}
+</style>
+<main><small>FOURTH BELL　/　A2　·　40 ACTIONS</small><header><h1>時之殘響　逐格對照</h1><select id="move" aria-label="招式"></select></header>
+<video id="movie" muted playsinline preload="auto" src="polished40-compare.mp4"></video>
+<input id="pos" type="range" min="0" step="1" aria-label="動畫格">
+<section><button id="play">播放本招</button><button id="back">← 上一格</button><button id="next">下一格 →</button>
+<select id="rate" aria-label="播放速度"><option value="1">0.4 倍速</option><option value=".5">0.2 倍速</option><option value="2.5">原速</option></select><output id="readout"></output></section>
+<article><div id="counts"></div><section id="marks"></section><p>左側為修改前，右側為精修後。點選金色格號可跳至原版曾檢出穿模的畫格。鍵盤方向鍵可逐格移動，空白鍵可播放或暫停。</p>
+<p>共 1,442 格，以遊戲骨架及固定測試輸入拍攝。檢查涵蓋護甲、武器與披風的最低點，以及劍刃或錘柄與自身護甲的交叉。握柄接觸區、角色間碰撞及所有布料交疊不在這項統計內。</p></article></main>
+<script>
+const clips=[{"title": "主角 · 反手重斬", "clip": "hero.backswing", "start": 0, "n": 29, "old": [], "new": []}, {"title": "主角 · 蓄力", "clip": "hero.charge", "start": 29, "n": 30, "old": [], "new": []}, {"title": "主角 · 橫斬", "clip": "hero.cleave", "start": 59, "n": 31, "old": [], "new": []}, {"title": "主角 · 日冕劍陣", "clip": "hero.corona", "start": 90, "n": 50, "old": [], "new": []}, {"title": "主角 · 斜斬", "clip": "hero.cut", "start": 140, "n": 19, "old": [], "new": []}, {"title": "主角 · 曙光", "clip": "hero.dawn", "start": 159, "n": 25, "old": [], "new": []}, {"title": "主角 · 終斬", "clip": "hero.finish", "start": 184, "n": 32, "old": [], "new": []}, {"title": "主角 · 閃斬", "clip": "hero.flashcut", "start": 216, "n": 23, "old": [[17, "武器穿甲"], [18, "武器穿甲"]], "new": []}, {"title": "主角 · 格擋", "clip": "hero.guard", "start": 239, "n": 24, "old": [], "new": []}, {"title": "主角 · 截擊", "clip": "hero.intercept", "start": 263, "n": 19, "old": [], "new": []}, {"title": "主角 · 夾擊", "clip": "hero.pincer", "start": 282, "n": 25, "old": [], "new": []}, {"title": "主角 · 反撩", "clip": "hero.return", "start": 307, "n": 22, "old": [], "new": []}, {"title": "主角 · 突進", "clip": "hero.rush", "start": 329, "n": 23, "old": [[5, "護甲穿地"], [6, "護甲穿地"]], "new": []}, {"title": "主角 · 重斬", "clip": "hero.smash", "start": 352, "n": 34, "old": [[10, "護甲穿地"], [18, "護甲穿地"]], "new": []}, {"title": "主角 · 處決", "clip": "hero.verdict", "start": 386, "n": 36, "old": [[8, "護甲穿地"], [9, "護甲穿地"], [16, "武器穿甲"], [17, "武器穿甲"], [18, "武器穿甲"], [19, "武器穿甲"], [20, "武器穿甲"], [21, "武器穿甲"], [22, "武器穿甲"]], "new": []}, {"title": "主角 · 迴旋", "clip": "hero.wheel", "start": 422, "n": 27, "old": [[8, "武器穿甲"], [9, "武器穿甲"]], "new": []}, {"title": "迴響 · 反手重斬", "clip": "echo.backswing", "start": 449, "n": 29, "old": [], "new": []}, {"title": "迴響 · 蓄力", "clip": "echo.charge", "start": 478, "n": 30, "old": [[4, "武器穿甲"]], "new": []}, {"title": "迴響 · 橫斬", "clip": "echo.cleave", "start": 508, "n": 31, "old": [], "new": []}, {"title": "迴響 · 日冕劍陣", "clip": "echo.corona", "start": 539, "n": 50, "old": [], "new": []}, {"title": "迴響 · 斜斬", "clip": "echo.cut", "start": 589, "n": 19, "old": [], "new": []}, {"title": "迴響 · 曙光", "clip": "echo.dawn", "start": 608, "n": 25, "old": [[16, "護甲穿地"], [17, "護甲穿地"], [18, "護甲穿地"]], "new": []}, {"title": "迴響 · 終斬", "clip": "echo.finish", "start": 633, "n": 32, "old": [], "new": []}, {"title": "迴響 · 閃斬", "clip": "echo.flashcut", "start": 665, "n": 23, "old": [[15, "護甲穿地"], [16, "護甲穿地"], [17, "護甲穿地"]], "new": []}, {"title": "迴響 · 格擋", "clip": "echo.guard", "start": 688, "n": 24, "old": [], "new": []}, {"title": "迴響 · 截擊", "clip": "echo.intercept", "start": 712, "n": 19, "old": [], "new": []}, {"title": "迴響 · 夾擊", "clip": "echo.pincer", "start": 731, "n": 31, "old": [], "new": []}, {"title": "迴響 · 反撩", "clip": "echo.return", "start": 762, "n": 22, "old": [[10, "護甲穿地"], [11, "護甲穿地"]], "new": []}, {"title": "迴響 · 突進", "clip": "echo.rush", "start": 784, "n": 23, "old": [[14, "護甲穿地"], [15, "護甲穿地"], [16, "護甲穿地"], [17, "護甲穿地"]], "new": []}, {"title": "迴響 · 重斬", "clip": "echo.smash", "start": 807, "n": 34, "old": [[13, "護甲穿地"], [14, "護甲穿地"], [15, "護甲穿地"], [16, "護甲穿地"], [17, "護甲穿地"], [18, "護甲穿地"], [19, "護甲穿地"], [20, "護甲穿地"]], "new": []}, {"title": "迴響 · 處決", "clip": "echo.verdict", "start": 841, "n": 36, "old": [[10, "護甲穿地"], [11, "護甲穿地"], [12, "護甲穿地"], [13, "護甲穿地"], [14, "護甲穿地"], [15, "護甲穿地"], [16, "護甲穿地"], [17, "護甲穿地"], [18, "護甲穿地"], [24, "武器穿甲"], [25, "武器穿甲"]], "new": []}, {"title": "迴響 · 迴旋", "clip": "echo.wheel", "start": 877, "n": 27, "old": [], "new": []}, {"title": "守鐘人 · 受擊支撐", "clip": "boss.brace", "start": 904, "n": 17, "old": [], "new": []}, {"title": "守鐘人 · 終結", "clip": "boss.finale", "start": 921, "n": 80, "old": [], "new": []}, {"title": "守鐘人 · 回勾", "clip": "boss.hook", "start": 1001, "n": 73, "old": [[9, "武器穿甲"], [10, "武器穿甲"], [11, "武器穿甲"], [12, "武器穿甲"], [13, "武器穿甲"], [14, "武器穿甲"], [15, "武器穿甲"]], "new": []}, {"title": "守鐘人 · 夾擊", "clip": "boss.pincer", "start": 1074, "n": 31, "old": [], "new": []}, {"title": "守鐘人 · 懲擊", "clip": "boss.punish", "start": 1105, "n": 70, "old": [], "new": []}, {"title": "守鐘人 · 追擊", "clip": "boss.pursuit", "start": 1175, "n": 89, "old": [], "new": []}, {"title": "守鐘人 · 震地", "clip": "boss.quake", "start": 1264, "n": 86, "old": [], "new": []}, {"title": "守鐘人 · 橫掃", "clip": "boss.sweep", "start": 1350, "n": 92, "old": [[67, "武器穿甲"], [68, "武器穿甲"], [69, "武器穿甲"], [70, "武器穿甲"], [71, "武器穿甲"], [72, "武器穿甲"], [73, "武器穿甲"], [74, "武器穿甲"]], "new": []}],el=id=>document.getElementById(id),v=el('movie'),s=el('pos'),menu=el('move')
+clips.forEach((c,i)=>menu.add(new Option(String(i+1).padStart(2,'0')+'　'+c.title,i)))
+let c,frame=0
+function show(i){frame=Math.min(c.n-1,Math.max(0,i));s.value=frame;el('readout').textContent=c.clip+'　'+frame+' / '+(c.n-1)}
+function jump(i){v.pause();show(i);v.currentTime=(c.start+frame+.1)/24}
+function select(){
+ c=clips[menu.selectedIndex];s.max=c.n-1
+ el('counts').textContent='穿模檢出格數　'+c.old.length+' → '+c.new.length
+ el('marks').replaceChildren()
+ for(const [i,issue] of c.old){const button=document.createElement('button');button.textContent=issue+' · '+i;button.onclick=()=>jump(i);el('marks').append(button)}
+ jump(c.old.length?c.old[0][0]:0)
+}
+function play(){if(!v.paused){v.pause();return}
+ if(frame===c.n-1||c.old.some(m=>m[0]===frame))jump(0)
+ v.playbackRate=Number(el('rate').value);v.play()}
+function update(){
+ if(v.paused)return
+ const i=Math.floor(v.currentTime*24)-c.start
+ if(i>=c.n-1){jump(c.n-1);return}
+ show(i);requestAnimationFrame(update)
+}
+v.onplay=()=>{el('play').textContent='暫停';requestAnimationFrame(update)}
+v.onpause=()=>el('play').textContent='播放本招'
+el('play').onclick=play;el('back').onclick=()=>jump(frame-1);el('next').onclick=()=>jump(frame+1)
+el('rate').onchange=e=>v.playbackRate=Number(e.target.value)
+s.oninput=()=>jump(Number(s.value));menu.onchange=select
+window.onkeydown=e=>{if(e.target.tagName==='SELECT')return;if(['ArrowLeft','ArrowRight','Space'].includes(e.code)){e.preventDefault();if(e.code==='Space')play();else jump(frame+(e.code==='ArrowRight'?1:-1))}}
+menu.selectedIndex=clips.findIndex(r=>r.clip==='echo.smash');select()
+v.onerror=()=>el('counts').textContent='請將此頁與 polished40-compare.mp4 放在同一資料夾。'
+</script></html>

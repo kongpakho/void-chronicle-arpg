@@ -84,7 +84,7 @@ export type ClashPose=NonNullable<ReturnType<ReturnType<typeof clashMotion>>>
 
 // Solve each chain in the avatar's unscaled coordinates. Keep bone lengths
 // and authored twist. The elbow pole lies outside the chest, not behind it.
-function arm(avatar:T.Object3D,left:boolean){
+export function arm(avatar:T.Object3D,left:boolean){
   const side=left?1:-1,suffix=left?'_l':'_r'
   const shoulder=avatar.getObjectByName('upperarm'+suffix)!
   const elbow=avatar.getObjectByName('lowerarm'+suffix)!
@@ -187,8 +187,8 @@ export function clashHands(avatar:T.Object3D,weapon:T.Group){
   return {
     restore(f:Frame,reset:boolean){
       const next=f.pose==='swing'?f.art??(f.weapon==='sword'?'quick':undefined):undefined
-      longsword=f.weapon==='sword'&&next==='quick'
-      classic=longsword&&!f.art
+      longsword=f.weapon==='sword'&&(next==='quick'||f.pose==='idle'||f.pose==='run')
+      classic=longsword&&next==='quick'&&!f.art
       if(next&&(reset||next!==art||f.combo!==combo||f.age<age)){
         right.capture(!reset);left.capture(!reset)
       }
